@@ -2,7 +2,7 @@
 
 Motor de VaR de crédito (PF e PJ, horizonte de 1 a 5 anos) calibrado apenas com dados públicos de mercado, aplicável a bancos dos segmentos S1–S5. O banco fornece uma base interna em layout fixo e o PRISMO gera um relatório em PDF.
 
-**Estado atual (S2b):** configuração, layout, validador, gerador de base hipotética, coleta das fontes do BCB e de mercado e perfil real do banco. Calibragem e motor ainda não existem.
+**Estado atual (S3a):** configuração, layout, validador, gerador de base hipotética, coleta, perfil real do banco e calibragem de PD, escala, satélites macro e regimes. Correlações, LGD, CCF e motor ainda não existem.
 
 > **Aviso:** dados internos reais **nunca** entram no repositório (`dados/internos/` é ignorada pelo git). Bases geradas pelo PRISMO são **hipotéticas** e não representam nenhum banco real; os perfis em `prismo/base/perfis_exemplo/` são fictícios.
 
@@ -82,6 +82,28 @@ artigo e anexo em cada linha de `prismo/base/dominios/*_352.csv`:
 - provisão adicional do art. 78 e Anexo II: S4 e S5 (metodologia simplificada, art. 50 da Res. CMN 4.966).
 
 As premissas de enquadramento estão em `prismo/base/provisao_regulatoria.py` (`PREMISSAS`).
+
+## Calibragem
+
+```bash
+python -m prismo.calibragem rodar --config config/calibragem.yaml              # conjunto de parâmetros + relatório (~30 s)
+python -m prismo.calibragem rodar --config config/calibragem.yaml --publicar   # e grava a escala usada pelo gerador
+python -m prismo.calibragem comparar --base <base>.csv --escala <escala_rating>.csv --data-base 2026-09-30
+```
+
+O conjunto versionado fica em `dados/publicos/calibragem/<data_base>/` (parâmetros com erro-padrão ou intervalo, tabelas,
+premissas e manifesto com hashes); o relatório, em `saida/calibragem/<data_base>/` (`resumo.md`, `tabelas/`, `figuras/`).
+Tudo sai do cache de `prismo.coleta`; as premissas numéricas estão em `config/calibragem.yaml`.
+
+| Módulo | Conteúdo |
+| --- | --- |
+| `taxas_default.py` | PD por célula (PF x modalidade; PJ x seção CNAE x porte) por residência e por ancoragem na EDF |
+| `pd_mercado.py` | EDF direta e derivada das listadas, marcas de qualidade e estrutura a termo de 1 a 5 anos |
+| `escala.py`, `visao.py` | escala de 20 níveis + default, leitura do AA–H histórico, PD por estágio, PD de mercado x PD do banco |
+| `macro.py`, `satelites.py` | variáveis macro mensais e modelos logit(PD) por célula |
+| `regimes.py` | índice de estresse, Markov switching, VAR por regime e simulador com âncora no Focus |
+
+Depois de publicar uma escala nova, regenere as bases hipotéticas (`scripts/prova_real.py`).
 
 ## Coleta de mercado
 
