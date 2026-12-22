@@ -1,0 +1,71 @@
+setor_cvm,secao_cnae,ambiguo,observacao
+"Agricultura (Açúcar, Álcool e Cana)",C,sim,usina (C) com cultivo próprio de cana (A)
+Alimentos,C,nao,
+Arrendamento Mercantil,K,nao,
+Bancos,K,nao,
+Bebidas e Fumo,C,nao,
+Bolsas de Valores/Mercadorias e Futuros,K,nao,
+Brinquedos e Lazer,C,sim,fabricação de brinquedos (C) ou lazer e entretenimento (R)
+Comunicação e Informática,J,sim,há fabricação de equipamentos (C)
+Comércio (Atacado e Varejo),G,nao,
+Comércio Exterior,G,sim,trading companies; há serviços (N)
+"Construção Civil, Mat. Constr. e Decoração",F,sim,inclui fabricantes de material de construção e decoração (C)
+Crédito Imobiliário,K,nao,
+Educação,P,nao,
+Embalagens,C,nao,
+"Emp. Adm. Part. - Agricultura (Açúcar, Álcool e Cana)",C,sim,holding: a atividade está nas controladas; usina (C) com cultivo próprio de cana (A)
+Emp. Adm. Part. - Alimentos,C,sim,holding: a atividade está nas controladas
+Emp. Adm. Part. - Arrendamento Mercantil,K,sim,holding: a atividade está nas controladas
+Emp. Adm. Part. - Bancos,K,sim,holding: a atividade está nas controladas
+Emp. Adm. Part. - Brinquedos e Lazer,C,sim,holding: a atividade está nas controladas; fabricação de brinquedos (C) ou lazer e entretenimento (R)
+Emp. Adm. Part. - Comunicação e Informática,J,sim,holding: a atividade está nas controladas; há fabricação de equipamentos (C)
+Emp. Adm. Part. - Comércio (Atacado e Varejo),G,sim,holding: a atividade está nas controladas
+"Emp. Adm. Part. - Const. Civil, Mat. Const. e Decoração",F,sim,holding: a atividade está nas controladas; inclui fabricantes de material de construção e decoração (C)
+Emp. Adm. Part. - Crédito Imobiliário,K,sim,holding: a atividade está nas controladas
+Emp. Adm. Part. - Educação,P,sim,holding: a atividade está nas controladas
+Emp. Adm. Part. - Embalagens,C,sim,holding: a atividade está nas controladas
+Emp. Adm. Part. - Energia Elétrica,D,sim,holding: a atividade está nas controladas
+Emp. Adm. Part. - Extração Mineral,B,sim,holding: a atividade está nas controladas
+Emp. Adm. Part. - Farmacêutico e Higiene,C,sim,holding: a atividade está nas controladas; há distribuição e varejo (G)
+Emp. Adm. Part. - Gráficas e Editoras,C,sim,holding: a atividade está nas controladas; edição é J
+Emp. Adm. Part. - Hospedagem e Turismo,I,sim,holding: a atividade está nas controladas; agências de viagem são N
+Emp. Adm. Part. - Intermediação Financeira,K,sim,holding: a atividade está nas controladas
+Emp. Adm. Part. - Metalurgia e Siderurgia,C,sim,holding: a atividade está nas controladas
+"Emp. Adm. Part. - Máqs., Equip., Veíc. e Peças",C,sim,holding: a atividade está nas controladas; há concessionárias e distribuidoras (G)
+Emp. Adm. Part. - Papel e Celulose,C,sim,holding: a atividade está nas controladas; há silvicultura própria (A)
+Emp. Adm. Part. - Petroquímicos e Borracha,C,sim,holding: a atividade está nas controladas
+Emp. Adm. Part. - Petróleo e Gás,B,sim,"holding: a atividade está nas controladas; integradas: extração (B), refino (C) e distribuição (G)"
+"Emp. Adm. Part. - Saneamento, Serv. Água e Gás",E,sim,holding: a atividade está nas controladas; distribuidoras de gás são D
+Emp. Adm. Part. - Securitização de Recebíveis,K,sim,holding: a atividade está nas controladas
+Emp. Adm. Part. - Seguradoras e Corretoras,K,sim,holding: a atividade está nas controladas
+Emp. Adm. Part. - Sem Setor Principal,K,sim,holding sem setor principal
+Emp. Adm. Part. - Serviços Transporte e Logística,H,sim,holding: a atividade está nas controladas; concessionárias de rodovias também constroem (F)
+Emp. Adm. Part. - Serviços médicos,Q,sim,holding: a atividade está nas controladas
+Emp. Adm. Part. - Telecomunicações,J,sim,holding: a atividade está nas controladas
+Emp. Adm. Part. - Têxtil e Vestuário,C,sim,holding: a atividade está nas controladas; há varejo (G)
+Emp. Adm. Part.-Bolsas de Valores/Mercadorias e Futuros,K,sim,holding: a atividade está nas controladas
+Emp. Adm. Participações,K,sim,holding sem atividade identificável
+Energia Elétrica,D,nao,
+Extração Mineral,B,nao,
+Factoring,K,nao,
+Farmacêutico e Higiene,C,sim,há distribuição e varejo (G)
+Gráficas e Editoras,C,sim,edição é J
+Hospedagem e Turismo,I,sim,agências de viagem são N
+Intermediação Financeira,K,nao,
+Metalurgia e Siderurgia,C,nao,
+"Máquinas, Equipamentos, Veículos e Peças",C,sim,há concessionárias e distribuidoras (G)
+Outras Atividades Industriais,C,sim,setor genérico
+Papel e Celulose,C,sim,há silvicultura própria (A)
+Pesca,A,nao,
+Petroquímicos e Borracha,C,nao,
+Petróleo e Gás,B,sim,"integradas: extração (B), refino (C) e distribuição (G)"
+Reflorestamento,A,nao,
+"Saneamento, Serv. Água e Gás",E,sim,distribuidoras de gás são D
+Securitização de Recebíveis,K,nao,
+Seguradoras e Corretoras,K,nao,
+Serviços Diversos,N,sim,setor genérico
+Serviços Médicos,Q,nao,
+Serviços Transporte e Logística,H,sim,concessionárias de rodovias também constroem (F)
+Serviços em Geral,N,sim,setor genérico
+Telecomunicações,J,nao,
+Têxtil e Vestuário,C,sim,há varejo (G)

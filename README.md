@@ -2,7 +2,7 @@
 
 Motor de VaR de crédito (PF e PJ, horizonte de 1 a 5 anos) calibrado apenas com dados públicos de mercado, aplicável a bancos dos segmentos S1–S5. O banco fornece uma base interna em layout fixo e o PRISMO gera um relatório em PDF.
 
-**Estado atual (S3a):** configuração, layout, validador, gerador de base hipotética, coleta, perfil real do banco e calibragem de PD, escala, satélites macro e regimes. Correlações, LGD, CCF e motor ainda não existem.
+**Estado atual (S3a + S2d):** configuração, layout, validador, gerador de base hipotética, coleta (inclusive CVM, companhias canceladas e eventos de default), perfil real do banco e calibragem de PD, escala, satélites macro e regimes. Correlações, LGD, CCF e motor ainda não existem.
 
 > **Aviso:** dados internos reais **nunca** entram no repositório (`dados/internos/` é ignorada pelo git). Bases geradas pelo PRISMO são **hipotéticas** e não representam nenhum banco real; os perfis em `prismo/base/perfis_exemplo/` são fictícios.
 
@@ -127,11 +127,12 @@ escrito; `--offline` usa o último snapshot.
 Limitações:
 
 - EDF só existe nas rodadas diárias do KMV (poucas datas); o painel trimestral desde 2010 traz DD e σ, sem EDF;
-- o setor B3 vem da classificação lida do Fundamentus pelo KMV: companhia sem página lá fica sem seção CNAE e sem
+- sem a coleta da CVM (abaixo), o setor B3 vem da classificação lida do Fundamentus pelo KMV: companhia sem página lá fica sem seção CNAE e sem
   valor de mercado; o de-para está em `prismo/coleta/dominios/setor_b3_cnae.csv` (casos ambíguos marcados);
-- os índices são de retorno de preço (sem proventos) e peso pelo valor de mercado atual levado para trás pelo
-  preço, sem emissões e recompras;
-- **viés de sobrevivência**: só entram as companhias do cadastro atual do KMV; quem saiu da bolsa não aparece;
+- os índices são de retorno de preço (sem proventos) e não há retorno de saída: a perda depois do último negócio não
+  aparece;
+- sem a coleta da CVM, os índices têm **viés de sobrevivência** (só o cadastro atual do KMV) e o peso é o valor de
+  mercado atual levado para trás pelo preço;
 - o COTAHIST não traz fator de ajuste e o log de eventos do KMV só cobre 2025 em diante: salto com mudança do
   número de distribuição (acima de 1,6x) ou acima de 4x é zerado e contado; bonificações pequenas passam;
 - no macro externo, o CDS 5 anos é a série principal de risco-país, mas é um proxy (spread de corporativos da
@@ -139,5 +140,30 @@ Limitações:
 - os arquivos públicos da ANBIMA cobrem poucos dias: o histórico se acumula a cada coleta (a série longa exige
   cadastro no ANBIMA Data e não é usada);
 - o DadosMercadoEstr não tem séries de atividade ou juros de China e Europa nem commodities fora do SGS.
+
+## Coleta CVM: companhias canceladas, valor de mercado e eventos de default
+
+```bash
+python -m prismo.coleta cvm --config config/exemplo.yaml     # --semelhanca-minima 0.92 (nome aproximado)
+```
+
+| Saída em `dados/publicos/` | Conteúdo |
+| --- | --- |
+| `cvm/` | cadastro (inclusive canceladas), FCA, composição do capital (ITR/DFP) e capital social (FRE) |
+| `ligacao/` | papel (código x emissor ISIN) → CNPJ, com a regra usada, cobertura por ano e `revisao_nomes.csv` |
+| `retornos/` | retornos e índices com listadas e canceladas, ações em circulação e comparação por seção CNAE |
+| `eventos/` | `default.csv` (eventos por CNPJ e data, com fontes e EDF anterior) e `kmv_descartados.csv` |
+
+As regras estão no início de `ligacao.py`, `capital.py` e `eventos.py`. Limitações:
+
+- o FCA só informa códigos de negociação de 2018 em diante; antes disso a ligação depende do ISIN e do nome de pregão.
+  Vale conferir a lista de revisão: há papéis grandes que ficam abaixo do limite (ex.: BPAC, informado como "000000");
+- a composição do capital só existe de 2020 em diante; antes, a quantidade vem do FRE, e antes da primeira divulgação
+  ela é repetida para trás (`extrapolado`);
+- as quantidades da CVM têm erros de preenchimento (milhares, ações a mais); as correções de `capital.py` não pegam
+  todos;
+- o setor das companhias que o KMV não tem vem de `dominios/setor_cvm_cnae.csv` (casos ambíguos marcados);
+- a EDF anterior aos eventos vem do painel do KMV, cujo mapeamento DD → EDF foi estimado sobre defaults do próprio
+  painel: a validação não é fora da amostra.
 
 A validação separa **erros** (bloqueiam) de **alertas** (não bloqueiam); cada achado traz campo, regra, nº de linhas e exemplos de `id_operacao`.

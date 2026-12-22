@@ -1,13 +1,18 @@
 """Retornos mensais por companhia e índices setoriais por seção CNAE, dos preços COTAHIST.
 
 - Até 2024: anuais da B3 no cache do PRISMO (cotahist_hist). De 2025 em diante: o que o KMV guardou.
-- O setor é o das companhias do cadastro atual do KMV: quem saiu da bolsa antes não entra (viés de sobrevivência).
-
+- Universo: com a coleta da CVM no cache (`python -m prismo.coleta cvm`), toda companhia com papel ligado a CNPJ,
+  listada ou cancelada, até o último negócio (ligacao.py). Sem ela, só o cadastro atual do KMV (com viés de
+  sobrevivência).
+- Setor: o do KMV quando existe; senão o setor de atividade do cadastro da CVM (dominios/setor_cvm_cnae.csv).
 - Retorno de PREÇO (proventos em dinheiro não são somados), ajustado por desdobramentos/grupamentos do log de
-  eventos do KMV. Salto sem evento registrado e com cara de evento societário é neutralizado e contado.
+  eventos do KMV. Salto sem evento registrado e com cara de evento societário é neutralizado e contado. Não há
+  retorno de saída: a perda depois do último negócio não aparece.
 - Uma classe de ação por companhia: a de maior volume financeiro (com o código anterior emendado).
-- Peso: valor de mercado no fim do mês anterior, aproximado pelo valor de mercado atual × (preço ajustado do mês
-  anterior / preço ajustado atual), ou seja, sem considerar emissões e recompras no período.
+- Peso: valor de mercado no fim do mês anterior, das ações em circulação (capital.py; `vm_fonte` = interpolado ou
+  extrapolado). Papel negociado em menos de 20% dos pregões dos 12 meses anteriores não entra na média ponderada
+  (`iliquido`). Companhia sem quantidade usa a aproximação pelo valor de mercado atual levado para trás pelo preço
+  (`aproximacao_atual`); sem nem isso, fica fora da média ponderada (`sem`).
 """
 from __future__ import annotations
 
@@ -16,15 +21,18 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from prismo.coleta import cotahist_hist
+from prismo.coleta import capital, cotahist_hist, cvm
 from prismo.coleta.comum import Contexto, ErroColeta, log
 
 SALTO_COM_DISTRIBUICAO = np.log(1.6)     # razão diária > 1,6x com mudança do nº de distribuição
 SALTO_SEM_MARCA = np.log(4.0)            # razão diária > 4x sem qualquer marca
 LACUNA_MAXIMA_DIAS = 45                  # sem negócio por mais que isso: o retorno do mês é descartado
 LACUNA_OUTRO_EMISSOR = 365               # código parado há mais que isso e com outro ISIN: não emenda
+LIQUIDEZ_MINIMA = 0.20                    # fração dos pregões dos 12 meses anteriores para o peso por ações
 MINIMO_SETOR = 5                         # companhias para o índice setorial ser considerado utilizável
 COLUNAS_PRECO = ["date", "ticker", "preco_fech", "voltot", "codisi", "dismes"]
+COLUNAS_MENSAL = ["mes", "cnpj_raiz", "ticker", "secao_cnae", "retorno", "vm_anterior", "vm_fonte", "pregoes",
+                  "dias_neutralizados", "parcial"]
 
 
 def precos(snap: Path, historico: pd.DataFrame | None = None) -> pd.DataFrame:
@@ -128,14 +136,41 @@ def retornos_diarios(g: pd.DataFrame, eventos: dict) -> pd.DataFrame:
     return g.assign(r=r, neutralizado=suspeito, lacuna=g.date.diff().dt.days)
 
 
-def mensal(cad: pd.DataFrame, p: pd.DataFrame, eventos: dict, depara: dict) -> pd.DataFrame:
-    """Uma linha por companhia × mês. O primeiro mês de cada série não entra (não há fechamento anterior)."""
-    por_ticker = {t: g.sort_values("date") for t, g in p.groupby("ticker")}
-    por_codisi = {c: g for c, g in p[p.codisi.astype(str) != ""].groupby("codisi")}
+def _aproximacao(c, d: pd.DataFrame, m: pd.DataFrame, ultimo_pregao: pd.Timestamp) -> pd.Series:
+    """Valor de mercado atual levado para trás pelo preço; companhia parada há muito tempo não é ponderada."""
+    atual = (ultimo_pregao - d.date.iloc[-1]).days <= LACUNA_MAXIMA_DIAS
+    return c.valor_mercado * m.indice.shift() / m.indice.iloc[-1] if atual else pd.Series(np.nan, index=m.index)
+
+
+def mensal(cad: pd.DataFrame, p: pd.DataFrame, eventos: dict, depara: dict, acoes: pd.DataFrame | None = None,
+           por_unit: dict[str, int] | None = None) -> pd.DataFrame:
+    """Uma linha por companhia × mês. O primeiro mês de cada série não entra (não há fechamento anterior).
+
+    Se `p` tem a coluna cnpj_raiz (papéis ligados), cada companhia usa só os seus preços; senão, os códigos da coluna
+    `tickers` do cadastro. Com `acoes` (capital.observacoes), o peso vem das ações em circulação."""
+    ligado = "cnpj_raiz" in p
+    if ligado:
+        por_cnpj = {k: g for k, g in p.groupby("cnpj_raiz")}
+    else:
+        por_ticker = {t: g.sort_values("date") for t, g in p.groupby("ticker")}
+        por_codisi = {c: g for c, g in p[p.codisi.astype(str) != ""].groupby("codisi")}
+    por_companhia = {} if acoes is None else {k: g for k, g in acoes.groupby("cnpj_raiz")}
     ultimo_pregao = p.date.max()
+    parcial_ate = ultimo_pregao < ultimo_pregao + pd.offsets.BMonthEnd(0)
+    pregoes_mercado = pd.Series(p.date.unique()).dt.strftime("%Y-%m").value_counts().sort_index()
+    paridade = capital.paridades()
     linhas = []
     for c in cad.itertuples():
-        g = serie_companhia([t for t in str(c.tickers).split(",") if t], por_ticker, por_codisi, depara)
+        if ligado:
+            dela = por_cnpj.get(c.cnpj_raiz)
+            if dela is None:
+                continue
+            por_ticker = {t: g.sort_values("date") for t, g in dela.groupby("ticker")}
+            por_codisi = {k: g for k, g in dela[dela.codisi.astype(str) != ""].groupby("codisi")}
+            tickers = list(por_ticker)
+        else:
+            tickers = [t for t in str(c.tickers).split(",") if t]
+        g = serie_companhia(tickers, por_ticker, por_codisi, depara)
         if g is None:
             continue
         d = retornos_diarios(g, eventos)
@@ -146,19 +181,52 @@ def mensal(cad: pd.DataFrame, p: pd.DataFrame, eventos: dict, depara: dict) -> p
                                  ultima=("date", "max"))
         m["retorno"] = np.expm1(m.r)
         m.loc[m.lacuna > LACUNA_MAXIMA_DIAS, "retorno"] = np.nan
-        # valor de mercado no fim do mês anterior; companhia parada há muito tempo não é ponderada
-        atual = (ultimo_pregao - d.date.iloc[-1]).days <= LACUNA_MAXIMA_DIAS
-        m["vm_anterior"] = c.valor_mercado * m.indice.shift() / m.indice.iloc[-1] if atual else np.nan
+        m["vm_anterior"], m["vm_fonte"] = np.nan, "sem"
+        q = por_companhia.get(c.cnpj_raiz)
+        if q is not None:
+            pts = capital.pontos(dela if ligado else p[p.ticker.isin(tickers)], q, por_unit or {},
+                                 paridade.get(c.cnpj_raiz))
+            v = capital.interpolar(m.ultima.shift(), d, pts)
+            m["vm_anterior"] = v.vm
+            m.loc[v.vm.notna(), "vm_fonte"] = np.where(v.extrapolado[v.vm.notna()], "extrapolado", "interpolado")
+            # cotação de papel quase sem negócio não sustenta um valor de mercado
+            meses = pregoes_mercado[m.index[0]:m.index[-1]]
+            fracao = (m.pregoes.reindex(meses.index, fill_value=0).rolling(12, min_periods=1).sum()
+                      / meses.rolling(12, min_periods=1).sum()).shift().reindex(m.index)
+            iliquido = m.vm_anterior.notna() & (fracao < LIQUIDEZ_MINIMA)
+            m.loc[iliquido, ["vm_anterior", "vm_fonte"]] = [np.nan, "iliquido"]
+        if m.vm_fonte.eq("sem").all():
+            m["vm_anterior"] = _aproximacao(c, d, m, ultimo_pregao)
+            m.loc[m.vm_anterior.notna(), "vm_fonte"] = "aproximacao_atual"
         m = m.iloc[1:]
         for mes, x in m.iterrows():
             if pd.isna(x.retorno):
                 continue
             linhas.append({"mes": mes, "cnpj_raiz": c.cnpj_raiz, "ticker": g.principal.iloc[0],
                            "secao_cnae": c.secao_cnae, "retorno": x.retorno, "vm_anterior": x.vm_anterior,
-                           "pregoes": int(x.pregoes), "dias_neutralizados": int(x.neutralizados),
-                           "parcial": mes == f"{ultimo_pregao:%Y-%m}"
-                           and ultimo_pregao < ultimo_pregao + pd.offsets.BMonthEnd(0)})
-    return pd.DataFrame(linhas)
+                           "vm_fonte": x.vm_fonte, "pregoes": int(x.pregoes),
+                           "dias_neutralizados": int(x.neutralizados),
+                           "parcial": mes == f"{ultimo_pregao:%Y-%m}" and parcial_ate})
+    return pd.DataFrame(linhas, columns=COLUNAS_MENSAL)
+
+
+def cadastro_ampliado(cad_kmv: pd.DataFrame, cad_cvm: pd.DataFrame, cnpjs) -> pd.DataFrame:
+    """Uma linha por CNPJ ligado: seção CNAE do KMV ou, na falta, do setor da CVM."""
+    c = cvm.companhias(cad_cvm)[["cnpj_raiz", "denom_social", "setor_cvm"]]
+    m = cvm.depara_setor_cvm().set_index("setor_cvm").secao_cnae
+    d = pd.DataFrame({"cnpj_raiz": sorted(set(cnpjs))}).merge(c, on="cnpj_raiz", how="left")
+    d = d.merge(cad_kmv[["cnpj_raiz", "secao_cnae", "valor_mercado"]], on="cnpj_raiz", how="left")
+    do_cvm = d.setor_cvm.map(m)
+    d["secao_fonte"] = np.where(d.secao_cnae.notna(), "kmv", np.where(do_cvm.notna(), "cvm", None))
+    d["secao_cnae"] = d.secao_cnae.where(d.secao_cnae.notna(), do_cvm)
+    return d
+
+
+def precos_ligados(p: pd.DataFrame, papeis: pd.DataFrame) -> pd.DataFrame:
+    """Só os preços dos papéis ligados, com a coluna cnpj_raiz (chave: código + emissor ISIN)."""
+    p = p.assign(emissor=p.codisi.fillna("").str[2:6])
+    lig = papeis.dropna(subset=["cnpj_raiz"])[["ticker", "emissor", "cnpj_raiz"]]
+    return p.merge(lig, on=["ticker", "emissor"], how="inner")
 
 
 def indices(m: pd.DataFrame) -> pd.DataFrame:
@@ -171,9 +239,40 @@ def indices(m: pd.DataFrame) -> pd.DataFrame:
                        "retorno_mediano": g.retorno.median(), "n_companhias": len(g), "n_ponderadas": len(w),
                        "maior_peso": w.vm_anterior.max() / w.vm_anterior.sum() if len(w) else np.nan,
                        "parcial": bool(g.parcial.any())})
-    idx = pd.DataFrame(linhas)
+    idx = pd.DataFrame(linhas, columns=["secao_cnae", "mes", "retorno_vw", "retorno_mediano", "n_companhias",
+                                        "n_ponderadas", "maior_peso", "parcial"])
+    idx["parcial"] = idx.parcial.astype(bool)  # sem linhas, a coluna viria como objeto
     idx["nivel_vw"] = 100 * idx.groupby("secao_cnae").retorno_vw.transform(lambda s: (1 + s.fillna(0)).cumprod())
     return idx
+
+
+def comparar(antes: pd.DataFrame, depois: pd.DataFrame,
+             anos: tuple[int, ...] = (2008, 2015, 2020, 2026)) -> pd.DataFrame:
+    """Por seção: companhias por ano sem e com as canceladas, quantas saíram da amostra (sem retorno nos 3 últimos
+    meses) e o primeiro mês com MINIMO_SETOR."""
+    a, d = resumo(antes, indices(antes), anos), resumo(depois, indices(depois), anos)
+    r = pd.DataFrame(index=sorted(set(a.index) | set(d.index)))
+    r.index.name = "secao_cnae"
+    for ano in anos:
+        r[f"{ano}_antes"], r[f"{ano}_depois"] = a.get(str(ano)), d.get(str(ano))
+    x = depois.dropna(subset=["secao_cnae"])
+    corte = min(sorted(x.mes.unique())[-3:], default="")
+    ult = x.groupby(["secao_cnae", "cnpj_raiz"]).mes.max()
+    r["sairam"] = (ult < corte).groupby(level=0).sum()
+    r["total"] = ult.groupby(level=0).size()
+    r = r.fillna(0).astype(int)
+    r["primeiro_mes_5_antes"], r["primeiro_mes_5_depois"] = a.primeiro_mes_5, d.primeiro_mes_5
+    return r.fillna("-")
+
+
+def cobertura_acoes(m: pd.DataFrame) -> pd.DataFrame:
+    """Por ano: % das companhias-mês com peso de cada origem e % de companhias com ações em circulação."""
+    d = m.assign(ano=m.mes.str[:4].astype(int))
+    r = 100 * pd.crosstab(d.ano, d.vm_fonte, normalize="index")
+    r = r.reindex(columns=["interpolado", "extrapolado", "aproximacao_atual", "iliquido", "sem"], fill_value=0.0)
+    com = d.vm_fonte.isin(["interpolado", "extrapolado", "iliquido"])
+    r["pct_companhias_com_acoes"] = 100 * d[com].groupby("ano").cnpj_raiz.nunique() / d.groupby("ano").cnpj_raiz.nunique()
+    return r.fillna(0.0).reset_index()
 
 
 def resumo(m: pd.DataFrame, idx: pd.DataFrame, anos: tuple[int, ...] = (2008, 2015, 2020, 2026)) -> pd.DataFrame:
@@ -206,13 +305,32 @@ def coletar(ctx: Contexto, snap: Path, cad: pd.DataFrame) -> tuple[pd.DataFrame,
     kmv["date"] = pd.to_datetime(kmv.date).astype("datetime64[ns]")
     historico = historico.assign(date=historico.date.astype("datetime64[ns]"))
     emenda, divergencias = cotahist_hist.conferir(historico, kmv)
-    m = mensal(cad, precos(snap, historico), _eventos(snap), _depara(snap))
+    p, eventos, depara = precos(snap, historico), _eventos(snap), _depara(snap)
+    try:
+        papeis, cad_cvm = ctx.ler("ligacao", "papeis"), ctx.ler(cvm.FONTE, "cadastro")
+    except ErroColeta:
+        log.warning("sem a coleta da CVM no cache: retornos só com o cadastro atual do KMV (viés de sobrevivência)")
+        papeis = None
+    antes = mensal(cad, p, eventos, depara)
+    if papeis is None:
+        m, comparacao = antes, None
+    else:
+        ligados = precos_ligados(p, papeis)
+        amplo = cadastro_ampliado(cad, cad_cvm, ligados.cnpj_raiz)
+        por_unit = capital.acoes_por_unit(cvm.ler_anos(ctx, "fca_valores"))
+        acoes = capital.observacoes(ctx)
+        m = mensal(amplo, ligados, eventos, depara, acoes, por_unit)
+        comparacao = comparar(antes, m)
+        ctx.salvar(acoes, "retornos", "acoes_circulacao", cvm.BASE, f"{acoes.data.max():%Y-%m-%d}")
+        ctx.salvar(amplo, "retornos", "cadastro_ampliado", cvm.BASE, m.mes.max())
+        ctx.salvar(comparacao.reset_index(), "retornos", "comparacao_secoes", cvm.BASE, m.mes.max())
+        ctx.salvar(cobertura_acoes(m), "retornos", "cobertura_acoes", cvm.BASE, m.mes.max())
     idx = indices(m)
     url = Path(snap).as_posix()
     conf = {"anos": sorted(int(a) for a in historico.date.dt.year.unique()) if len(historico) else [],
             "papeis": int(historico.ticker.nunique()),
             "acoes_units": int(historico.ticker[historico.ticker.str.fullmatch(r"[A-Z0-9]{4}([3-8]|11)")].nunique()),
-            "emenda": emenda}
+            "emenda": emenda, "comparacao": comparacao}
     ctx.salvar(divergencias, "retornos", "divergencias_emenda", url, m.mes.max())
     ctx.salvar(m, "retornos", "companhias_mensal", url, m.mes.max())
     ctx.salvar(idx, "retornos", "indices_setoriais", url, idx.mes.max())

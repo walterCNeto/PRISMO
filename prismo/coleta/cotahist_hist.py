@@ -23,12 +23,12 @@ URL = "https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_A{ano}.ZIP"
 CODBDI = ("02", "05", "06", "07", "08", "09", "11")  # lote padrão; 05-11: sancionadas, em recuperação etc.
 TPMERC_VISTA = "010"
 COLUNAS = ["date", "codbdi", "ticker", "especi", "preco_fech", "negocios", "volume", "voltot", "fatcot",
-           "codisi", "dismes"]
+           "codisi", "dismes", "nomres"]
 
 
 def ler_linhas(linhas) -> pd.DataFrame:
     """Registros tipo 01 do mercado à vista. Posições do layout B3 (base 1): DATA 3-10, CODBDI 11-12,
-    CODNEG 13-24, TPMERC 25-27, ESPECI 40-49, PREULT 109-121, TOTNEG 148-152, QUATOT 153-170,
+    CODNEG 13-24, TPMERC 25-27, NOMRES 28-39, ESPECI 40-49, PREULT 109-121, TOTNEG 148-152, QUATOT 153-170,
     VOLTOT 171-188, FATCOT 211-217, CODISI 231-242, DISMES 243-245."""
     out = []
     for l in linhas:
@@ -37,7 +37,7 @@ def ler_linhas(linhas) -> pd.DataFrame:
         fatcot = int(l[210:217]) or 1
         out.append((l[2:10], l[10:12], l[12:24].strip(), " ".join(l[39:49].split()), int(l[108:121]) / 100 / fatcot,
                     int(l[147:152]), float(int(l[152:170])), int(l[170:188]) / 100, fatcot, l[230:242].strip(),
-                    l[242:245].strip()))
+                    l[242:245].strip(), " ".join(l[27:39].split())))
     d = pd.DataFrame(out, columns=COLUNAS)
     d["date"] = pd.to_datetime(d.date, format="%Y%m%d")
     return d
@@ -57,6 +57,13 @@ def _desatualizado(ctx: Contexto, ano: int) -> bool:
     return m["data_base"] < f"{ano}-12-28" and idade.days > 25
 
 
+def _tem_colunas(ctx: Contexto, ano: int) -> bool:
+    """Cache gravado antes de uma coluna nova é rebaixado."""
+    import pyarrow.parquet as pq
+
+    return set(COLUNAS) <= set(pq.read_schema(ctx.caminho(FONTE, f"diario_{ano}")).names)
+
+
 def coletar(ctx: Contexto, anos: list[int] | None = None) -> list[str]:
     """Baixa os anos que faltam (inclusive 2025+, usados para conferir a emenda com o KMV); devolve as falhas."""
     if ctx.offline:
@@ -64,7 +71,7 @@ def coletar(ctx: Contexto, anos: list[int] | None = None) -> list[str]:
     anos = anos or list(range(PRIMEIRO_ANO, date.today().year + 1))
     falhas = []
     for ano in anos:
-        if ctx.em_cache(FONTE, f"diario_{ano}") and not _desatualizado(ctx, ano):
+        if ctx.em_cache(FONTE, f"diario_{ano}") and not _desatualizado(ctx, ano) and _tem_colunas(ctx, ano):
             continue
         url = URL.format(ano=ano)
         tmp = Path(ctx.dir) / FONTE / "_tmp" / f"COTAHIST_A{ano}_{os.getpid()}.zip"

@@ -1,4 +1,4 @@
-"""CLI: python -m prismo.coleta {bcb,perfil,mercado,status}"""
+"""CLI: python -m prismo.coleta {bcb,perfil,mercado,cvm,status}"""
 from __future__ import annotations
 
 import argparse
@@ -8,8 +8,8 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from prismo.coleta import (anbima, cotahist_hist, focus, ifdata, kmv, macro_ext, perfil_ifdata, retornos, scrdata, sgs,
-                           snapshot)
+from prismo.coleta import (anbima, cotahist_hist, cvm, eventos, focus, ifdata, kmv, ligacao, macro_ext, perfil_ifdata,
+                           retornos, scrdata, sgs, snapshot)
 from prismo.coleta.comum import DIR_PUBLICOS, Contexto, ErroColeta
 from prismo.config import carregar_config
 
@@ -130,6 +130,76 @@ def _mercado(a) -> int:
     return 1 if falhas else 0
 
 
+def _snapshot_cvm(ctx: Contexto, origem: Path) -> tuple[Path, list[str]]:
+    """Snapshot do KMV já no cache, com a base de eventos atualizada; sem snapshot, copia tudo."""
+    snap = Path(ctx.dir) / "snapshot_kmv"
+    if not any(snap.glob("COTAHIST_*.parquet")):
+        return kmv.snapshot_kmv(ctx, origem), []
+    if not ctx.offline:
+        try:
+            snapshot.copiar(ctx, "kmv", origem, eventos.ARQUIVOS_KMV, eventos.ARQUIVOS_KMV)
+        except ErroColeta as exc:
+            return snap, [f"eventos do KMV não atualizados: {exc}"]
+    return snap, []
+
+
+def _cvm(a) -> int:
+    carregar_config(a.config)
+    ctx = _contexto(a)
+    falhas = cvm.coletar(ctx) + cotahist_hist.coletar(ctx)
+    try:
+        r = cvm.resumo_cadastro(ctx.ler(cvm.FONTE, "cadastro"))
+        print(f"Cadastro CVM: {r['companhias']} companhias ({r['ativas']} ativas, {r['canceladas']} canceladas, "
+              f"{r['suspensas']} suspensas)")
+        snap, avisos = _snapshot_cvm(ctx, Path(a.kmv))
+        falhas += avisos
+        cad = kmv.cadastro(snap)
+        ctx.salvar(cad, "kmv", "cadastro", snap.as_posix(), cad.data_referencia.max())
+        if not ctx.caminho("kmv", "edf_historico").is_file():
+            kmv.coletar(ctx, snap)
+
+        lig, rev, cob = ligacao.coletar(ctx, a.semelhanca_minima)
+        imprimir_ligacao(lig, rev, cob)
+        m, _, conf = retornos.coletar(ctx, snap, cad)
+        print("Ações em circulação: % das companhias-mês por origem do peso")
+        _tabela(retornos.cobertura_acoes(m))
+        print("Companhias com retorno por seção CNAE, sem (antes) e com (depois) as canceladas:")
+        _tabela(conf["comparacao"].reset_index())
+        d, avisos = eventos.coletar(ctx, snap)
+        falhas += avisos
+        imprimir_eventos(eventos.resumo(d, len(ctx.ler(eventos.FONTE, "kmv_descartados"))))
+    except ErroColeta as exc:
+        falhas.append(str(exc))
+    for f in falhas:
+        print(f"FALHA: {f}")
+    return 1 if falhas else 0
+
+
+def _tabela(t, indice: bool = False) -> None:
+    print("    " + t.to_string(index=indice, float_format=lambda v: f"{v:.3f}").replace("\n", "\n    "))
+
+
+def imprimir_ligacao(lig, rev, cob) -> None:
+    regras = ", ".join(f"{k}={v}" for k, v in lig.regra.value_counts().items())
+    print(f"Ligação ticker -> CNPJ: {lig.cnpj_raiz.notna().sum()} de {len(lig)} papéis ({regras})")
+    if len(rev):
+        print("    lista de revisão: " + ", ".join(f"{k}={v}" for k, v in rev.decisao.value_counts().items()))
+    _tabela(cob)
+
+
+def imprimir_eventos(r: dict) -> None:
+    print(f"Eventos de default desde {eventos.INICIO_RELATORIO}: {r['eventos']} ({r['companhias']} companhias; "
+          f"{r['antes_de_2004']} anteriores fora da contagem)")
+    _tabela(r["por_tipo_ano"], True)
+    print("    conciliação CVM x KMV:")
+    _tabela(r["conciliacao"], True)
+    print(f"    nos {r['conciliacao'].get('ambas', {}).get('total', 0)} comuns, KMV - CVM: mediana "
+          f"{r['dif_dias_mediana']:.0f} dias; {r['dif_acima_90']} diferem mais de 90 dias; "
+          f"{r['descartados_kmv']} documentos do KMV descartados pelo texto")
+    print(f"    com EDF antes do evento: {r['com_edf']}; com EDF um ano antes: {r['com_edf_12m']}, "
+          f"mediana {100 * r['mediana_edf_12m']:.3f}%")
+
+
 def imprimir_cotahist(c: dict, m) -> None:
     if not c["anos"]:
         print("COTAHIST: sem histórico próprio no cache")
@@ -194,6 +264,13 @@ def main(argv=None) -> int:
                    help="repositório DadosMercadoEstr (somente leitura)")
     m.add_argument("--gerar-catalogo", action="store_true", help="regera o catálogo do macro externo")
     m.set_defaults(f=_mercado)
+    v = sub.add_parser("cvm", parents=[comum], help="cadastro CVM, ligação ticker-CNPJ, retornos e eventos de default")
+    v.add_argument("--config", required=True)
+    v.add_argument("--forcar", action="store_true", help="rebaixa mesmo o que está em cache")
+    v.add_argument("--kmv", default=str(snapshot.DIR_KMV), help="repositório KMV (somente leitura)")
+    v.add_argument("--semelhanca-minima", type=float, default=ligacao.SEMELHANCA_MINIMA,
+                   help="limite para ligar papel a companhia por nome aproximado")
+    v.set_defaults(f=_cvm)
     s = sub.add_parser("status", parents=[comum], help="lista o cache e as datas-base")
     s.set_defaults(f=_status)
     a = ap.parse_args(argv)

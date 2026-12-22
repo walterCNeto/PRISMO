@@ -22,6 +22,7 @@ PADROES = [
     "data/cotahist/raw/COTAHIST_*.parquet", "saida/historico/anbima_debentures.parquet",
     "saida/historico/anbima_ettj.parquet", "saida/historico/snd_cadastro.parquet",
     "src/aplicacoes/emissores_override.csv",
+    "saida/historico/defaults.csv", "saida/historico/eventos_credito.csv",
 ]
 OBRIGATORIOS = ["saida/historico/resultado_2*.csv", "work/fundamentus.csv", "data/cotahist/raw/COTAHIST_*.parquet"]
 MARCAS = ["preco_defasado", "edf_congelada", "sigmaE_pouco_confiavel"]
