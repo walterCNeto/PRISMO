@@ -132,7 +132,9 @@ def test_escala_publicada_coerente():
     assert len(v) == 21 and (np.diff(v) > 0).all() and v["D"] == 1
     assert e.origem.str.startswith("calibragem").all()
     a = escala_rating.aah_para_prismo()
-    assert (np.diff(a.pd_implicita.astype(float)) > 0).all() and set(a.nivel) <= set(v.index)
+    p = a.pd_implicita.astype(float)
+    assert (np.diff(p[["AA", "A", "B", "C", "D", "E"]]) > 0).all() and set(a.nivel) <= set(v.index)
+    assert (p[["E", "F", "G", "H"]] == 1).all() and (a.nivel[["E", "F", "G", "H"]] == "D").all()
 
 
 # ------------------------------------------------------------------ visões

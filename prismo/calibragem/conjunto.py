@@ -67,6 +67,11 @@ class ConjuntoParametros:
         self._parametros.append(dict(zip(COLUNAS, (modulo, nome, celula, float(estimativa), ep, float(ic[0]),
                                                    float(ic[1]), float(n_obs), metodo))))
 
+    def anexar(self, outro: "ConjuntoParametros", sufixo: str, tabelas: list[str]) -> None:
+        """Guarda uma versão alternativa: parâmetros em <módulo><sufixo> e as tabelas pedidas em <tabela><sufixo>."""
+        self._parametros += [{**p, "modulo": p["modulo"] + sufixo} for p in outro._parametros]
+        self.tabelas |= {t + sufixo: outro.tabelas[t] for t in tabelas}
+
     def premissa(self, texto: str) -> None:
         if texto not in self.premissas:
             self.premissas.append(texto)

@@ -29,6 +29,16 @@ class Escala(_Bloco):
     observacoes_encolhimento: float = 100
     multiplicador_estagio2: float = 3.0
     sensibilidade_estagio2: list[float] = [2.0, 3.0, 5.0]
+    dispersao_pf: float = 0.8
+    sensibilidade_dispersao_pf: list[float] = [0.4, 0.8, 1.2]
+    min_companhias_dispersao: int = 5
+
+
+class Quebra(_Bloco):
+    mes: str = "2025-01"
+    significancia: float = 0.05
+    min_antes: int = 48
+    min_depois: int = 12
 
 
 class Satelites(_Bloco):
@@ -37,6 +47,9 @@ class Satelites(_Bloco):
     t_minimo: float = 1.645
     meses_treino: int = 84
     passo_validacao: int = 6
+    # teste condicional: fim da estimação -> anos projetados com o macro realizado
+    testes_condicionais: dict[str, tuple[str, str]] = {"2014-12": ("2015-01", "2016-12"), "2019-12": ("2020-01", "2021-12")}
+    meses_por_variavel: int = 15
 
 
 class Regimes(_Bloco):
@@ -47,6 +60,8 @@ class Regimes(_Bloco):
     raio_maximo: float = 0.985
     simulacoes: int = 5000
     horizonte: int = Field(default=60, ge=1, le=60)
+    variantes_indice: dict[str, list[str]] = {}
+    regime_cenario: dict[str, str] = {"base": "normal", "estresse": "crise"}
 
 
 class CalibragemConfig(_Bloco):
@@ -54,6 +69,7 @@ class CalibragemConfig(_Bloco):
     semente: int = 42
     taxas: Taxas = Taxas()
     escala: Escala = Escala()
+    quebra: Quebra = Quebra()
     satelites: Satelites = Satelites()
     regimes: Regimes = Regimes()
 

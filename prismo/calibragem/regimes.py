@@ -23,6 +23,7 @@ import numpy as np
 import pandas as pd
 from statsmodels.tsa.regime_switching.markov_regression import MarkovRegression
 
+from prismo.calibragem import paralelo
 from prismo.calibragem.config import Regimes
 from prismo.calibragem.conjunto import ConjuntoParametros
 from prismo.calibragem.macro import NUCLEO
@@ -365,18 +366,25 @@ def _wilson(p: float, n: float) -> tuple[float, float]:
     return max(min(m - d, p), 0.0), min(max(m + d, p), 1.0)
 
 
-def calibrar(cfg: Regimes, macro: pd.DataFrame, conj: ConjuntoParametros, focus_vigente: pd.DataFrame,
-             cambio_mensal: pd.Series, apoio: pd.Series | None = None) -> dict:
-    M, base = "regimes", pd.Period(conj.data_base, "M")
+def estimar(cfg: Regimes, macro: pd.DataFrame, semente: int) -> dict:
+    """Índice, modelos de regime, o escolhido e o VAR por regime."""
     y, cargas, expl = indice_estresse(macro, cfg)
-    for r in cargas.itertuples():
-        conj.parametro(M, "carga_indice", r.variavel, r.carga, len(y), "1º componente principal; bootstrap em blocos de 24 meses",
-                       erro_padrao=r.erro_padrao)
-    modelos = [ajustar_markov(y, k, conj.semente) for k in (2, 3)]
+    modelos = [ajustar_markov(y, k, semente) for k in (2, 3)]
     m = escolher(modelos)
     sel = pd.DataFrame([{"regimes": x.k, "bic": x.bic, "aic": x.aic, "fracao_crise": x.suavizadas.iloc[:, -1].mean(),
                          "crises_identificadas": int(conferir_crises(x.suavizadas).identificada.sum()),
                          "escolhido": x is m} for x in modelos])
+    dados = macro[NUCLEO]
+    var = ajustar_var(dados[dados.index >= pd.Period(cfg.inicio, "M")], m.suavizadas, cfg)
+    return {"y": y, "cargas": cargas, "expl": expl, "m": m, "sel": sel, "var": var}
+
+
+def registrar(conj: ConjuntoParametros, M: str, e: dict) -> pd.DataFrame:
+    """Parâmetros do índice, dos regimes e do VAR no módulo `M`; devolve os coeficientes do VAR em tabela."""
+    y, cargas, m, var = e["y"], e["cargas"], e["m"], e["var"]
+    for r in cargas.itertuples():
+        conj.parametro(M, "carga_indice", r.variavel, r.carga, len(y), "1º componente principal; bootstrap em blocos de 24 meses",
+                       erro_padrao=r.erro_padrao)
     for i, a in enumerate(m.nomes):
         met = "Markov switching (statsmodels), média e variância por regime"
         conj.parametro(M, "media_indice", a, m.mu[i], len(y), met, erro_padrao=m.ep_mu[i])
@@ -388,8 +396,6 @@ def calibrar(cfg: Regimes, macro: pd.DataFrame, conj: ConjuntoParametros, focus_
                            erro_padrao=float(np.sqrt(p * (1 - p) / ni)), ic=_wilson(p, ni))
         lo, hi = _wilson(m.P[i, i], ni)
         conj.parametro(M, "duracao_media_meses", a, m.duracao[i], ni, "1/(1-p_ii)", ic=(1 / (1 - lo), 1 / max(1 - hi, 1e-6)))
-    dados = macro[NUCLEO]
-    var = ajustar_var(dados[dados.index >= pd.Period(cfg.inicio, "M")], m.suavizadas, cfg)
     linhas = []
     nomes_x = [f"{v}@{l}" for l in range(1, var.p + 1) for v in var.variaveis]
     for r, reg in enumerate(m.nomes):
@@ -407,6 +413,67 @@ def calibrar(cfg: Regimes, macro: pd.DataFrame, conj: ConjuntoParametros, focus_
                 conj.parametro(M, f"cov_{v}|{var.variaveis[j]}", reg, s[i, j], var.n_efetivo[r], "covariância dos resíduos; "
                                "erro-padrão de Wishart", erro_padrao=float(np.sqrt((s[i, i] * s[j, j] + s[i, j] ** 2)
                                                                                   / var.n_efetivo[r])))
+    return pd.DataFrame(linhas, columns=["regime", "equacao", "termo", "coeficiente", "erro_padrao"])
+
+
+def tabelas_variantes(estimados: dict[str, dict], coefs: dict[str, pd.DataFrame], padrao: str) -> dict[str, pd.DataFrame]:
+    """Tudo o que o motor precisa para rodar cada variante do índice (lido por `carregar_variante`)."""
+    out: dict[str, list] = {k: [] for k in ("resumo", "indice", "transicao", "var", "covariancias", "cargas")}
+    for v, e in estimados.items():
+        m, var = e["m"], e["var"]
+        ep = episodios(m.suavizadas)
+        out["resumo"].append(pd.DataFrame([{
+            "variante": v, "padrao": v == padrao, "variaveis": ", ".join(e["cargas"].variavel), "regimes": m.k, "defasagens_var": var.p,
+            "variancia_explicada": e["expl"], "fracao_crise": m.suavizadas.iloc[:, -1].mean(),
+            "interpretavel": bool(m.suavizadas.iloc[:, -1].mean() <= MAX_CRISE),
+            "crises_identificadas": int(conferir_crises(m.suavizadas).identificada.sum()), "duracao_crise_meses": m.duracao[-1],
+            "prob_crise_data_base": m.suavizadas.iloc[-1, -1], "meses_em_crise": "; ".join(f"{a} a {b}" for a, b in ep)}]))
+        x = m.suavizadas.rename_axis("mes").reset_index().melt("mes", var_name="regime", value_name="probabilidade")
+        out["indice"].append(x.assign(variante=v, indice=x.mes.map(e["y"])).astype({"mes": str}))
+        out["transicao"].append(pd.DataFrame([{"variante": v, "de": a, "para": b, "ordem_de": i, "ordem_para": j,
+                                               "probabilidade": m.P[i, j], "transicoes": m.contagens[i, j]}
+                                              for i, a in enumerate(m.nomes) for j, b in enumerate(m.nomes)]))
+        out["var"].append(coefs[v].assign(variante=v))
+        out["covariancias"].append(pd.concat([pd.DataFrame(var.S[r], columns=var.variaveis).assign(
+            regime=g, variavel=var.variaveis, n_efetivo=var.n_efetivo[r]) for r, g in enumerate(m.nomes)]).assign(variante=v))
+        out["cargas"].append(e["cargas"].assign(variante=v))
+    return {f"variantes_{k}": pd.concat(x, ignore_index=True) for k, x in out.items()}
+
+
+def carregar_variante(tabelas: dict[str, pd.DataFrame], nome: str) -> tuple[VarRegimes, np.ndarray, pd.DataFrame]:
+    """(VAR por regime, matriz de transição, probabilidades suavizadas) de uma variante gravada no conjunto."""
+    f = lambda k: tabelas[f"variantes_{k}"][lambda d: d.variante == nome]  # noqa: E731
+    if f("resumo").empty:
+        raise KeyError(f"variante desconhecida: {nome}")
+    P = f("transicao").pivot(index="ordem_de", columns="ordem_para", values="probabilidade").to_numpy()
+    nomes = f("transicao").drop_duplicates("ordem_de").sort_values("ordem_de").de.tolist()
+    p, co, S = int(f("resumo").defasagens_var.iloc[0]), f("var"), f("covariancias")
+    termos = [f"{v}@{l}" for l in range(1, p + 1) for v in NUCLEO]
+    t = {c: np.stack([co[co.regime == g].pivot(index="equacao", columns="termo", values=c).loc[NUCLEO, ["constante", *termos]]
+                      .to_numpy() for g in nomes]) for c in ("coeficiente", "erro_padrao")}
+    n = S.groupby("regime").n_efetivo.first()[nomes].to_numpy()
+    A, vazio = t["coeficiente"][:, :, 1:], np.full((len(nomes), len(NUCLEO)), np.nan)
+    var = VarRegimes(list(NUCLEO), p, t["coeficiente"][:, :, 0], A,
+                     np.stack([S[S.regime == g].set_index("variavel").loc[NUCLEO, NUCLEO].to_numpy() for g in nomes]),
+                     t["erro_padrao"][:, :, 0], t["erro_padrao"][:, :, 1:], vazio, vazio, n,
+                     A_media=np.tensordot(n / n.sum(), A, axes=1))
+    prob = f("indice").pivot(index="mes", columns="regime", values="probabilidade")[nomes]
+    return var, P, prob
+
+
+def calibrar(cfg: Regimes, macro: pd.DataFrame, conj: ConjuntoParametros, focus_vigente: pd.DataFrame,
+             cambio_mensal: pd.Series, apoio: pd.Series | None = None) -> dict:
+    M, base = "regimes", pd.Period(conj.data_base, "M")
+    e = estimar(cfg, macro, conj.semente)
+    y, cargas, expl, m, sel, var = (e[k] for k in ("y", "cargas", "expl", "m", "sel", "var"))
+    coefs = registrar(conj, M, e)
+    dados = macro[NUCLEO]
+    padrao = next((k for k, v in cfg.variantes_indice.items() if v == cfg.variaveis_indice), "padrao")
+    outras = {k: v for k, v in cfg.variantes_indice.items() if k != padrao}
+    est_v = {padrao: e} | dict(zip(outras, paralelo.mapear(estimar, [
+        (cfg.model_copy(update={"variaveis_indice": v}), macro, conj.semente) for v in outras.values()])))
+    conj.tabelas |= tabelas_variantes(est_v, {k: coefs if k == padrao else registrar(conj, f"regimes_{k}", x)
+                                              for k, x in est_v.items()}, padrao)
     pontes = pontes_spread(macro)
     for r in pontes.itertuples():
         conj.parametro(M, f"ponte_{r.termo}", r.serie, r.coeficiente, r.n, "MQO do spread da modalidade", erro_padrao=r.erro_padrao)
@@ -426,8 +493,7 @@ def calibrar(cfg: Regimes, macro: pd.DataFrame, conj: ConjuntoParametros, focus_
         "regimes_transicao": pd.DataFrame(m.P, columns=m.nomes).assign(de=m.nomes, duracao_meses=m.duracao)[
             ["de", *m.nomes, "duracao_meses"]],
         "regimes_crises": crises, "regimes_episodios": pd.DataFrame(episodios(m.suavizadas), columns=["inicio", "fim"]),
-        "var_criterios": var.criterios, "var_coeficientes": pd.DataFrame(linhas, columns=[
-            "regime", "equacao", "termo", "coeficiente", "erro_padrao"]),
+        "var_criterios": var.criterios, "var_coeficientes": coefs,
         "var_covariancias": pd.concat([pd.DataFrame(var.S[r], columns=var.variaveis).assign(regime=reg, variavel=var.variaveis)
                                        for r, reg in enumerate(m.nomes)], ignore_index=True),
         "regimes_medias": pd.DataFrame(var.medias, columns=var.variaveis).assign(regime=m.nomes, meses=var.n_efetivo),
@@ -439,9 +505,9 @@ def calibrar(cfg: Regimes, macro: pd.DataFrame, conj: ConjuntoParametros, focus_
         "cobertura_12m": cob, "cobertura_12m_detalhe": det,
         "apoio_externo": pd.DataFrame([{"serie": "spread de corporativos da América Latina", "uso": "apoio, fora das estimações",
                                         "correlacao_com_indice": apoio_txt}])}
-    conj.premissa(f"Índice de estresse com {', '.join(cfg.variaveis_indice)} desde {cfg.inicio}: foram testados seis conjuntos de "
-                  "variáveis e ficou o que separa as três crises conhecidas; logo, a coincidência com essas datas não é um teste "
-                  "independente.")
+    conj.premissa(f"Índice de estresse com {', '.join(cfg.variaveis_indice)} desde {cfg.inicio}: premissa assumida. O conjunto padrão foi "
+                  "escolhido, entre os testados na sessão 3a, por separar as três crises conhecidas; a coincidência com essas datas não é "
+                  f"teste independente. As {len(est_v)} variantes ficam no conjunto, cada uma com seus regimes e VAR, para o motor.")
     conj.premissa(f"Regime de crise interpretável = o de maior média do índice, presente em até {MAX_CRISE:.0%} dos meses.")
     conj.premissa(f"VAR do regime encolhido para o VAR agrupado com peso de {cfg.encolhimento_var:g} observações; raio espectral "
                   f"limitado a {cfg.raio_maximo:g}; desemprego simulado com piso de {PISOS['desemprego']:g}%.")

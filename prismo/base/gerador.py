@@ -346,6 +346,8 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
 
     # ---- atraso, estágio, provisão -----------------------------------------------------
     rt = rating[op_cli]
+    aah = escala_rating.aah_para_prismo()
+    em_default = np.isin(rt, aah.index[aah.nivel == escala_rating.DEFAULT])  # E a H: atraso acima de 90 dias na 2.682
     p_at = np.array([tb.P_ATRASO[r] for r in rt])
     p_90 = np.array([tb.P_ATRASO_90[r] for r in rt])
     u1, u2, u3 = rng.random(N), rng.random(N), rng.random(N)
@@ -355,7 +357,7 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
     atraso[em_atraso] = rng.integers(1, 91, size=int(em_atraso.sum()))
     atraso[longo] = rng.integers(91, 721, size=int(longo.sum()))
     if perfil.estagio:
-        risco = np.array([RATINGS.index(r) for r in rt]) + np.minimum(atraso, 360) / 30 + 3 * u3
+        risco = np.array([RATINGS.index(r) for r in rt]) + np.minimum(atraso, 360) / 30 + 3 * u3 + 100 * em_default
         estagio, atraso = _atribuir_estagio(saldo, atraso, risco, perfil.estagio, rng)
         for k, v in perfil.estagio.items():
             obtido = saldo[estagio == int(k)].sum() / saldo.sum()
@@ -363,9 +365,8 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
                 avisos.append(f"estágio {k}: {obtido:.3f} do saldo contra alvo {v:.3f}")
     else:
         estagio = np.ones(N, dtype=int)
-        estagio[(atraso > 30) | np.isin(rt, ["E", "F", "G"]) | ((rt == "D") & (u3 < 0.5))
-                | ((rt == "C") & (u3 < 0.1))] = 2
-        estagio[atraso > 90] = 3
+        estagio[(atraso > 30) | ((rt == "D") & (u3 < 0.5)) | ((rt == "C") & (u3 < 0.1))] = 2
+        estagio[(atraso > 90) | em_default] = 3
     carteira = provisao_regulatoria.classificar_carteira(modalidade, garantia, db)
     piso = provisao_regulatoria.piso_provisao(carteira, atraso, estagio, modalidade, perfil.segmento)
     base = np.array([tb.BASE_ESTAGIO[e] for e in estagio])
@@ -374,9 +375,9 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
         avisos.append(aviso)
     provisao = np.minimum(np.ceil(np.round(saldo * pct * 100, 6)) / 100, saldo)  # arredonda para cima: nunca abaixo do piso
 
-    # rating na escala do PRISMO: PD implícita do nível AA–H do cliente, com dispersão; estágio 3 = default
-    aah = escala_rating.aah_para_prismo().pd_implicita
-    pd_cli = aah.reindex(rating).to_numpy() * np.exp(0.3 * rng.standard_normal(n_cli))
+    # rating na escala do PRISMO: PD implícita do nível AA–H do cliente, com dispersão; estágio 3 = default. O estágio do
+    # perfil é mais recente que o AA–H: cliente E–H que não cabe no estágio 3 fica no pior nível de adimplente
+    pd_cli = aah.pd_implicita.reindex(rating).to_numpy() * np.exp(0.3 * rng.standard_normal(n_cli))
     nivel = np.where(estagio == 3, escala_rating.DEFAULT, escala_rating.nivel_da_pd(np.minimum(pd_cli, 1.0))[op_cli])
     pd_nivel = escala_rating.escala_prismo().set_index("nivel").pd_12m
 

@@ -10,7 +10,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from prismo.calibragem import conjunto, escala, macro, pd_mercado, regimes, relatorio, satelites, taxas_default, visao
+from prismo.calibragem import (cenarios, conjunto, escala, fator_especifico, macro, pd_mercado, quebra, regimes,
+                               relatorio, satelites, taxas_default, visao)
 from prismo.calibragem.config import CalibragemConfig, carregar
 from prismo.coleta import focus, ifdata
 from prismo.coleta.comum import RAIZ, Contexto
@@ -49,6 +50,29 @@ def _mercado(ctx: Contexto, conj: conjunto.ConjuntoParametros) -> pd.DataFrame:
     return edf
 
 
+SEM_CORRECAO = "_sem_correcao"
+
+
+def _taxas_e_satelites(ctx: Contexto, cfg: CalibragemConfig, edf: pd.DataFrame, m: pd.DataFrame,
+                       conj: conjunto.ConjuntoParametros) -> pd.DataFrame:
+    """Taxas e satélites nas duas versões: sem e com a correção da quebra de 2025 (padrão)."""
+    bruto = conjunto.ConjuntoParametros(conj.data_base, conj.semente)
+    est0 = taxas_default.calibrar(ctx, cfg.taxas, edf, bruto)
+    satelites.calibrar(cfg.satelites, est0, m, bruto)
+    testes = quebra.testar(est0, m, cfg.quebra, cfg.satelites)
+    est = taxas_default.calibrar(ctx, cfg.taxas, edf, conj, (testes, est0, cfg.quebra.mes))
+    quebra.registrar(testes, cfg.quebra, conj)
+    satelites.calibrar(cfg.satelites, est, m, conj)
+    conj.anexar(bruto, SEM_CORRECAO, ["pd_celula", "pd_celula_mensal", "fatores", "satelites_coeficientes", "satelites_diagnosticos"])
+    tc, det = satelites.teste_condicional(cfg.satelites, est, m)
+    conj.tabelas |= {"teste_condicional": tc, "teste_condicional_mensal": det,
+                     "teste_condicional_resumo": satelites.resumo_condicional(tc)}
+    conj.premissa(f"Teste condicional: seleção e estimação refeitas só com o treino, com uma variável a cada "
+                  f"{cfg.satelites.meses_por_variavel} meses (o treino até 12/2014 tem {tc.meses_treino.min()} meses); intervalo de 95% com a "
+                  "variância do resíduo e a dos coeficientes.")
+    return est
+
+
 def _insumos(ctx: Contexto, conj: conjunto.ConjuntoParametros) -> None:
     pub, db = Path(ctx.dir), conj.data_base.isoformat()
     for corte in ("modalidade", "pj_cnae"):
@@ -71,19 +95,20 @@ def calibrar(cfg: CalibragemConfig, ctx: Contexto | None = None, raiz: Path | No
     ctx = ctx or Contexto()
     conj = conjunto.ConjuntoParametros(cfg.data_base, cfg.semente, cfg.model_dump(mode="json"), raiz)
     edf = _mercado(ctx, conj)
-    est = taxas_default.calibrar(ctx, cfg.taxas, edf, conj)
-    escala.calibrar(ctx, cfg.escala, edf, est, conj)
     sgs = ctx.ler("sgs", "series")
     m, emendas = macro.montar(sgs, cfg.data_base)
+    est = _taxas_e_satelites(ctx, cfg, edf, m, conj)
+    escala.calibrar(ctx, cfg.escala, edf, est, conj, taxas_default.ler_atraso(ctx, cfg.data_base), cfg.taxas.permanencia_meses)
     conj.tabelas["emendas"] = pd.DataFrame(emendas)
     conj.tabelas["macro_mensal"] = m.reset_index().astype({"mes": str})
-    satelites.calibrar(cfg.satelites, est, m, conj)
     ext = ctx.ler("macro_ext", "series")
     x = ext[(ext.id == "cds_5a") & (pd.to_datetime(ext.date) <= pd.Timestamp(cfg.data_base))]
     col = next(c for c in x.columns if c not in ("id", "date") and np.issubdtype(x[c].dtype, np.number))
     apoio = x.groupby(pd.PeriodIndex(pd.to_datetime(x.date), freq="M"))[col].mean()
     foc = focus.vigentes(ctx.ler("focus", "expectativas_anuais"), cfg.data_base.isoformat())
     reg = regimes.calibrar(cfg.regimes, m, conj, foc, macro._mensal(sgs, macro.CAMBIO, pd.Timestamp(cfg.data_base)), apoio)
+    cenarios.calibrar(ctx, cfg.regimes, reg, sgs, conj)
+    fator_especifico.registrar(ctx, conj)
     _insumos(ctx, conj)
     return conj, m, reg
 

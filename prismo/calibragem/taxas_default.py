@@ -17,7 +17,7 @@ import pandas as pd
 
 from prismo.calibragem.config import Taxas
 from prismo.calibragem.conjunto import ConjuntoParametros
-from prismo.calibragem.estat import _hac, ep_media, pd_mensal
+from prismo.calibragem.estat import _hac, ep_media, expit, logit, pd_anual, pd_mensal
 from prismo.coleta.comum import Contexto
 
 PORTES = ["Micro", "Pequeno", "Médio", "Grande", "Indisponível"]
@@ -56,6 +56,27 @@ def ler_estoques(ctx: Contexto, data_base) -> tuple[pd.DataFrame, pd.DataFrame]:
     pj = _anos(ctx, "pj_cnae", ate)
     pj["cnae_secao"] = pj.cnae_secao.fillna("")
     return pf, pj.groupby(["mes", "cnae_secao", "porte"], as_index=False)[VALORES].sum()
+
+
+def ler_atraso(ctx: Contexto, data_base) -> pd.DataFrame:
+    """Inadimplida arrastada e vencido de 15 a 90 dias por mês e tipo de pessoa (rolagem do nível D)."""
+    d = _anos(ctx, "modalidade", pd.Timestamp(data_base))
+    return d.groupby(["mes", "tipo_pessoa"], as_index=False)[["carteira_inadimplida", "vencido_15_90_piso"]].sum()
+
+
+def aplicar_quebra(s: pd.DataFrame, quebra: pd.DataFrame, pd_col: pd.Series, mes: str) -> pd.DataFrame:
+    """Taxas de estoque na base anterior a `mes`, nas células com quebra significativa. `pd_col`: PD mensal sem correção,
+    alinhada a `s`. A inadimplida é reescalada e os agregados são refeitos."""
+    q = quebra[quebra.significativa & ~quebra.celula.str.endswith("|TOTAL")].set_index("celula").delta_logit
+    s = s.copy()
+    delta = s.celula.map(q).fillna(0.0).where(s.mes >= pd.Period(mes, "M"), 0.0).to_numpy()
+    p = pd_col.clip(1e-7, 1 - 1e-7).to_numpy()
+    s["carteira_inadimplida"] *= np.where(delta != 0, pd_anual(expit(logit(p) - delta)) / pd_anual(p), 1.0)
+    tot = s.celula.str.endswith("|TOTAL")
+    soma = s[~tot].groupby(["tipo_pessoa", "mes"]).carteira_inadimplida.sum()
+    s.loc[tot, "carteira_inadimplida"] = soma.reindex(pd.MultiIndex.from_frame(s.loc[tot, ["tipo_pessoa", "mes"]])).to_numpy()
+    s["taxa"] = s.carteira_inadimplida / s.carteira_ativa
+    return s
 
 
 def _tamanho(d: pd.DataFrame, chaves: list[str]) -> pd.DataFrame:
@@ -197,11 +218,17 @@ def fatores_por_celula(mapa: pd.DataFrame, anc: Ancoragem) -> pd.DataFrame:
     return pd.DataFrame(linhas, columns=["celula", "fator", "ep_log", "origem_fator"])
 
 
-def calibrar(ctx: Contexto, cfg: Taxas, edf: pd.DataFrame, conj: ConjuntoParametros) -> pd.DataFrame:
-    """Calcula tudo, registra parâmetros, premissas e tabelas; devolve a série mensal de PD por célula."""
+def calibrar(ctx: Contexto, cfg: Taxas, edf: pd.DataFrame, conj: ConjuntoParametros,
+             quebra: tuple[pd.DataFrame, pd.DataFrame, str] | None = None) -> pd.DataFrame:
+    """Calcula tudo, registra parâmetros, premissas e tabelas; devolve a série mensal de PD por célula.
+    `quebra`: (testes, série sem correção, mês), para corrigir o degrau contábil antes da ancoragem."""
     pf, pj = ler_estoques(ctx, conj.data_base)
     mapa = agrupar_pj(pj, cfg)
     est = series_estoque(pf, pj, mapa)
+    if quebra is not None:
+        testes, bruta, mes = quebra
+        antes = est[["celula", "mes"]].merge(bruta[["celula", "mes", "pd_mensal"]], on=["celula", "mes"], how="left")
+        est = aplicar_quebra(est, testes, antes.pd_mensal.set_axis(est.index), mes)
     anc = ancorar(est, mapa, edf, cfg, conj.semente)
     fat = fatores_por_celula(mapa, anc).set_index("celula")
     perm = est.tipo_pessoa.map(cfg.permanencia_meses)

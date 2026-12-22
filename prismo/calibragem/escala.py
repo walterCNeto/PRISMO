@@ -6,9 +6,17 @@ grade: fica registrada a probabilidade desse quantil. A PD do nível é a median
 da PD de célula, onde não houver EDF), encolhida em log para a reta log-linear ajustada às medianas, e depois tornada
 monotônica. Nenhum piso regulatório de provisão entra na escala.
 
-AA–H (IF.data, até 12/2024): só leitura histórica. O sistema é ordenado por PD: a carteira de cada célula entra com a
-sua PD e a parcela inadimplida com PD 100%; as participações AA–H do sistema fatiam essa distribuição em ordem de
-risco, e a PD implícita de cada nível é a média da fatia. Não há observação de PD por nível: é um pareamento por ordem.
+AA–H (IF.data, até 12/2024): só leitura histórica, pela faixa de atraso de cada nível na Res. CMN 2.682.
+- E, F, G e H (atraso acima de 90 dias): default, PD de 100%.
+- D (61 a 90 dias): probabilidade de rolagem para acima de 90 dias, do SCR.data:
+      rolagem_t = max(I_t - I_{t-3}, 0) / S_{t-3},
+  I = carteira inadimplida arrastada e S = vencido entre 15 e 90 dias (`vencido_15_90_piso`), média até 12/2024. O fluxo
+  é líquido de baixas e curas (subestima) e S só conta as parcelas vencidas (superestima a razão); os dois vieses têm
+  sinal contrário. Sensibilidades: fluxo líquido sem piso; fluxo bruto, que repõe as saídas I_{t-3}·3/permanência,
+  limitado a 100%; e (E+F+G)/(3·D do trimestre anterior) do próprio IF.data.
+- AA, A, B e C: fatias, por quantis acumulados, da distribuição de PD dos adimplentes. Essa distribuição é a mistura das
+  células (peso = carteira adimplente), cada uma lognormal com média igual à PD da célula. Desvio do log: na PJ, o do log
+  da EDF das listadas da seção (média entre trimestres; sem companhias suficientes, o de todas); na PF, premissa.
 """
 from __future__ import annotations
 
@@ -16,6 +24,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy.stats import norm
 
 from prismo.base import layout
 from prismo.base.perfil import RATINGS
@@ -26,6 +35,7 @@ from prismo.coleta import ifdata
 from prismo.coleta.comum import Contexto
 
 DEFAULT = "D"
+ADIMPLENTES, INADIMPLENTES = ["AA", "A", "B", "C"], ["E", "F", "G", "H"]
 
 
 def isotonica(y: np.ndarray, peso: np.ndarray) -> np.ndarray:
@@ -124,27 +134,88 @@ def aah_do_sistema(ctx: Contexto, ate: int = 202412) -> pd.DataFrame:
     return pd.DataFrame(linhas).T
 
 
-def mapear_aah(aah: pd.DataFrame, pd_celula: pd.DataFrame, escala: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(mapa AA–H -> escala, PD implícita por trimestre)."""
-    c = pd_celula[~pd_celula.celula.str.endswith("|TOTAL")]
-    serie = {}
-    for mes, part in aah.iterrows():
-        d = c[c.mes == mes]
-        if d.empty:
-            continue
-        adimplente = (d.carteira_ativa - d.carteira_inadimplida).clip(lower=0).to_numpy()
-        massa = np.append(adimplente, d.carteira_inadimplida.sum())
-        serie[mes] = fatiar_por_ordem(massa, np.append(d.pd_anual.to_numpy(), 1.0), part.to_numpy())
-    s = pd.DataFrame(serie, index=aah.columns).T
+def dispersao_edf(edf: pd.DataFrame, min_companhias: int) -> tuple[pd.DataFrame, float]:
+    """(desvio-padrão do log da EDF por seção, média entre trimestres; o mesmo para todas as listadas)."""
+    d = edf[edf.usar & edf.edf.notna()].assign(l=lambda x: np.log(x.edf))
+    g = d.groupby(["secao_cnae", "data"]).l.agg(["std", "size"])
+    g = g[g["size"] >= min_companhias]
+    t = g.groupby(level=0).agg(dispersao=("std", "mean"), trimestres=("std", "size"), companhias=("size", "mean"))
+    t["erro_padrao"] = [ep_media(g.loc[s, "std"].to_numpy(), 4) for s in t.index]
+    return t.reset_index(), float(d.groupby("data").l.std().mean())
+
+
+def dispersao_celulas(mapa: pd.DataFrame, por_secao: pd.DataFrame, todas: float) -> dict[str, float]:
+    """Célula PJ -> desvio do log: média das suas seções pela carteira; seção sem estimativa usa o de todas."""
+    s = mapa.cnae_secao.map(por_secao.set_index("secao_cnae").dispersao).fillna(todas)
+    w = mapa.carteira_ativa + 1e-9
+    return ((s * w).groupby(mapa.celula).sum() / w.groupby(mapa.celula).sum()).to_dict()
+
+
+def fatiar_mistura(massa: np.ndarray, pd_media: np.ndarray, dispersao: np.ndarray, participacoes: np.ndarray,
+                   nos: int = 200) -> np.ndarray:
+    """PD média das fatias da mistura de lognormais (média = PD da célula), com PD limitada a 100%."""
+    z = norm.ppf((np.arange(nos) + 0.5) / nos)
+    p = np.exp(dispersao[:, None] * z)
+    p = np.minimum(pd_media[:, None] * p / p.mean(axis=1, keepdims=True), 1.0)
+    return fatiar_por_ordem(np.repeat(massa / nos, nos), p.ravel(), participacoes)
+
+
+def rolagem(estoque: pd.DataFrame, permanencia: dict[str, float], ate: str = "2024-12") -> pd.DataFrame:
+    """Rolagem de 61–90 para acima de 90 dias, por tipo de pessoa e no sistema. `estoque`: mes, tipo_pessoa,
+    carteira_inadimplida, vencido_15_90_piso."""
+    g = estoque.groupby(["mes", "tipo_pessoa"])[["carteira_inadimplida", "vencido_15_90_piso"]].sum().unstack()
+    I, S = g["carteira_inadimplida"], g["vencido_15_90_piso"]
+    saida = sum(I[p].shift(3) * 3 / permanencia[p] for p in I)
     linhas = []
-    for r in s.columns:
-        x = s[r].dropna().to_numpy()
-        m, ep = x.mean(), ep_media(x, 4)
-        linhas.append({"aah": r, "pd_implicita": m, "erro_padrao": ep, "ic_inf": max(m - 1.96 * ep, 0.0),
-                       "ic_sup": min(m + 1.96 * ep, 1.0), "trimestres": len(x),
-                       "participacao_media": aah.loc[s.index, r].mean()})
+    for nome, i, s, sai in [*((p, I[p], S[p], I[p].shift(3) * 3 / permanencia[p]) for p in I),
+                            ("sistema", I.sum(axis=1), S.sum(axis=1), saida)]:
+        fluxo, base = i.diff(3), s.shift(3)
+        for metodo, f in (("líquido, não negativo", fluxo.clip(lower=0)), ("líquido, sem piso", fluxo),
+                          ("bruto de saídas", fluxo + sai)):
+            x = (f / base).loc[:ate].dropna()
+            linhas.append({"carteira": nome, "metodo": metodo, "rolagem": float(np.clip(x.mean(), 0, 1)),
+                           "sem_limite": float(x.mean()), "erro_padrao": ep_media(x, 12), "meses": len(x)})
+    return pd.DataFrame(linhas)
+
+
+def mapear_aah(aah: pd.DataFrame, pd_celula: pd.DataFrame, escala: pd.DataFrame, dispersao: dict[str, float], cfg: Escala,
+               rol: tuple[float, float, int]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(mapa AA–H -> escala, PD das fatias AA–C por trimestre). `rol`: rolagem do D, erro-padrão e nº de meses."""
+    c = pd_celula[~pd_celula.celula.str.endswith("|TOTAL")]
+    series = {}
+    for s_pf in sorted({cfg.dispersao_pf, *cfg.sensibilidade_dispersao_pf}):
+        fatias = {}
+        for mes, part in aah.iterrows():
+            d = c[c.mes == mes]
+            if d.empty:
+                continue
+            massa = (d.carteira_ativa - d.carteira_inadimplida).clip(lower=0).to_numpy()
+            p = part[ADIMPLENTES].to_numpy(float)
+            fatias[mes] = fatiar_mistura(massa, d.pd_anual.to_numpy(), d.celula.map(dispersao).fillna(s_pf).to_numpy(float),
+                                         p / p.sum())
+        series[s_pf] = pd.DataFrame(fatias, index=ADIMPLENTES).T
+    s = series[cfg.dispersao_pf]
+    linhas = []
+    for r in aah.columns:
+        linha = {"aah": r, "participacao_media": aah.loc[s.index, r].mean()}
+        if r in ADIMPLENTES:
+            x, sens = s[r].to_numpy(), [t[r].mean() for t in series.values()]
+            m, ep = x.mean(), ep_media(x, 4)
+            linha |= {"pd_implicita": m, "erro_padrao": ep, "ic_inf": max(min(m - 1.96 * ep, *sens), 0.0),
+                      "ic_sup": min(max(m + 1.96 * ep, *sens), 1.0), "n": len(x), "metodo":
+                      "fatia da mistura das PDs de célula por quantis acumulados; intervalo inclui a sensibilidade à dispersão PF"}
+        elif r == "D":
+            m, ep, n = rol
+            linha |= {"pd_implicita": m, "erro_padrao": ep, "ic_inf": max(m - 1.96 * ep, 0.0), "ic_sup": min(m + 1.96 * ep, 1.0),
+                      "n": n, "metodo": "rolagem de 61–90 para acima de 90 dias (SCR.data)"}
+        else:
+            linha |= {"pd_implicita": 1.0, "erro_padrao": 0.0, "ic_inf": 1.0, "ic_sup": 1.0, "n": len(s),
+                      "metodo": "atraso acima de 90 dias: default"}
+        linhas.append(linha)
     m = pd.DataFrame(linhas)
-    m["nivel"] = nivel_mais_proximo(m.pd_implicita, escala)
+    m["nivel"] = np.where(m.aah.isin(INADIMPLENTES), DEFAULT, nivel_mais_proximo(m.pd_implicita, escala))
+    for k, t in series.items():
+        m[f"pd_dispersao_pf_{k:g}"] = m.aah.map(t.mean())
     return m, s
 
 
@@ -167,7 +238,8 @@ def pd_por_estagio(resumo: pd.DataFrame, cfg: Escala) -> pd.DataFrame:
     return t
 
 
-def calibrar(ctx: Contexto, cfg: Escala, edf: pd.DataFrame, est: pd.DataFrame, conj: ConjuntoParametros) -> pd.DataFrame:
+def calibrar(ctx: Contexto, cfg: Escala, edf: pd.DataFrame, est: pd.DataFrame, conj: ConjuntoParametros,
+             estoque: pd.DataFrame, permanencia: dict[str, float]) -> pd.DataFrame:
     e = edf[edf.usar & edf.edf.notna()]
     celulas = est[~est.celula.str.endswith("|TOTAL")]
     t = escala_com_incerteza(e[["cnpj_raiz", "edf"]], celulas.pd_anual.to_numpy(), cfg, conj.semente)
@@ -177,25 +249,51 @@ def calibrar(ctx: Contexto, cfg: Escala, edf: pd.DataFrame, est: pd.DataFrame, c
                        "log-linear; bootstrap por companhia", erro_padrao=r.erro_padrao, ic=(r.ic_inf, r.ic_sup))
     conj.parametro(m, "pd_nivel", DEFAULT, 1.0, 1, "default por definição", erro_padrao=0.0)
     aah = aah_do_sistema(ctx)
-    mapa, serie = mapear_aah(aah, est, t)
+    secoes, todas = dispersao_edf(edf, cfg.min_companhias_dispersao)
+    disp = dispersao_celulas(conj.tabelas["agrupamentos"], secoes, todas)
+    rol = rolagem(estoque, permanencia)
+    x = aah[INADIMPLENTES[:3]].sum(axis=1) / (3 * aah["D"].shift(1))
+    x = x.dropna().to_numpy()
+    rol = pd.concat([rol, pd.DataFrame([{"carteira": "sistema", "metodo": "IF.data: (E+F+G)/3D", "rolagem": min(x.mean(), 1.0),
+                                         "sem_limite": x.mean(), "erro_padrao": ep_media(x, 4), "meses": len(x)}])],
+                    ignore_index=True)
+    r0 = rol[(rol.carteira == "sistema") & (rol.metodo == "líquido, não negativo")].iloc[0]
+    mapa, serie = mapear_aah(aah, est, t, disp, cfg, (r0.rolagem, r0.erro_padrao, int(r0.meses)))
     for r in mapa.itertuples():
-        conj.parametro(m, "pd_implicita_aah", r.aah, r.pd_implicita, r.trimestres,
-                       "pareamento por ordem de risco do sistema; Newey-West entre trimestres",
-                       erro_padrao=r.erro_padrao, ic=(r.ic_inf, r.ic_sup))
+        conj.parametro(m, "pd_implicita_aah", r.aah, r.pd_implicita, r.n, r.metodo, erro_padrao=r.erro_padrao,
+                       ic=(r.ic_inf, r.ic_sup))
+    for r in rol.itertuples():
+        ep = min(r.erro_padrao, 1.0)
+        conj.parametro(m, "rolagem_61_90", f"{r.carteira}|{r.metodo}", r.rolagem, r.meses, "média até 12/2024; Newey-West",
+                       erro_padrao=ep, ic=(max(r.rolagem - 1.96 * ep, 0.0), min(r.rolagem + 1.96 * ep, 1.0)))
+    for r in secoes.itertuples():
+        conj.parametro(m, "dispersao_log_pd", f"PJ|{r.secao_cnae}", r.dispersao, r.trimestres,
+                       "desvio do log da EDF das listadas da seção, média entre trimestres", erro_padrao=r.erro_padrao)
+    conj.parametro(m, "dispersao_log_pd", "PF", cfg.dispersao_pf, 1, "premissa; intervalo = faixa da sensibilidade",
+                   ic=(min(cfg.sensibilidade_dispersao_pf), max(cfg.sensibilidade_dispersao_pf)))
     estagios = pd_por_estagio(conj.tabelas["pd_celula"], cfg)
     for r in estagios.itertuples():
         conj.parametro(m, f"pd_estagio{r.estagio}", r.celula, r.pd_12m, 1, r.metodo, ic=(r.ic_inf, r.ic_sup))
     topo = pd.DataFrame([{"nivel": DEFAULT, "pd_12m": 1.0, "fonte": "definição", "erro_padrao": 0.0, "ic_inf": 1.0,
                           "ic_sup": 1.0}])
-    conj.tabelas |= {"escala": pd.concat([t, topo], ignore_index=True), "aah_mapa": mapa, "pd_estagio": estagios,
+    conj.tabelas |= {"escala": pd.concat([t, topo], ignore_index=True), "aah_mapa": mapa, "pd_estagio": estagios, "aah_rolagem": rol, "dispersao_pj": secoes,
                      "aah_serie": serie.rename_axis("mes").reset_index().astype({"mes": str}),
                      "aah_participacao": aah.rename_axis("mes").reset_index().astype({"mes": str})}
     conj.premissa(f"Estágio 2: PD de 12 meses x {cfg.multiplicador_estagio2:g} (sensibilidade "
                   f"{', '.join(f'{k:g}' for k in cfg.sensibilidade_estagio2)}); sem dado público de migração de estágio.")
     conj.premissa(f"PD por estágio com piso igual ao da escala ({cfg.piso_pd:.3%}), para células quase sem inadimplência.")
     conj.premissa("Estágio 1 = PD média da célula (que inclui o estágio 2): sem renormalização, levemente conservador.")
-    conj.premissa("AA–H histórico: PD implícita por pareamento de ordem de risco (carteira inadimplida com PD de 100%); "
-                  "uso só para ler perfis até 12/2024.")
+    conj.premissa("AA–H histórico (só para ler perfis até 12/2024): E, F, G e H em default (atraso acima de 90 dias).")
+    alt = rol[rol.carteira == "sistema"].set_index("metodo").rolagem
+    conj.premissa(f"AA–H, nível D = rolagem de 61–90 para acima de 90 dias: aumento trimestral não negativo da inadimplida "
+                  f"arrastada sobre o vencido de 15 a 90 dias do trimestre anterior, {r0.rolagem:.3f} (sensibilidade: "
+                  f"{alt['líquido, sem piso']:.3f} sem o piso; {alt['IF.data: (E+F+G)/3D']:.3f} pelo IF.data; "
+                  f"{alt['bruto de saídas']:.3f} com as saídas repostas, já no limite de 1).")
+    conj.premissa("O vencido de 15 a 90 dias do SCR.data conta só parcelas vencidas e é um piso: por isso a rolagem com fluxo bruto "
+                  "passa de 100% e não é usada como padrão.")
+    conj.premissa(f"AA, A, B e C: quantis acumulados da mistura das PDs de célula; dispersão do log da PD dentro da célula = "
+                  f"{cfg.dispersao_pf:g} na PF (sensibilidade {', '.join(f'{k:g}' for k in cfg.sensibilidade_dispersao_pf)}) e a "
+                  "da EDF das listadas da seção na PJ, aplicada também aos portes menores.")
     conj.premissa(f"Níveis da escala com menos de {cfg.observacoes_encolhimento:g} observações pesam menos que a curva "
                   "log-linear; nível sem EDF usa a PD de célula ou a curva. P01 é fixado no piso.")
     return t

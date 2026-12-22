@@ -16,12 +16,24 @@ escala:
   observacoes_encolhimento: 100
   multiplicador_estagio2: 3.0
   sensibilidade_estagio2: [2.0, 3.0, 5.0]
+  dispersao_pf: 0.8            # desvio-padrão do log da PD entre clientes da mesma modalidade (premissa)
+  sensibilidade_dispersao_pf: [0.4, 0.8, 1.2]
+  min_companhias_dispersao: 5  # por seção e trimestre, para o desvio do log da EDF
+quebra:                        # Res. CMN 4.966: quebra de nível nas taxas de estoque
+  mes: "2025-01"
+  significancia: 0.05
+  min_antes: 48
+  min_depois: 12
 satelites:
   max_variaveis: 4
   max_defasagem: 12
   t_minimo: 1.645
   meses_treino: 84
   passo_validacao: 6
+  testes_condicionais:         # fim da estimação: [início, fim] da projeção com o macro realizado
+    "2014-12": ["2015-01", "2016-12"]
+    "2019-12": ["2020-01", "2021-12"]
+  meses_por_variavel: 15       # no teste condicional: uma variável a cada 15 meses de treino
 regimes:
   inicio: 2004-01
   variaveis_indice: [atividade, desemprego_d12, cambio]
@@ -30,3 +42,12 @@ regimes:
   raio_maximo: 0.985
   simulacoes: 5000
   horizonte: 60
+  # os seis conjuntos testados na sessão 3a; "3var" é o padrão (variaveis_indice)
+  variantes_indice:
+    nivel: [atividade, desemprego, selic_real, ipca, cambio, icbr]
+    d12: [atividade, desemprego_d12, selic_real, ipca, cambio, icbr]
+    d12_spread: [atividade, desemprego_d12, ipca, cambio, icbr, spread]
+    3var: [atividade, desemprego_d12, cambio]
+    todas_d12: [atividade, desemprego_d12, cambio, icbr, imoveis, selic_real, ipca, spread]
+    todas_nivel: [atividade, desemprego, cambio, icbr, imoveis, selic_real, ipca, spread]
+  regime_cenario: {base: normal, estresse: crise}

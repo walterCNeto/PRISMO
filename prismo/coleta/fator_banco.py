@@ -6,7 +6,9 @@ dias não existe por modalidade no IF.data. IF.data: conglomerado financeiro at�
 
 Estimação (Bayes empírico em log, por modalidade, trimestres desde 03/2014):
   y_bt = ln(taxa do banco / taxa do sistema), com a taxa do banco não abaixo de PISO;
-  m_b = média de y_bt; s_b² = variância no tempo; n_ef = n·(1 - ρ)/(1 + ρ), ρ = autocorrelação de 1ª ordem (0 a 0,9);
+  m_b = média de y_bt com peso 2^(-idade/MEIA_VIDA), idade em trimestres até a data (padrão); a média simples desde
+  2014 é a sensibilidade (`fator_media`);
+  s_b² = variância no tempo; n_ef = (Σpesos)²/Σpesos²·(1 - ρ)/(1 + ρ), mínimo 1, ρ = autocorrelação de 1ª ordem (0 a 0,9);
   variância de m_b: v_b = max(s_b², s²(saldo)) / n_ef, em que s²(saldo) é a volatilidade típica das carteiras do mesmo
   tamanho (regressão de ln s² em ln saldo entre os bancos): carteira pequena tem mais ruído;
   τ² (dispersão verdadeira entre bancos) = variância ponderada de m_b menos a média de v_b (momentos);
@@ -30,6 +32,7 @@ DESDE = 201403
 VENCIDO = "vencido a partir de 15 dias"
 PISO = 1e-4            # taxa mínima do banco (0,01%) antes do log
 MIN_TRIMESTRES = 8
+MEIA_VIDA = 4.0        # trimestres
 MIN_SALDO = 50e6       # R$: carteiras menores não entram na estimação de τ²
 CHAVE_PERFIL = "fator_especifico"
 
@@ -101,8 +104,10 @@ def painel(ctx: Contexto, ate: int) -> tuple[pd.DataFrame, dict]:
     return p, {"mediana_ifdata_sobre_scr": c.groupby(level=0).median().round(3).to_dict()}
 
 
-def _estatisticas(p: pd.DataFrame) -> pd.DataFrame:
+def _estatisticas(p: pd.DataFrame, meia_vida: float | None) -> pd.DataFrame:
     linhas = []
+    datas = np.sort(p.anomes.unique())
+    idade = dict(zip(datas, len(datas) - 1 - np.arange(len(datas))))
     for (ent, mod), g in p.sort_values("anomes").groupby(["entidade", "modalidade"]):
         y = g.y.to_numpy()
         n = len(y)
@@ -110,17 +115,18 @@ def _estatisticas(p: pd.DataFrame) -> pd.DataFrame:
         rho = 0.0
         if n > 3 and s2 > 0:
             rho = float(np.clip(np.corrcoef(y[:-1], y[1:])[0, 1], 0.0, 0.9))
-        linhas.append({"entidade": ent, "modalidade": mod, "n": n, "m": float(y.mean()), "s2": s2, "rho": rho,
-                       "n_ef": max(n * (1 - rho) / (1 + rho), 1.0), "saldo_medio": float(g.saldo.mean()),
+        w = np.ones(n) if meia_vida is None else 0.5 ** (g.anomes.map(idade).to_numpy(float) / meia_vida)
+        linhas.append({"entidade": ent, "modalidade": mod, "n": n, "m": float(np.average(y, weights=w)), "s2": s2, "rho": rho,
+                       "n_ef": max(w.sum() ** 2 / (w ** 2).sum() * (1 - rho) / (1 + rho), 1.0), "saldo_medio": float(g.saldo.mean()),
                        "saldo": float(g.saldo.iloc[-1]), "razao_ultima": float(g.razao.iloc[-1]),
                        "razao_media": float(g.razao.mean()), "desvio_razao": float(g.razao.std(ddof=1)) if n > 1
                        else np.nan, "desde": int(g.anomes.min()), "ate": int(g.anomes.max())})
     return pd.DataFrame(linhas)
 
 
-def fatores(p: pd.DataFrame, entidade: str) -> pd.DataFrame:
-    """Uma linha por modalidade do banco, com o fator encolhido e o intervalo."""
-    e = _estatisticas(p)
+def fatores(p: pd.DataFrame, entidade: str, meia_vida: float | None = MEIA_VIDA) -> pd.DataFrame:
+    """Uma linha por modalidade do banco, com o fator encolhido e o intervalo. `meia_vida=None`: média simples."""
+    e = _estatisticas(p, meia_vida)
     out = []
     for mod, g in e.groupby("modalidade"):
         if entidade not in set(g.entidade):
@@ -155,9 +161,12 @@ def fatores(p: pd.DataFrame, entidade: str) -> pd.DataFrame:
 def coletar(ctx: Contexto, cnpj: str, ate: int, dados: tuple[pd.DataFrame, dict] | None = None) -> pd.DataFrame:
     """Fator na data `ate` (YYYYMM), só com trimestres até ela; `dados` reaproveita um painel já montado."""
     p, confere = dados or painel(ctx, ate)
-    f = fatores(p[p.anomes <= ate], cnpj)
+    p = p[p.anomes <= ate]
+    f = fatores(p, cnpj)
     if f.empty:
         raise ErroColeta(f"CNPJ {cnpj} sem carteira por modalidade no IF.data")
+    media = fatores(p, cnpj, None).set_index("modalidade")[["fator", "ic_inf", "ic_sup", "peso"]].add_suffix("_media")
+    f = f.join(media, on="modalidade").assign(meia_vida=MEIA_VIDA)
     f = f.drop(columns="entidade").sort_values("saldo", ascending=False).reset_index(drop=True)
     ctx.salvar(f, FONTE, f"{cnpj}_{ate}", ifdata.BASE, str(ate), cnpj=cnpj, medida=VENCIDO, conferencia=confere)
     return f
@@ -167,10 +176,11 @@ def bloco_perfil(f: pd.DataFrame, atual: int) -> dict:
     """O que vai para o perfil: só modalidades com carteira no último trimestre."""
     return {
         "medida": "vencido a partir de 15 dias sobre a carteira: banco (IF.data) / sistema (SCR.data)",
-        "desde": int(f.desde.min()), "ate": int(atual), "ic": 0.95,
+        "desde": int(f.desde.min()), "ate": int(atual), "ic": 0.95, "meia_vida_trimestres": MEIA_VIDA,
         "modalidades": {x.modalidade: {"fator": round(x.fator, 6), "ic_inf": round(x.ic_inf, 6),
                                        "ic_sup": round(x.ic_sup, 6), "peso_dados": round(x.peso, 6),
-                                       "trimestres": int(x.n), "saldo": float(x.saldo)}
+                                       "trimestres": int(x.n), "saldo": float(x.saldo),
+                                       **({"fator_media_desde_2014": round(x.fator_media, 6)} if "fator_media" in f else {})}
                         for x in f[f.ate == atual].itertuples()},
     }
 

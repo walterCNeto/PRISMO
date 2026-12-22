@@ -17,7 +17,7 @@ de 20h a 22h) e lidos da cópia. Com `--offline`, vale a cópia já feita. Saíd
 | B5 | `climatico.py` | RiscosClimaticos: NGFS CLIMACRED | `climatico/choques_secao` |
 | B6 | `sinais.py` | KMV: Z-score, sinal do emissor, SND, documentos | `eventos/{default,sinais}` |
 
-A coleta só entrega os dados. O motor e a calibragem não os consomem ainda.
+A calibragem consome B3, B4 e B6; o motor ainda não existe.
 
 ## B1. Escala do KMV x escala do PRISMO
 
@@ -52,12 +52,15 @@ Medida: vencido a partir de 15 dias (a única de atraso por modalidade no IF.dat
 cabeçalho de `fator_banco.py`. Vai para o perfil na chave `fator_especifico`, que o `PerfilBanco` ignora ao
 carregar (e descarta se o perfil for regravado por ele; `perfil` e `reaproveitamento` regravam a chave).
 
-O fator é o nível médio desde 2014 encolhido, não o do último trimestre: compare com `razao_ultima`.
+O padrão (`fator`) é a média com decaimento exponencial, meia-vida de 4 trimestres, encolhida para 1. A média desde
+2014 encolhida fica em `fator_media`, como sensibilidade. O fator é medido em atraso acima de 15 dias; aplicá-lo à PD
+supõe proporcionalidade.
 
 ## B4. Cenários ICAAP
 
 De-para no cabeçalho de `cenarios_icaap.py`. Trajetórias determinísticas, sem regime. O cenário não tem imóveis nem
-spread (ficam constantes) e o IC-Br em reais é igual na base e no estresse.
+spread (ficam constantes aqui; a calibragem os preenche pela esperança condicional do VAR, tabela `cenarios_icaap` do
+conjunto) e o IC-Br em reais é igual na base e no estresse.
 
 ## B5. NGFS
 

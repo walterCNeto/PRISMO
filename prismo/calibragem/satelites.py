@@ -12,9 +12,10 @@ import numpy as np
 import pandas as pd
 from statsmodels.tsa.stattools import adfuller
 
+from prismo.calibragem import paralelo
 from prismo.calibragem.config import Satelites
 from prismo.calibragem.conjunto import ConjuntoParametros
-from prismo.calibragem.estat import ep_media, logit, mqo_nw
+from prismo.calibragem.estat import ep_media, expit, logit, mqo_nw, pd_anual
 from prismo.calibragem.macro import SPREAD_MODALIDADE
 
 DEFASAGENS_NW = 12
@@ -143,12 +144,69 @@ def calibrar_celula(celula: str, y: pd.Series, macro: pd.DataFrame, cfg: Satelit
             "modelo": m, "media_y": float(y.mean()), "y": y, "X": X}
 
 
-def calibrar(cfg: Satelites, est: pd.DataFrame, macro: pd.DataFrame, conj: ConjuntoParametros) -> pd.DataFrame:
-    res = {}
+def intervalo(modelo: dict | None, y_treino: pd.Series, X: pd.DataFrame, z: float = 1.96) -> tuple[np.ndarray, np.ndarray]:
+    """(previsão, meia largura do intervalo) em logit: variância do resíduo mais a dos coeficientes (Newey-West)."""
+    p = prever(modelo, y_treino, X)
+    if modelo is None:
+        return p, np.full(len(X), z * np.hypot(y_treino.std(ddof=1), ep_media(y_treino, DEFASAGENS_NW)))
+    M = np.column_stack([np.ones(len(X)), X[modelo["colunas"]].to_numpy(float)])
+    s2 = float(modelo["residuo"] @ modelo["residuo"]) / (modelo["n"] - len(modelo["coef"]))
+    return p, z * np.sqrt(s2 + np.einsum("ij,jk,ik->i", M, modelo["cov"], M))
+
+
+def teste_condicional(cfg: Satelites, est: pd.DataFrame, macro: pd.DataFrame, min_treino: int = 24) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Estima até o corte (seleção refeita só com o treino) e projeta com o macro realizado. Erros em p.p. da PD anual.
+    Devolve (por célula e janela, mês a mês)."""
+    linhas, det = [], []
     for c, d in est.groupby("celula"):
         taxa = d.set_index("mes").pd_mensal.sort_index().clip(1e-7, 1 - 1e-7)
-        y = pd.Series(logit(taxa), index=taxa.index)
-        res[c] = calibrar_celula(c, y, macro, cfg) | {"serie": y}
+        X, sinais = desenho(macro, c, cfg.max_defasagem)
+        q = X.join(pd.Series(logit(taxa), index=taxa.index, name="y"), how="inner").dropna()
+        y, X = q.pop("y"), q
+        carteira = d.set_index("mes").carteira_ativa
+        for corte, (a, b) in cfg.testes_condicionais.items():
+            tr = y.index <= pd.Period(corte, "M")
+            te = (y.index >= pd.Period(a, "M")) & (y.index <= pd.Period(b, "M"))
+            if tr.sum() < min_treino or not te.any():
+                continue
+            maximo = int(np.clip(tr.sum() // cfg.meses_por_variavel, 1, cfg.max_variaveis))
+            m = ajustar(y[tr], X[tr], sinais, cfg.model_copy(update={"max_variaveis": maximo}))
+            z, meia = intervalo(m, y[tr], X[te])
+            real, prev, lo, hi = (pd_anual(expit(v)) for v in (y[te].to_numpy(), z, z - meia, z + meia))
+            ult = float(pd_anual(expit(y[tr].iloc[-1])))
+            t = pd.DataFrame({"celula": c, "janela": f"{a[:4]}-{b[:4]}", "mes": y.index[te].astype(str), "realizada": real,
+                              "prevista": prev, "ic_inf": lo, "ic_sup": hi})
+            det.append(t)
+            dentro = (real >= lo) & (real <= hi)
+            linhas.append({"celula": c, "janela": f"{a[:4]}-{b[:4]}", "estimado_ate": corte, "meses_treino": int(tr.sum()),
+                           "variaveis": ", ".join(m["colunas"]) if m else "", "pd_realizada": real.mean(), "pd_prevista": prev.mean(),
+                           "erro_medio_pp": 100 * (prev - real).mean(), "erro_absoluto_pp": 100 * np.abs(prev - real).mean(),
+                           "cobertura_95": dentro.mean(), "erro_absoluto_ultimo_valor_pp": 100 * np.abs(ult - real).mean(),
+                           "carteira": carteira.reindex(y.index[te]).mean(), "meses": int(te.sum())})
+    return pd.DataFrame(linhas), pd.concat(det, ignore_index=True)
+
+
+def resumo_condicional(t: pd.DataFrame) -> pd.DataFrame:
+    """Média simples e ponderada pela carteira, por janela e tipo de pessoa (sem os agregados)."""
+    d = t[~t.celula.str.endswith("|TOTAL")].assign(pessoa=lambda x: x.celula.str[:2])
+    cols = ["pd_realizada", "pd_prevista", "erro_medio_pp", "erro_absoluto_pp", "cobertura_95", "erro_absoluto_ultimo_valor_pp"]
+    linhas = []
+    for (j, p), g in [*d.groupby(["janela", "pessoa"]), *(((j, "todas"), g) for j, g in d.groupby("janela"))]:
+        for peso, w in (("simples", np.ones(len(g))), ("carteira", g.carteira.to_numpy())):
+            linhas.append({"janela": j, "pessoa": p, "peso": peso, "celulas": len(g),
+                           **{c: float(np.average(g[c], weights=w)) for c in cols}})
+    return pd.DataFrame(linhas)
+
+
+def calibrar(cfg: Satelites, est: pd.DataFrame, macro: pd.DataFrame, conj: ConjuntoParametros,
+             modulo: str = "satelites") -> pd.DataFrame:
+    ys = {}
+    for c, d in est.groupby("celula"):
+        taxa = d.set_index("mes").pd_mensal.sort_index().clip(1e-7, 1 - 1e-7)
+        ys[c] = pd.Series(logit(taxa), index=taxa.index)
+    processos = None if len(ys) > 10 else 1
+    res = {c: r | {"serie": ys[c]} for c, r in zip(ys, paralelo.mapear(
+        calibrar_celula, [(c, y, macro, cfg) for c, y in ys.items()], processos))}
     coefs, diags = [], []
     for c, r in res.items():
         pessoa = c.split("|")[0]
@@ -172,18 +230,16 @@ def calibrar(cfg: Satelites, est: pd.DataFrame, macro: pd.DataFrame, conj: Conju
             v, _, l = nome.partition("@")
             coefs.append({"celula": c, "variavel": v, "defasagem": int(l) if l else 0, "coeficiente": b, "erro_padrao": s,
                           "t": b / s, "serie_macro": spread if v == "spread" else v, "origem": origem, "n": n})
-            conj.parametro("satelites", f"beta_{nome}", c, b, n, f"MQO em logit da PD mensal, Newey-West({DEFASAGENS_NW}); "
+            conj.parametro(modulo, f"beta_{nome}", c, b, n, f"MQO em logit da PD mensal, Newey-West({DEFASAGENS_NW}); "
                            f"{origem}", erro_padrao=s)
         diags.append(r["diag"] | {"origem": origem})
     co, di = pd.DataFrame(coefs), pd.DataFrame(diags)
     conj.tabelas |= {"satelites_coeficientes": co, "satelites_diagnosticos": di}
     conj.premissa("Satélites: sinais impostos (+ desemprego, Selic real, IPCA, câmbio, IC-Br e spread; - atividade e imóveis); "
                   "em A, B e PF rural, câmbio e IC-Br entram com sinal negativo (receita de exportador).")
-    conj.premissa("Satélites: a validação fora da amostra é condicional ao macro realizado e compara com a média histórica; o "
-                  "último valor observado é reportado como segunda referência.")
+    conj.premissa("Satélites: aceitação da célula pelo erro condicional em janela expansível contra a média histórica; a validação é o "
+                  "teste condicional de 2015-16 e 2020-21, e o último valor observado é só informação.")
     conj.premissa("Macro com a última revisão das séries (sem vintages em tempo real) e sem defasagem de publicação.")
-    conj.premissa("A Res. CMN 4.966 (2025) mudou a baixa de ativos e pode ter elevado o estoque inadimplido; não há correção de "
-                  "quebra nas taxas nem nos satélites.")
     return co
 
 

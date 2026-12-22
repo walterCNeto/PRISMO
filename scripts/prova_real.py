@@ -1,6 +1,6 @@
 """Prova de ponta a ponta: perfil real -> base hipotética -> validação.
 
-python scripts/prova_real.py 60872504 62232889 37395399   (raízes de CNPJ; usa o cache/rede)
+python scripts/prova_real.py 60872504 62232889 37395399   (raízes de CNPJ; --offline usa só o cache)
 """
 import logging
 import sys
@@ -20,10 +20,11 @@ from prismo.coleta.comum import Contexto  # noqa: E402
 from prismo.config import RodadaConfig  # noqa: E402
 
 
-def main(cnpjs: list[str]) -> int:
+def main(argv: list[str]) -> int:
+    cnpjs = [a for a in argv if a != "--offline"]
     sys.stdout.reconfigure(encoding="utf-8")
     logging.basicConfig(level=logging.ERROR)
-    ctx = Contexto()
+    ctx = Contexto(offline="--offline" in argv)
     ultima = ifdata.fim_trimestre(ifdata.ultimo_disponivel(ctx, ifdata.anomes_de(date.today())))
     saida = RAIZ / "dados" / "hipoteticos"
     reprovadas = 0
