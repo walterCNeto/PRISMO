@@ -1,14 +1,16 @@
 """Perfil agregado real de um banco a partir do IF.data, com conciliação explícita.
 
-Os relatórios do IF.data não somam entre si (exterior, "não informado", perímetros). Cada abertura
-é reescalada ao saldo total da carteira e a diferença original fica registrada. Abertura que o banco
+O perímetro do perfil é a carteira DOMÉSTICA: o exterior é excluído do saldo (não é redistribuído).
+Os relatórios do IF.data não somam entre si ("não informado", perímetros). Cada abertura é reescalada
+ao saldo doméstico e a diferença original contra ele fica registrada. Abertura que o banco
 não tem é preenchida com a composição agregada (ponderada por saldo) do mesmo segmento.
 
 O IF.data não traz tudo o que o PerfilBanco pede:
 - UF: o IF.data informa região; a divisão por UF usa o SCR.data do mesmo segmento e mês;
 - CNAE: "Outros" e "SIUP" são grupos; a divisão em seções usa o SCR.data do mesmo segmento e mês;
 - MEI: não há abertura; "Micro" vai inteiro para ME;
-- garantia: não existe no IF.data; é derivada das modalidades pelas premissas do gerador.
+- garantia: não existe no IF.data; é derivada das modalidades pelas premissas do gerador;
+- estágio (Res. CMN 4.966): não existe no IF.data; o rating AA–H vai até 12/2024.
 """
 from __future__ import annotations
 
@@ -59,9 +61,11 @@ INDEXADORES = {
     "SELIC": "OUTRO", "Libor": "OUTRO", "IGPM": "OUTRO", "IPCC": "OUTRO", "Outras Taxas Pós-Fixadas": "OUTRO",
     "Outras Taxas Flutuantes": "OUTRO", "Outros Índices de Preço": "OUTRO", "Outros Indexadores": "OUTRO",
 }
-OPERACOES_2025 = ["Operações de Crédito", "Operações de Arrendamento Financeiro",
-                  "Outras Operações com Características de Concessão de Crédito",
-                  "Valores a Receber de Transações de Pagamentos - Usuários Finais (Pós-pago)"]
+# Carteira de crédito no relatório Ativo (2025+). "Outras operações com características de concessão de
+# crédito" ficam fora: sem elas a base bate com a carteira dos relatórios de risco (mediana de 0,996 e
+# 81% das instituições dentro de 2% em 09/2026, contra 63% quando entram).
+OPERACOES_CREDITO = ["Operações de Crédito", "Operações de Arrendamento Financeiro",
+                     "Valores a Receber de Transações de Pagamentos - Usuários Finais (Pós-pago)"]
 
 
 @dataclass
@@ -99,35 +103,52 @@ def _pos(d: dict) -> dict:
 
 # ----------------------------------------------- extratores: (série) -> (categorias, total de referência)
 
+def _domestico(s, rel: int, total: str, exterior: str) -> float:
+    """Total do relatório menos a parcela no exterior."""
+    return _v(s, (rel, "", total)) - _v(s, (rel, "", exterior))
+
+
+def _geral(s, rel: int = ifdata.REL_REGIAO) -> float:
+    return _domestico(s, rel, "Total Geral", "Total Exterior")
+
+
+def _pf(s, rel: int = ifdata.REL_PF) -> float:
+    return _domestico(s, rel, "Total da Carteira de Pessoa Física", "Total Exterior Pessoa Física")
+
+
+def _pj(s, rel: int = ifdata.REL_PJ) -> float:
+    return _domestico(s, rel, "Total da Carteira de Pessoa Jurídica", "Total Exterior Pessoa Jurídica")
+
+
 def _tipo_pessoa(s):
-    return _pos({"PF": _v(s, PF_TOTAL), "PJ": _v(s, PJ_TOTAL)}), _v(s, GERAL)
+    return _pos({"PF": _pf(s), "PJ": _pj(s)}), _geral(s)
 
 
 def _modalidade(pessoa):
     def f(s):
-        rel, total = (ifdata.REL_PF, PF_TOTAL) if pessoa == "PF" else (ifdata.REL_PJ, PJ_TOTAL)
+        rel, total = (ifdata.REL_PF, _pf) if pessoa == "PF" else (ifdata.REL_PJ, _pj)
         tab = layout.tabela_dominio("dominios/modalidades.csv")
         tab = tab[tab["tipo_pessoa"] == pessoa]
-        return _pos({r.codigo: _v(s, (rel, r.grupo_ifdata, "Total")) for r in tab.itertuples()}), _v(s, total)
+        return _pos({r.codigo: _v(s, (rel, r.grupo_ifdata, "Total")) for r in tab.itertuples()}), total(s)
     return f
 
 
 def _rating(s):
-    return _pos({r: _v(s, (ifdata.REL_RISCO, "", r)) for r in RATINGS}), _v(s, (ifdata.REL_RISCO, "", "Total Geral"))
+    return _pos({r: _v(s, (ifdata.REL_RISCO, "", r)) for r in RATINGS}), _geral(s, ifdata.REL_RISCO)
 
 
 def _porte(s):
-    total = _v(s, (ifdata.REL_PORTE, "", "Total da Carteira de Pessoa Jurídica"))
+    total = _pj(s, ifdata.REL_PORTE)
     return _pos({k: _v(s, (ifdata.REL_PORTE, "", col)) for col, k in PORTES.items()}), total
 
 
 def _cnae(s):
-    total = _v(s, (ifdata.REL_CNAE, "", "Total da Carteira de Pessoa Jurídica"))
+    total = _pj(s, ifdata.REL_CNAE)
     return _pos({k: _v(s, (ifdata.REL_CNAE, g, "Total")) for g, k in CNAE_GRUPOS.items()}), total
 
 
 def _regiao(s):
-    return _pos({r: _v(s, (ifdata.REL_REGIAO, "", r)) for r in REGIOES}), _v(s, GERAL)
+    return _pos({r: _v(s, (ifdata.REL_REGIAO, "", r)) for r in REGIOES}), _geral(s)
 
 
 def _prazo(s):
@@ -136,21 +157,21 @@ def _prazo(s):
         faixa = PRAZOS.get(coluna.lower())
         if rel in (ifdata.REL_PF, ifdata.REL_PJ) and grupo and faixa:
             out[faixa] += v
-    return _pos(out), _v(s, GERAL)
+    return _pos(out), _geral(s)
 
 
 def _indexador(s):
     out: dict[str, float] = {}
     for col, k in INDEXADORES.items():
         out[k] = out.get(k, 0.0) + _v(s, (ifdata.REL_INDEXADOR, "", col))
-    return _pos(out), _v(s, GERAL)
+    return _pos(out), _geral(s, ifdata.REL_INDEXADOR)
 
 
 def _provisao(s, anomes) -> tuple[float, float]:
     """(provisão, base bruta) do relatório Ativo."""
     if ifdata.tipo_instituicao(anomes) == 1:
-        base = sum(_v(s, (ifdata.REL_ATIVO, g, "Valor Contábil Bruto")) for g in OPERACOES_2025)
-        prov = sum(_v(s, (ifdata.REL_ATIVO, g, "Perda Esperada")) for g in OPERACOES_2025)
+        base = sum(_v(s, (ifdata.REL_ATIVO, g, "Valor Contábil Bruto")) for g in OPERACOES_CREDITO)
+        prov = sum(_v(s, (ifdata.REL_ATIVO, g, "Perda Esperada")) for g in OPERACOES_CREDITO)
     else:
         base = _v(s, (ifdata.REL_ATIVO, "Operações de Crédito", "Operações de Crédito"))
         prov = _v(s, (ifdata.REL_ATIVO, "Operações de Crédito", "Provisão sobre Operações de Crédito"))
@@ -193,9 +214,10 @@ def construir(cnpj: str, data_base: date, ctx: Contexto | None = None) -> Result
     vals = ifdata.valores(ctx, anomes)
     segs = ifdata.segmentos(cad, anomes)
     do_banco, do_segmento = _serie(vals, [banco.codigo]), _serie(vals, segs[segs == seg].index)
-    saldo_total = _v(do_banco, GERAL)
+    saldo_total = _geral(do_banco)
+    exterior = max(_v(do_banco, (ifdata.REL_REGIAO, "", "Total Exterior")), 0.0)
     if saldo_total <= 0:
-        raise ErroColeta(f"{banco.nome} ({cnpj}): sem carteira de crédito no IF.data {anomes}")
+        raise ErroColeta(f"{banco.nome} ({cnpj}): sem carteira de crédito doméstica no IF.data {anomes}")
     dt = ifdata.fim_trimestre(anomes)
     fonte = f"IF.data {dt.isoformat()}"
 
@@ -274,7 +296,7 @@ def construir(cnpj: str, data_base: date, ctx: Contexto | None = None) -> Result
         situacao = "imputada pelo segmento"
         if base <= 0:
             raise ErroColeta(f"provisão ausente também no segmento {seg}")
-    ref = saldo_total if situacao == "própria" else _v(do_segmento, GERAL)
+    ref = saldo_total if situacao == "própria" else _geral(do_segmento)
     linhas.append({"abertura": "provisao", "data_base": dt.isoformat(), "situacao": situacao, "soma_original": base,
                    "total_referencia": ref, "diferenca_valor": base - ref,
                    "diferenca_pct": 100.0 * (base - ref) / ref, "alerta": abs(base - ref) / ref > LIMIAR_ALERTA / 100})
@@ -290,12 +312,33 @@ def construir(cnpj: str, data_base: date, ctx: Contexto | None = None) -> Result
     procedencia["tipo_garantia"] = "premissa do gerador por modalidade (o IF.data não informa garantia)"
     procedencia["porte"] += "; 'Micro' atribuído a ME (o IF.data não separa MEI)"
 
+    pct_exterior = 100.0 * exterior / (saldo_total + exterior)
+    data_rating = ifdata.fim_trimestre(anomes_r)
+    premissas = [
+        f"Perímetro doméstico: carteira no exterior excluída do saldo ({pct_exterior:.3f}% do total).",
+        "Estágios da Res. CMN 4.966 não são publicados pelo IF.data; rating é a distribuição AA–H.",
+        "'Micro' do porte PJ atribuído a ME (o IF.data não separa MEI).",
+        "Garantia derivada das modalidades por premissas do gerador.",
+    ]
+    if situacao == "imputada pelo segmento":
+        premissas.append(f"Provisão: banco sem dado próprio; taxa do segmento {seg}.")
+    if ifdata.tipo_instituicao(anomes) == 1:
+        premissas.append(
+            "Provisão: taxa = perda esperada / valor contábil bruto de operações de crédito, arrendamento e "
+            "pós-pago (sem 'outras operações com características de concessão de crédito').")
+    else:
+        premissas.append("Provisão: taxa = provisão / operações de crédito do relatório Ativo.")
+    premissas.append(
+        f"Provisão: o relatório Ativo não separa o exterior e seu perímetro não coincide exatamente com o dos "
+        f"relatórios de risco (base da taxa = {base / ref:.3f} x saldo doméstico).")
+
     perfil = PerfilBanco(
         nome=banco.nome, origem=fonte, segmento=seg, saldo_total=saldo_total,
         provisao_total=taxa_provisao * saldo_total, tipo_pessoa={"PF": pf, "PJ": pj},
         modalidade=modalidade, rating=rating, porte=porte, cnae_secao=_normalizar(cnae), uf=_normalizar(uf),
         faixa_prazo=prazo, tipo_garantia=_normalizar(garantia), indexador_ifdata=indexador,
-        procedencia=procedencia)
+        procedencia=procedencia, saldo_exterior_excluido=exterior, pct_exterior_excluido=pct_exterior,
+        data_base_rating=data_rating.isoformat(), rating_defasado=data_rating < dt, premissas=premissas)
     conc = pd.DataFrame(linhas)
     for r in conc[conc["alerta"]].itertuples():
         log.warning("%s: conciliação de %s com diferença original de %.3f%% (%.3f)", banco.nome, r.abertura,

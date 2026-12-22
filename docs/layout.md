@@ -38,5 +38,6 @@ Convenções: valores monetários em BRL; taxas e probabilidades em decimal (0.2
 ## Domínios em arquivo
 
 - `prismo/base/dominios/modalidades.csv`: domínio oficial de modalidades (os 16 valores do SCR.data/BCB, usados como código), com `tipo_pessoa` permitido e o grupo correspondente no IF.data.
+- Estágios (`estagio_4966`): o IF.data não publica a carteira por estágio; o perfil público usa o nível de risco AA–H (até 12/2024, sinalizado por `rating_defasado`) e o estágio da base hipotética é derivado do rating e do atraso.
 - `prismo/base/dominios/garantias.csv`: tipos de garantia (inclui `SEM_GARANTIA`).
 - `prismo/base/dominios/cnae_secoes.csv`: mapeamento divisão CNAE → seção (usado nos perfis).

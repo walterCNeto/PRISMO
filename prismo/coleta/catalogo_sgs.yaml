@@ -1,5 +1,5 @@
 # Séries do SGS usadas pelo PRISMO. Código, nome, periodicidade e unidade conferidos na própria API
-# (webservice getUltimoValorXML) em 2026-12-22; o coletor reconfere a cada coleta.
+# (portal de dados abertos / OData do SGS) em 2026-12-22; o coletor reconfere a cada coleta.
 # Não há índice de preço de veículos no SGS: 1639 (IPCA - Transportes) é apenas uma aproximação.
 series:
   - {codigo: 1, grupo: cambio, periodicidade: D, unidade: u.m.c./US$, nome: Taxa de câmbio - Livre - Dólar americano (venda) - diário}

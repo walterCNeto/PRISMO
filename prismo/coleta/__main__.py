@@ -63,6 +63,9 @@ def imprimir(r: perfil_ifdata.Resultado) -> None:
     print(f"{r.perfil.nome} | {r.perfil.segmento} | data-base {r.data_base} | saldo total R$ {r.perfil.saldo_total:,.3f}")
     print(f"  aberturas imputadas: {r.n_imputadas} | maior desvio de conciliação: {pior.diferenca_pct:.3f}% "
           f"({pior.abertura})")
+    print(f"  exterior excluído: R$ {r.perfil.saldo_exterior_excluido:,.3f} ({r.perfil.pct_exterior_excluido:.3f}%) | "
+          f"rating {r.perfil.data_base_rating} (defasado: {'sim' if r.perfil.rating_defasado else 'não'}) | "
+          f"provisão {r.perfil.provisao_total / r.perfil.saldo_total:.3%}")
     for x in r.conciliacao.itertuples():
         print(f"    {x.abertura:14s} {x.data_base} {x.situacao:22s} dif {x.diferenca_pct:8.3f}%"
               f"{'  ALERTA' if x.alerta else ''}")

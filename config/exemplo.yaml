@@ -1,7 +1,9 @@
-# Exemplo de configuração de rodada PRISMO
-cnpj_banco: "00000000"        # raiz do CNPJ (8 dígitos) — fictício
-nome_banco: "Banco Fictício S.A."
-segmento: S3                  # S1..S5
+# Exemplo de configuração de rodada PRISMO.
+# O Banco Daycoval (S3, dados públicos do IF.data) foi escolhido apenas como exemplo;
+# o projeto não tem vínculo com a instituição. Para outro banco, copie config/modelo.yaml.
+cnpj_banco: "62232889"        # raiz do CNPJ (8 dígitos)
+nome_banco: "BANCO DAYCOVAL S.A."
+segmento: S3                  # S1..S5 (o cadastro do IF.data prevalece)
 data_base: 2025-12-31
 horizonte_anos: 3             # 1 a 5
 evolucao_carteira: constante  # constante | runoff

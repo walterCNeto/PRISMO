@@ -1,8 +1,9 @@
 # Origem: adaptado de DadosBancoSafra (src/safra_dados/connectors/bcb_sgs.py), generalizado.
 """Séries temporais do SGS/BCB listadas em catalogo_sgs.yaml.
 
-A API JSON não devolve nome nem periodicidade; a conferência usa o webservice SOAP do SGS
-(getUltimoValorXML). O BCB anunciou a desativação do SOAP a partir de 15/01/2027.
+A API JSON não devolve nome nem periodicidade; a conferência usa os metadados do portal de dados
+abertos do BCB e, para o que o portal não lista, a interface OData do SGS. O webservice SOAP
+(desativado pelo BCB a partir de 15/01/2027) é só o último recurso, até essa data.
 """
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
+from urllib.parse import quote
 
 import pandas as pd
 import yaml
@@ -19,7 +21,11 @@ from prismo.coleta.comum import Contexto, ErroColeta, log
 
 FONTE = "sgs"
 URL = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.{codigo}/dados?formato=json&dataInicial={ini}&dataFinal={fim}"
+URL_PORTAL = ("https://dadosabertos.bcb.gov.br/api/3/action/package_search"
+              "?rows=1000&sort=name+asc&start={inicio}")
+URL_ODATA = "https://www3.bcb.gov.br/sgspub/rest/odata/Series"
 URL_SOAP = "https://www3.bcb.gov.br/wssgs/services/FachadaWSSGS"
+FIM_SOAP = date(2027, 1, 15)
 CATALOGO = Path(__file__).parent / "catalogo_sgs.yaml"
 INICIO = date(2000, 1, 1)
 
@@ -28,8 +34,46 @@ def catalogo() -> list[dict]:
     return yaml.safe_load(CATALOGO.read_text(encoding="utf-8"))["series"]
 
 
-def metadados(ctx: Contexto, codigo: int) -> dict:
-    """Nome, periodicidade e unidade oficiais da série."""
+def _periodicidade(texto: str) -> str:
+    """'mensal' / 'Diária' / 'Trimestral' -> 'M' / 'D' / 'T'."""
+    return (texto or "").strip()[:1].upper()
+
+
+def metadados_portal(ctx: Contexto) -> dict[int, dict]:
+    """Título e periodicidade de todas as séries publicadas no portal de dados abertos."""
+    out, inicio = {}, 0
+    while True:
+        url = URL_PORTAL.format(inicio=inicio)
+        for n in range(3):  # o portal responde HTML esporadicamente
+            try:
+                res = ctx.rede(url).json(url)["result"]
+                break
+            except ErroColeta:
+                if n == 2 or ctx.offline:
+                    raise
+        for x in res["results"]:
+            codigo = str(x.get("codigo_sgs") or "").strip()
+            if codigo.isdigit():
+                out[int(codigo)] = {"nome": (x.get("title") or "").strip(),
+                                    "periodicidade": _periodicidade(x.get("periodicidade"))}
+        inicio += len(res["results"])
+        if not res["results"] or inicio >= res["count"]:
+            return out
+
+
+def metadados_odata(ctx: Contexto, codigos: list[int]) -> dict[int, dict]:
+    """Interface OData do SGS (recurso indicado pelo próprio portal no lugar do SOAP)."""
+    out = {}
+    for i in range(0, len(codigos), 40):
+        filtro = "Codigo in (%s)" % ",".join(map(str, codigos[i:i + 40]))
+        url = f"{URL_ODATA}?$filter={quote(filtro)}&$top=100&$format=json"
+        for x in ctx.rede(url).json(url)["value"]:
+            out[x["Codigo"]] = {"nome": x["Nome"].strip(), "periodicidade": _periodicidade(x["Periodicidade"])}
+    return out
+
+
+def metadados_soap(ctx: Contexto, codigo: int) -> dict:
+    """Webservice antigo; o BCB o desativa a partir de 15/01/2027."""
     corpo = (
         '<soapenv:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
         'xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" '
@@ -39,7 +83,7 @@ def metadados(ctx: Contexto, codigo: int) -> dict:
                                                                  "SOAPAction": ""})
     texto = html.unescape(r.content.decode("utf-8", "replace"))
     campos = {}
-    for tag in ("NOME", "PERIODICIDADE", "UNIDADE"):
+    for tag in ("NOME", "PERIODICIDADE"):
         m = re.search(f"<{tag}>(.*?)</{tag}>", texto, re.S)
         if not m:
             raise ErroColeta(f"SGS {codigo}: sem metadados no webservice (HTTP {r.status_code})")
@@ -47,18 +91,43 @@ def metadados(ctx: Contexto, codigo: int) -> dict:
     return campos
 
 
-def confirmar_catalogo(ctx: Contexto) -> list[str]:
-    """Divergências de nome/periodicidade entre o catálogo e a API."""
-    def conferir(s):
-        try:
-            m = metadados(ctx, s["codigo"])
-        except ErroColeta as exc:
-            return f"{s['codigo']}: não confirmado ({exc})"
-        if (m["nome"], m["periodicidade"]) != (s["nome"], s["periodicidade"]):
-            return f"{s['codigo']}: catálogo '{s['nome']}'/{s['periodicidade']} != API '{m['nome']}'/{m['periodicidade']}"
+def _bate(serie: dict, meta: dict | None) -> bool:
+    return bool(meta) and (meta["nome"], meta["periodicidade"]) == (serie["nome"], serie["periodicidade"])
 
-    with ThreadPoolExecutor(6) as ex:
-        return [e for e in ex.map(conferir, catalogo()) if e]
+
+def confirmar_catalogo(ctx: Contexto, series: list[dict] | None = None, hoje: date | None = None) -> list[str]:
+    """Confere nome e periodicidade: portal de dados abertos, depois OData do SGS, depois SOAP (até a
+    desativação). Devolve as divergências e as séries que nenhuma fonte confirmou."""
+    pendentes = series if series is not None else catalogo()
+    vistos: dict[int, dict] = {}
+    for nome, buscar in (("portal de dados abertos", lambda p: metadados_portal(ctx)),
+                         ("OData do SGS", lambda p: metadados_odata(ctx, [s["codigo"] for s in p]))):
+        if not pendentes:
+            break
+        try:
+            metas = buscar(pendentes)
+        except ErroColeta as exc:
+            log.warning("conferência SGS: %s indisponível: %s", nome, exc)
+            continue
+        vistos.update({s["codigo"]: metas[s["codigo"]] for s in pendentes if s["codigo"] in metas})
+        pendentes = [s for s in pendentes if not _bate(s, metas.get(s["codigo"]))]
+    if pendentes and (hoje or date.today()) < FIM_SOAP:
+        log.warning("conferência SGS: usando o webservice SOAP (desativado em %s) para %d séries",
+                    FIM_SOAP.strftime("%d/%m/%Y"), len(pendentes))
+        for s in list(pendentes):
+            try:
+                vistos[s["codigo"]] = metadados_soap(ctx, s["codigo"])
+            except ErroColeta:
+                continue
+            if _bate(s, vistos[s["codigo"]]):
+                pendentes.remove(s)
+    erros = []
+    for s in pendentes:
+        m = vistos.get(s["codigo"])
+        erros.append(f"{s['codigo']}: não confirmado em nenhuma fonte" if not m else
+                     f"{s['codigo']}: catálogo '{s['nome']}'/{s['periodicidade']} != API "
+                     f"'{m['nome']}'/{m['periodicidade']}")
+    return erros
 
 
 def janelas(periodicidade: str, hoje: date) -> list[tuple[date, date]]:

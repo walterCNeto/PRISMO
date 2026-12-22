@@ -67,6 +67,10 @@ class Sessao:
             return Resposta(200, _zip_scr())
         elif "bcdata.sgs.432/" in u:
             arq = "sgs_432.json"
+        elif "package_search" in u:
+            arq = "sgs_portal.json"
+        elif "rest/odata/Series" in u:
+            arq = "sgs_odata.json"
         elif "FachadaWSSGS" in u:
             arq = "sgs_432_meta.xml"
         elif "Expectativas" in u and "'IPCA'" in u:
@@ -138,12 +142,19 @@ def test_manifesto_e_offline(cache, resultado):
 def test_perfil_e_conciliacao(cache, resultado):
     p, c = resultado.perfil, resultado.conciliacao.set_index("abertura")
     assert p.origem == "IF.data 2026-09-30" and p.segmento == "S3"
-    assert p.saldo_total == pytest.approx(57814431799.23, abs=1)
+    # carteira total 57.814.431.799,23 menos 5.151.411.573,63 no exterior
+    assert p.saldo_total == pytest.approx(57814431799.23 - 5151411573.63, abs=1)
+    assert p.saldo_exterior_excluido == pytest.approx(5151411573.63, abs=1)
+    assert p.pct_exterior_excluido == pytest.approx(8.910, abs=0.001)
+    assert p.data_base_rating == "2024-12-31" and p.rating_defasado
+    assert any("outras operações" in x for x in p.premissas)
     assert 0 < p.provisao_total < 0.2 * p.saldo_total
     assert resultado.n_imputadas == 0
     assert c.loc["rating", "data_base"] == "2024-12-31"
     assert c.loc["tipo_pessoa", "diferenca_pct"] == pytest.approx(0, abs=0.01)
-    assert c.loc["regiao_uf", "diferenca_pct"] < 0  # exterior não tem região
+    for nome in ("modalidade_PF", "modalidade_PJ", "faixa_prazo", "indexador"):
+        assert abs(c.loc[nome, "diferenca_pct"]) < 0.1, nome  # sem o exterior, fecham
+    assert -5 < c.loc["regiao_uf", "diferenca_pct"] < 0  # "Região não Informada"
     assert (c["alerta"] == (c["diferenca_pct"].abs() > 5)).all()
     assert set(c["soma_original"] - c["total_referencia"] - c["diferenca_valor"] < 1) == {True}
     assert PerfilBanco.carregar(resultado.arquivo).saldo_total == p.saldo_total
@@ -200,12 +211,34 @@ def test_scr_secoes_e_modalidade_desconhecida(tmp_path):
 
 def test_sgs(tmp_path):
     ctx = _ctx(tmp_path)
-    assert sgs.metadados(ctx, 432) == {"nome": "Taxa de juros - Meta Selic definida pelo Copom",
-                                       "periodicidade": "D", "unidade": "% a.a."}
     df = sgs.baixar_serie(ctx, 432, "D", hoje=date(2026, 12, 10))
     assert len(df) and (df["codigo"] == 432).all()
     assert sgs.baixar_serie(ctx, 999, "M").empty  # 404 = sem observações
     assert len(sgs.janelas("D", date(2026, 12, 22))) == 3
+
+
+SELIC = {"codigo": 432, "nome": "Taxa de juros - Meta Selic definida pelo Copom", "periodicidade": "D"}
+IPCA = {"codigo": 433, "nome": "Índice nacional de preços ao consumidor-amplo (IPCA)", "periodicidade": "M"}
+
+
+def test_conferencia_sgs_portal_e_odata(tmp_path):
+    ctx = _ctx(tmp_path)
+    assert sgs.confirmar_catalogo(ctx, [SELIC]) == []
+    assert not any("odata" in u or "Fachada" in u for u in ctx.cliente.sessao.pedidos)
+    assert sgs.confirmar_catalogo(ctx, [SELIC, IPCA]) == []  # 433 não está no portal: vem do OData
+    assert any("rest/odata/Series" in u for u in ctx.cliente.sessao.pedidos)
+    assert not any("Fachada" in u for u in ctx.cliente.sessao.pedidos)
+
+
+def test_conferencia_sgs_soap_so_ate_a_desativacao(tmp_path, caplog):
+    errada = {**SELIC, "nome": "Outro nome"}
+    ctx = _ctx(tmp_path)
+    erros = sgs.confirmar_catalogo(ctx, [errada], hoje=date(2026, 12, 31))
+    assert len(erros) == 1 and "Outro nome" in erros[0]
+    assert any("Fachada" in u for u in ctx.cliente.sessao.pedidos) and "SOAP" in caplog.text
+    ctx = _ctx(tmp_path)
+    assert sgs.confirmar_catalogo(ctx, [errada], hoje=date(2027, 1, 15))
+    assert not any("Fachada" in u for u in ctx.cliente.sessao.pedidos)
 
 
 def test_catalogo_sgs():

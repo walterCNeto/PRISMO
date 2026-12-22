@@ -48,13 +48,18 @@ pytest -m rede                                                # teste de fumaça
 
 O cache fica em `dados/publicos/` (fora do git), em parquet com manifesto JSON; `--offline` lê só dele. A primeira coleta baixa vários GB e leva mais de uma hora; as seguintes reaproveitam o cache.
 
-Limitações do perfil real (registradas em `procedencia` e no `*_conciliacao.csv` de cada perfil):
+O perímetro do perfil é a carteira **doméstica** (o exterior é excluído e informado em
+`saldo_exterior_excluido`). Limitações, registradas em `premissas`, `procedencia` e no
+`*_conciliacao.csv` de cada perfil:
 
-- o nível de risco AA–H só existe até 12/2024 (Res. CMN 4.966): o perfil usa o último publicado;
-- o exterior não tem abertura e é distribuído proporcionalmente no reescalonamento;
+- o IF.data **não publica estágios da Res. CMN 4.966**; o nível de risco AA–H só existe até 12/2024 e vem
+  com `data_base_rating` e `rating_defasado`. O relatório 16 traz ativos problemáticos, inadimplência e
+  carteiras C1–C5, que não substituem o AA–H;
 - UF e parte das seções CNAE são repartidas com o SCR.data do segmento; "Micro" vai para ME;
 - garantia não existe no IF.data: vem das premissas do gerador;
-- o webservice do SGS usado para conferir nomes das séries será desativado a partir de 15/01/2027;
-- `cnpj_banco: "00000000"` do config de exemplo é, na verdade, a raiz do Banco do Brasil.
+- a taxa de provisão exclui "outras operações com características de concessão de crédito", mas o
+  relatório Ativo não separa o exterior.
+
+Para uma rodada nova, copie `config/modelo.yaml` e preencha o CNPJ.
 
 A validação separa **erros** (bloqueiam) de **alertas** (não bloqueiam); cada achado traz campo, regra, nº de linhas e exemplos de `id_operacao`.

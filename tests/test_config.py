@@ -6,7 +6,12 @@ from prismo.config import RodadaConfig, carregar_config
 
 def test_exemplo_carrega():
     c = carregar_config("config/exemplo.yaml")
-    assert c.cnpj_banco == "00000000" and c.niveis_confianca == [0.99, 0.999]
+    assert c.cnpj_banco == "62232889" and c.segmento == "S3" and c.niveis_confianca == [0.99, 0.999]
+
+
+def test_modelo_sem_cnpj_falha_com_mensagem_clara():
+    with pytest.raises(ValidationError, match="cnpj_banco não preenchido"):
+        carregar_config("config/modelo.yaml")
 
 
 def test_validacoes():

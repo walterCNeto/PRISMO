@@ -24,6 +24,9 @@ class RodadaConfig(BaseModel):
     @classmethod
     def _cnpj(cls, v):
         # YAML lê 00000000 sem aspas como inteiro: recompõe zeros à esquerda.
+        if isinstance(v, str) and v.strip().upper() == "XXXXXXXX":
+            raise ValueError("cnpj_banco não preenchido: troque XXXXXXXX pela raiz do CNPJ do banco "
+                             "(os 8 primeiros dígitos, entre aspas)")
         if isinstance(v, int) and not isinstance(v, bool):
             v = str(v).zfill(8)
         if not isinstance(v, str) or len(v) != 8 or not v.isdigit():

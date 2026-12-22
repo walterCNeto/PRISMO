@@ -57,6 +57,11 @@ class PerfilBanco(BaseModel):
     # Preenchidos pela coleta (informativos; o gerador não os usa)
     indexador_ifdata: dict[str, float] = Field(default_factory=dict)
     procedencia: dict[str, str] = Field(default_factory=dict, description="Fonte de cada abertura")
+    saldo_exterior_excluido: float = Field(default=0.0, ge=0, description="Carteira no exterior fora do perfil (BRL)")
+    pct_exterior_excluido: float = Field(default=0.0, ge=0, le=100, description="% da carteira total que era exterior")
+    data_base_rating: str | None = Field(default=None, description="Data-base da distribuição de rating (AA–H)")
+    rating_defasado: bool = False
+    premissas: list[str] = Field(default_factory=list)
 
     @field_validator(*DIMENSOES)
     @classmethod
