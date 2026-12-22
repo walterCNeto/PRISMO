@@ -70,3 +70,18 @@ def test_visao_de_mercado_preserva_media_e_ordem():
     for k in "abc":
         i = c == k
         assert np.average(p[i], weights=w[i]) == pytest.approx(alvo[i][0], rel=1e-8) and (np.argsort(p[i]) == np.argsort(q[i])).all()
+
+
+def test_perda_economica_liquida_e_abertura_contabil():
+    s = np.zeros((4, 2, nucleo.N_S))
+    P = perdas.POS
+    s[:, :, P["economica_media"]], s[:, :, P["estoque_economica"]] = 10., 50.
+    s[:, :, P["contabil_media"]] = [[20., 30.]] * 4
+    s[:, 1, P["baixas"]], s[:, :, P["estoque_baixas"]] = 12., 5.
+    r = simulacao.Resultado(s, np.zeros((4, 1, 2)), 3., np.zeros((4, 2)), np.zeros((4, 1, 2)), True, provisao_estoque=70., saldo_estoque=100.)
+    d = perdas.distribuicao(r, 1)
+    assert np.allclose(d.economica, 10 + 50 - 70) and np.allclose(d.despesa_provisao + d.baixas, d.contabil)
+    e = perdas.estoque_inadimplido(r)
+    assert e["perda_liquida"] == pytest.approx(-20) and e["saldo"] == 100
+    t = perdas.contabil_por_ano(d).query("cenarios == 'média'").set_index("ano")
+    assert np.allclose(t.contabil, [17, 10]) and np.allclose(t.baixas, [5, 12]) and np.allclose(t.despesa_provisao, [12, -2])

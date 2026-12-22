@@ -47,6 +47,9 @@ def premissas(conj: ConjuntoParametros, mc: MotorConfig) -> list[str]:
         "12 meses constante e a exposição descontada à taxa efetiva.",
         f"Baixa a prejuízo: no fim da recuperação ou {mc.meses_baixa} meses após o default, o que vier antes. O piso já é de 100% aos 21 meses, então a data da baixa muda a composição, não a "
         f"perda. Recuperação sem garantia em {mc.workout_sem_garantia} meses.",
+        "Perda econômica medida contra o valor contábil líquido: o estágio 3 da data-base entra pela perda econômica menos a provisão existente (pode ser negativa). A provisão "
+        "dos estágios 1 e 2 não é abatida e aparece à parte.",
+        "Baixas a prejuízo pelo valor da perda, líquido da recuperação; a despesa de provisão é o que falta para a perda contábil do ano.",
         "Perda contábil não inclui receita de juros nem margem.",
         f"Modo condicional: as {n(100 * mc.fracao_sorteada)}% maiores operações são sorteadas; no restante, soma exata dos valores esperados condicionais e variância "
         "idiossincrática pela normal.",
@@ -62,15 +65,31 @@ def resumo_carteira(c: Carteira) -> dict:
             **{f"pd_media_{p}": float(np.average(g.pd_inicial, weights=g.saldo)) for p, g in v.groupby("tipo_pessoa")}}
 
 
+def num(x: float) -> str:
+    return f"{x:,.3f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
 def tab(d: pd.DataFrame) -> str:
-    f = lambda x: "–" if x is None or (isinstance(x, float) and not np.isfinite(x)) else f"{x:,.3f}".replace(",", "_").replace(".", ",").replace("_", ".") if isinstance(x, float) else str(x)  # noqa: E731
+    f = lambda x: "–" if x is None or (isinstance(x, float) and not np.isfinite(x)) else num(x) if isinstance(x, float) else str(x)  # noqa: E731
     return "\n".join(["| " + " | ".join(d.columns) + " |", "|" + "---|" * len(d.columns), *("| " + " | ".join(f(x) for x in r) + " |" for r in d.itertuples(index=False))])
+
+
+def _extras(pasta: Path, i: dict) -> list[str]:
+    """Estoque inadimplido na data-base e abertura anual da perda contábil."""
+    e, f = i["estoque_inadimplido"], pasta / f"contabil_{i['rodada']}.csv"
+    q = pd.DataFrame([{"Saldo": e["saldo"] / 1e6, "Provisão": e["provisao"] / 1e6, "Perda econômica estimada": e["perda_economica"] / 1e6,
+                       "Diferença, na perda econômica": e["perda_liquida"] / 1e6, "Provisão dos estágios 1 e 2 (não abatida)": i["provisao_existente_estagios_1_2"] / 1e6}])
+    c = pd.read_csv(f, encoding="utf-8-sig")
+    c = pd.DataFrame({"Cenários": c.cenarios, "Ano": c.ano, "Despesa de provisão": c.despesa_provisao / 1e6, "Baixas": c.baixas / 1e6, "Perda contábil": c.contabil / 1e6})
+    return ["Estoque inadimplido na data-base:", "", tab(q), "", "Perda contábil por ano (fluxo do ano):", "", tab(c), ""]
 
 
 def gravar(pasta: Path, conj: ConjuntoParametros, mc: MotorConfig) -> Path:
     """Reescreve resumo.md e premissas.json com todas as rodadas da pasta."""
     pasta = Path(pasta)
-    infos = [json.loads(a.read_text(encoding="utf-8")) for a in sorted(pasta.glob("rodada_*.json"))]
+    # rodadas gravadas antes da 4b não têm o estoque separado e ficam fora do resumo
+    antigas = [a for a in pasta.glob("rodada_*.json") if "estoque_inadimplido" not in json.loads(a.read_text(encoding="utf-8"))]
+    infos = [json.loads(a.read_text(encoding="utf-8")) for a in sorted(pasta.glob("rodada_*.json")) if a not in antigas]
     prem = premissas(conj, mc)
     (pasta / "premissas.json").write_text(json.dumps(prem, ensure_ascii=False, indent=1), encoding="utf-8")
     i0 = infos[0]
@@ -84,8 +103,9 @@ def gravar(pasta: Path, conj: ConjuntoParametros, mc: MotorConfig) -> Path:
         for k, r in (("pr", "PR"), ("capital_principal", "capital principal"), ("rwa_credito", "RWA de crédito")):
             t[f"Capital, % {r}"] = m[f"capital_pct_{k}"].astype(float)
         c = i["resumo_carteira"]
-        out += [f"## {i['rodada']}", "", f"- {i['motor']['cenarios']} cenários, modo {i['motor']['modo']}, conjunto {i['conjunto']}, {i['segundos']:.3f} s.".replace(".", ","),
-                f"- Saldo R$ {c['saldo'] / 1e6:,.3f} mi, estágio 3 R$ {c['saldo_estagio3'] / 1e6:,.3f} mi; PD média inicial {c['pd_media_inicial']:.3f}.", "", tab(t), ""]
+        out += [f"## {i['rodada']}", "", f"- {i['motor']['cenarios']} cenários, modo {i['motor']['modo']}, conjunto {i['conjunto']}, {num(i['segundos'])} s.",
+                f"- Saldo R$ {num(c['saldo'] / 1e6)} mi, estágio 3 R$ {num(c['saldo_estagio3'] / 1e6)} mi; PD média inicial {num(c['pd_media_inicial'])}.", "", tab(t), "",
+                *_extras(pasta, i)]
     out += ["## Premissas do motor", "", *[f"- {p}" for p in prem], "", "## Premissas normativas", "", *[f"- {p}" for p in NORMATIVAS], ""]
     (pasta / "resumo.md").write_text("\n".join(out), encoding="utf-8")
     return pasta / "resumo.md"

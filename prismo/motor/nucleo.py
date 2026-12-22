@@ -14,7 +14,7 @@ import numba as nb
 import numpy as np
 
 SAIDAS = ["default_media", "default_var", "economica_media", "economica_var", "contabil_media", "contabil_var", "migracao_media", "provisao", "baixas",
-          "ead_default", "estoque_economica", "estoque_contabil", "min_perda", "min_folga_piso", "saldo_vivo", "saldo_estagio2"]
+          "ead_default", "estoque_economica", "estoque_contabil", "min_perda", "min_folga_piso", "saldo_vivo", "saldo_estagio2", "estoque_baixas"]
 N_S = len(SAIDAS)
 OPC = dict(fastmath=True, cache=True, error_model="numpy")
 RAIZ2 = math.sqrt(2.0)
@@ -109,6 +109,8 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                 id_ = ix[i, 6] + 12 * (h + 1)
                 y = x if id_ >= w[s, kk, 0] else max(x, piso_def[ix[i, 1], min(id_, piso_def.shape[1] - 1)] * E)
                 o[h, 11] += max(y - op[i, 3], 0.0)
+                if id_ >= w[s, kk, 0] or id_ >= meses_baixa:
+                    o[h, 16] += y
         for y in range(anos):
             # PD condicional do ano e PD de 12 meses no fim do ano
             pool[:], poolf[:] = 0.0, 0.0

@@ -88,11 +88,12 @@ def rodar(cfg: RodadaConfig, base: pd.DataFrame, escala: pd.DataFrame | None = N
         m = perdas.tabela_medidas(dist, cfg.niveis_confianca, cap)
         m.insert(0, "rodada", nome)
         dist.to_parquet(pasta / f"distribuicao_{nome}.parquet", index=False)
+        perdas.contabil_por_ano(dist).to_csv(pasta / f"contabil_{nome}.csv", index=False, encoding="utf-8-sig")
         m.to_csv(pasta / f"medidas_{nome}.csv", index=False, encoding="utf-8-sig")
         info = {"rodada": nome, "cnpj": cfg.cnpj_banco, "banco": cfg.nome_banco, "segmento": cfg.segmento, "data_base": cfg.data_base.isoformat(),
                 "cenario": cen.nome, "evolucao": cfg.evolucao_carteira, "visao": v, "horizonte_anos": cfg.horizonte_anos, "semente": cfg.semente,
                 "conjunto": conj.manifesto.get("versao", ""), "segundos": round(seg, 3), "operacoes": len(base), "capital": cap,
-                "provisao_inicial_modelo": r.provisao_inicial, "motor": mc.model_dump(), "resumo_carteira": relatorio.resumo_carteira(cart),
+                "provisao_inicial_modelo": r.provisao_inicial, "provisao_existente_estagios_1_2": r.provisao_banco, "estoque_inadimplido": perdas.estoque_inadimplido(r), "motor": mc.model_dump(), "resumo_carteira": relatorio.resumo_carteira(cart),
                 "minima_perda_default": float(r.saida[:, :, perdas.POS["min_perda"]].min()),
                 "minima_folga_piso": float(r.saida[:, :, perdas.POS["min_folga_piso"]].min()), "premissas_cenario": cen.premissas}
         (pasta / f"rodada_{nome}.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")

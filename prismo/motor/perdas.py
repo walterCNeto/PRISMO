@@ -1,10 +1,13 @@
 """Distribuições de perda e medidas de risco.
 
-Perda econômica(h) = Σ perdas de default até h, descontadas + variação de valor dos sobreviventes por migração em h + estoque em estágio 3 (EAD x LGD).
+Perda econômica(h), contra o valor contábil líquido na data-base = Σ perdas de default até h, descontadas + variação de valor dos sobreviventes por
+migração em h + estoque em estágio 3 pela diferença entre a perda econômica (EAD x LGD) e a provisão existente, negativa quando a provisão sobra.
+A provisão existente dos estágios 1 e 2 não é abatida: é uma constante, informada à parte, que baixa a perda esperada e o VaR e não muda o capital.
 A variação de valor compara, na mesma data h, os fluxos remanescentes descontados à curva do nível atual e à do nível de origem
 (prefixada + spread por nível e prazo); a passagem do tempo e a curva de juros não entram.
 Perda contábil(h) = provisão dos estágios 1 e 2 em h - a da data-base (as duas pelo modelo) + defaults até h (provisão do estágio 3 ou baixa) + complemento
-do estoque em estágio 3. No default de idade a meses: antes do fim da recuperação, max(EAD x LGD, piso da Res. BCB 352 na idade a); depois, EAD x LGD.
+do estoque em estágio 3. Abre-se em baixas a prejuízo (perda das operações baixadas) e despesa de provisão (variação do saldo de provisão: a baixa consome
+provisão, então a despesa pode ser negativa). No default de idade a meses: antes do fim da recuperação, max(EAD x LGD, piso da Res. BCB 352 na idade a); depois, EAD x LGD.
 Modo condicional: perda = média condicional + desvio condicional x normal; o mesmo choque serve às duas perdas e a todos os horizontes.
 """
 from __future__ import annotations
@@ -30,11 +33,32 @@ def distribuicao(r: Resultado, semente: int) -> pd.DataFrame:
     d = np.maximum(com("default"), 0.0)
     d = np.maximum.accumulate(d, axis=1)                                      # perda acumulada não cai
     out = {"cenario": np.repeat(np.arange(n), anos), "horizonte_anos": np.tile(np.arange(1, anos + 1), n), "default": d,
-           "economica": com("economica") + x("estoque_economica"), "contabil": com("contabil") - r.provisao_inicial + x("estoque_contabil"),
-           "migracao": x("migracao_media"), "estoque_economica": x("estoque_economica"), "estoque_contabil": x("estoque_contabil"),
-           "provisao_estagios_1_2": x("provisao"), "baixas": x("baixas"), "ead_default": x("ead_default"), "saldo_vivo": x("saldo_vivo"),
+           "economica": com("economica") + x("estoque_economica") - r.provisao_estoque, "contabil": com("contabil") - r.provisao_inicial + x("estoque_contabil"),
+           "migracao": x("migracao_media"), "estoque_economica": x("estoque_economica"), "estoque_liquido": x("estoque_economica") - r.provisao_estoque, "estoque_contabil": x("estoque_contabil"),
+           "provisao_estagios_1_2": x("provisao"), "baixas": x("baixas") + x("estoque_baixas"), "ead_default": x("ead_default"), "saldo_vivo": x("saldo_vivo"),
            "saldo_estagio2": x("saldo_estagio2"), "pd_agregada_sistema": r.pd_agregada}
+    out["despesa_provisao"] = out["contabil"] - out["baixas"]
     return pd.DataFrame({k: np.asarray(v).ravel() for k, v in out.items()})
+
+
+def estoque_inadimplido(r: Resultado) -> dict[str, float]:
+    """Operações já em estágio 3 na data-base, à parte."""
+    e = float(r.saida[:, 0, POS["estoque_economica"]].mean())
+    return {"saldo": r.saldo_estoque, "provisao": r.provisao_estoque, "perda_economica": e, "perda_liquida": e - r.provisao_estoque}
+
+
+def contabil_por_ano(dist: pd.DataFrame, cauda: float = 0.01) -> pd.DataFrame:
+    """Fluxo de cada ano da perda contábil, na média e nos piores cenários do horizonte final (fração `cauda`)."""
+    c = ["despesa_provisao", "baixas", "contabil"]
+    p = dist.pivot(index="cenario", columns="horizonte_anos", values=c)
+    ult = p["contabil"].iloc[:, -1]
+    linhas = []
+    for nome, q in (("média", p), (f"{100 * cauda:.0f}% piores", p[ult >= ult.quantile(1 - cauda)])):
+        m = q.mean().unstack(0)[c]
+        f = m.diff().fillna(m)
+        linhas.append(f.reset_index(names="ano").assign(cenarios=nome))
+    t = pd.concat(linhas, ignore_index=True)
+    return t[["cenarios", "ano", *c]]
 
 
 def medidas(x: np.ndarray, nivel: float) -> dict[str, float]:

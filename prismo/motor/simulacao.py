@@ -273,6 +273,9 @@ class Resultado:
     pd_agregada: np.ndarray            # cenários x anos, PD agregada do sistema na trajetória
     pd_celula_ano: np.ndarray          # cenários x grupos x anos, média condicional ao macro
     exato: bool = False
+    provisao_estoque: float = 0.0      # provisão existente das operações em estágio 3 na data-base
+    saldo_estoque: float = 0.0
+    provisao_banco: float = 0.0        # provisão existente dos estágios 1 e 2 (informativa)
 
 
 def _grupos_nacionais(conj: ConjuntoParametros) -> pd.DataFrame:
@@ -352,4 +355,5 @@ def simular(cart: Carteira, cen: Cenarios, conj: ConjuntoParametros, mc: MotorCo
         nucleo.rodar(op, ix, cart.saldo, cart.vida, preco, cart.piso_default, cart.niveis_origem, C, par, constante, mc.modo == "exato", int(semente * 1000003 % 2 ** 31) + ini,
                      ano, fim, dm, sqZ, np.ascontiguousarray(Z), A, a, an, c, W, ml.piso_fj(ag), l0[:, 1:], GRADE, df, saida[s], pool[s])
         agreg[s], media[s] = ag["total"], ano
-    return Resultado(saida, pool, float(prov0.sum()), agreg, media, mc.modo == "exato")
+    e3 = o.estagio == 3
+    return Resultado(saida, pool, float(prov0.sum()), agreg, media, mc.modo == "exato", float(o.provisao[e3].sum()), float(o.saldo[e3].sum()), float(o.provisao[~e3].sum()))
