@@ -15,3 +15,10 @@ n_operacoes_hipoteticas: 20000
 #   pct_top50: 24
 #   pct_top100: 32
 #   pct_top20_pj: 30   # 20 maiores PJ / carteira PJ
+# Estágios da Res. CMN 4.966, em % do saldo (opcional): copie das notas explicativas. Quando presente, prevalece
+# sobre a aproximação do perfil.
+# estagios:
+#   pct_estagio1: 90
+#   pct_estagio2: 5
+#   pct_estagio3: 5
+#   fonte: "Demonstrações financeiras 30/09/2026, nota X"

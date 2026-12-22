@@ -120,20 +120,21 @@ def test_estagios_por_aproximacao(perfil_dc):
     scr = scrdata.ler_corte(_ctx(d), "modalidade", 202609)
     scr = scr[scr.segmento == "S3"].groupby("tipo_pessoa")[
         ["carteira_ativa", "carteira_inadimplida", "ativo_problematico", "vencido_15_90_piso"]].sum()
-    taxa = (scr.vencido_15_90_piso + scr.ativo_problematico - scr.carteira_inadimplida) / scr.carteira_ativa
+    taxa = scr.vencido_15_90_piso / scr.carteira_ativa
     assert p.estagio["2"] == pytest.approx(sum(p.tipo_pessoa[k] * taxa[k] for k in ("PF", "PJ")))
-    for texto in (perfil_ifdata.FORMULA_ESTAGIO_2, perfil_ifdata.FORMULA_ESTAGIO_3, perfil_ifdata.RESSALVA_ESTAGIO):
+    assert p.estagio_marcas == {"2": "piso por atraso; não inclui SICR"}
+    for texto in (perfil_ifdata.FORMULA_ESTAGIO_2, perfil_ifdata.FORMULA_ESTAGIO_3):
         assert texto in p.premissas
 
 
-def test_provisao_multiplicada_pela_fracao_domestica(perfil_dc):
+def test_provisao_pela_taxa_sobre_o_saldo_domestico(perfil_dc):
     d, r = perfil_dc
     ctx = _ctx(d, offline=True)
     v = ctx.ler("ifdata", "valores_202609")
-    ativo = v[(v.cod_inst == "C0081744") & (v.relatorio == 2)]
-    prov = abs(ativo[(ativo.coluna == "Perda Esperada") & ativo.grupo.isin(perfil_ifdata.OPERACOES_CREDITO)].saldo.sum())
-    fracao = 1 - r.perfil.pct_exterior_excluido / 100
-    assert r.perfil.provisao_total == pytest.approx(prov * fracao, rel=1e-6)
+    ativo = v[(v.cod_inst == "C0081744") & (v.relatorio == 2) & v.grupo.isin(perfil_ifdata.OPERACOES_CREDITO)]
+    taxa = abs(ativo[ativo.coluna == "Perda Esperada"].saldo.sum()) / ativo[ativo.coluna == "Valor Contábil Bruto"].saldo.sum()
+    assert r.perfil.provisao_total == pytest.approx(taxa * r.perfil.saldo_total, rel=1e-6)
+    assert any("x saldo doméstico" in x for x in r.perfil.premissas)
 
 
 def test_gerador_respeita_estagio_e_concentracao(perfil_dc, cfg):

@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from prismo.base import layout
+from prismo.base import escala_rating, layout
 from prismo.config import RodadaConfig
 
 N_EXEMPLOS = 5
@@ -102,7 +102,8 @@ def _converter(s: pd.Series, tipo: str) -> tuple[pd.Series, pd.Series]:
     return v, ~nulo & v.isna()
 
 
-def validar(df: pd.DataFrame, config: RodadaConfig) -> RelatorioValidacao:
+def validar(df: pd.DataFrame, config: RodadaConfig, escala: pd.DataFrame | None = None) -> RelatorioValidacao:
+    """`escala`: arquivo opcional escala_rating (rating_interno, pd_12m) do banco."""
     df = df.reset_index(drop=True)
     rel = RelatorioValidacao(n_linhas=len(df))
     ids = (df["id_operacao"].astype(str) if "id_operacao" in df
@@ -167,9 +168,16 @@ def validar(df: pd.DataFrame, config: RodadaConfig) -> RelatorioValidacao:
     if tem("dias_atraso", "estagio_4966"):
         reg("erro", "estagio_4966", "dias_atraso > 90 implica estagio_4966 = 3",
             (atraso > 90) & t["estagio_4966"].notna() & (t["estagio_4966"] != 3))
-    if tem("rating_interno", "dias_atraso"):
-        reg("alerta", "rating_interno", "rating H com dias_atraso <= 90",
-            (t["rating_interno"] == "H") & (atraso <= 90))
+        # Res. CMN 4.966, art. 38, § 7º: presunção de aumento significativo do risco (o § 8º admite até 60 dias)
+        reg("alerta", "estagio_4966", "dias_atraso > 30 com estagio_4966 = 1",
+            (atraso > 30) & (t["estagio_4966"] == 1))
+    if escala is not None:
+        for campo, regra, n in escala_rating.problemas(escala):
+            rel.erros.append(Achado("erro", f"escala_rating.{campo}", regra, n))
+        if tem("rating_interno") and "rating_interno" in escala:
+            conhecidos = set(escala["rating_interno"].dropna().astype(str).str.strip())
+            reg("erro", "rating_interno", "rating_interno ausente da escala_rating",
+                t["rating_interno"].notna() & ~t["rating_interno"].astype(str).isin(conhecidos))
     if tem("provisao", "saldo_devedor"):
         reg("erro", "provisao", "0 <= provisao <= saldo_devedor",
             (t["provisao"] < 0) | (t["provisao"] > t["saldo_devedor"]))

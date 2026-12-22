@@ -18,10 +18,12 @@ def test_layout_campos_esperados():
 def test_template_coerente_com_layout(tmp_path):
     caminho = template.gerar_template(tmp_path / "t.xlsx")
     wb = openpyxl.load_workbook(caminho)
-    assert wb.sheetnames == ["Dicionario", "Base"]
+    assert wb.sheetnames == ["Dicionario", "Base", "Escala_rating"]
     assert [r[0] for r in wb["Dicionario"].iter_rows(min_row=2, values_only=True)] == layout.nomes()
     assert [c.value for c in wb["Base"][1]] == layout.nomes()
     assert wb["Base"].max_row == 1
+    assert [c.value for c in wb["Escala_rating"][1]] == ["rating_interno", "pd_12m"]
+    assert layout.dominio("rating_interno") is None
 
 
 def test_template_e_docs_versionados_em_dia():

@@ -4,15 +4,18 @@ Método: (1) sorteia clientes e operações com atributos coerentes entre si;
 (2) ajusta o saldo de cada operação por raking (IPF) até que todas as aberturas
 do perfil sejam reproduzidas; (3) a concentração entra no próprio raking: cada um dos 100 maiores
 tomadores (PJ) tem participação-alvo, tirada de uma curva que passa por top-10/20/50/100;
-(4) deriva atraso, estágio e provisão a partir do rating (o estágio segue a distribuição do
-perfil, quando houver), calibrando a provisão total ao valor do perfil.
+(4) deriva atraso e estágio do nível de risco histórico do perfil (o estágio segue a distribuição do config ou do
+perfil, quando houver) e a provisão, calibrada ao total do perfil e respeitando os pisos da Res. BCB 352;
+(5) o rating_interno sai na escala do PRISMO; o AA–H do perfil é só leitura histórica e não vai para a base.
 """
 from __future__ import annotations
+
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from prismo.base import layout
+from prismo.base import escala_rating, layout, provisao_regulatoria
 from prismo.base import _tabelas_gerador as tb
 from prismo.base.perfil import (CAMPOS_CONCENTRACAO, FAIXAS_PRAZO, RATINGS, PerfilBanco,
                                  concentracao_segmento, secao_cnae)
@@ -82,7 +85,7 @@ def _provisionar(saldo, piso, base, alvo: float) -> tuple[np.ndarray, str | None
         return np.minimum(np.maximum(piso, k * base), 1.0)
 
     if (saldo * pct(0.0)).sum() >= alvo:
-        return pct(0.0), "provisao_total do perfil abaixo do piso por rating: usado o piso"
+        return pct(0.0), "provisao_total do perfil abaixo do piso da Res. BCB 352: usado o piso"
     lo, hi = 0.0, 1e4
     for _ in range(80):
         k = (lo + hi) / 2
@@ -155,7 +158,8 @@ def _top(saldo_cliente: np.ndarray, n: int) -> float:
 
 def _atribuir_estagio(saldo, atraso, risco, alvo: dict[str, float], rng) -> tuple[np.ndarray, np.ndarray]:
     """Estágio pela ordem de risco até completar o saldo-alvo de cada um. Atraso > 90 obriga estágio 3; se isso
-    passar do alvo, o atraso das operações menos arriscadas é trazido para 61-90 dias."""
+    passar do alvo, o atraso das operações menos arriscadas é trazido para 61-90 dias. O que fica no estágio 1 tem
+    atraso de até 30 dias (Res. CMN 4.966, art. 38, § 7º)."""
     total = saldo.sum()
     folga = 0.2 * TOL_ESTAGIO * total
     estagio, atraso = np.ones(len(saldo), dtype=int), atraso.copy()
@@ -176,10 +180,13 @@ def _atribuir_estagio(saldo, atraso, risco, alvo: dict[str, float], rng) -> tupl
             if estagio[i] == 1 and usado + saldo[i] <= teto:
                 estagio[i] = nivel
                 usado += saldo[i]
+    longo = (estagio == 1) & (atraso > 30)
+    atraso[longo] = rng.integers(1, 31, size=int(longo.sum()))
     return estagio, atraso
 
 
 def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
+    perfil = perfil.com_estagios_do_config(config)
     rng = np.random.default_rng(config.semente)
     N = config.n_operacoes_hipoteticas
     db = pd.Timestamp(config.data_base)
@@ -358,13 +365,20 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
         estagio = np.ones(N, dtype=int)
         estagio[(atraso > 30) | np.isin(rt, ["E", "F", "G"]) | ((rt == "D") & (u3 < 0.5))
                 | ((rt == "C") & (u3 < 0.1))] = 2
-        estagio[(atraso > 90) | (rt == "H")] = 3
-    piso = np.array([tb.PISO_PROVISAO[r] for r in rt])
+        estagio[atraso > 90] = 3
+    carteira = provisao_regulatoria.classificar_carteira(modalidade, garantia, db)
+    piso = provisao_regulatoria.piso_provisao(carteira, atraso, estagio, modalidade, perfil.segmento)
     base = np.array([tb.BASE_ESTAGIO[e] for e in estagio])
     pct, aviso = _provisionar(saldo, piso, base, perfil.provisao_total)
     if aviso:
         avisos.append(aviso)
-    provisao = np.minimum(np.round(saldo * pct, 2), saldo)
+    provisao = np.minimum(np.ceil(np.round(saldo * pct * 100, 6)) / 100, saldo)  # arredonda para cima: nunca abaixo do piso
+
+    # rating na escala do PRISMO: PD implícita do nível AA–H do cliente, com dispersão; estágio 3 = default
+    aah = escala_rating.aah_para_prismo().pd_implicita
+    pd_cli = aah.reindex(rating).to_numpy() * np.exp(0.3 * rng.standard_normal(n_cli))
+    nivel = np.where(estagio == 3, escala_rating.DEFAULT, escala_rating.nivel_da_pd(np.minimum(pd_cli, 1.0))[op_cli])
+    pd_nivel = escala_rating.escala_prismo().set_index("nivel").pd_12m
 
     # ---- demais campos ------------------------------------------------------------------
     info = tb.MODALIDADES
@@ -378,7 +392,7 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
     elapsed = np.array([rng.integers(10, ELAPSED_MAX[f] + 1) for f in faixa])
     com_g = garantia != "SEM_GARANTIA"
     mult = np.array([rng.uniform(*tb.VALOR_GARANTIA[g]) if g in tb.VALOR_GARANTIA else 0.0 for g in garantia])
-    pd_int = np.minimum(np.array([tb.PD_RATING[r] for r in rt]) * np.exp(0.3 * rng.standard_normal(N)), 1.0)
+    pd_int = pd_nivel.reindex(nivel).to_numpy()
     lgd = np.clip(np.array([tb.LGD_GARANTIA[g] for g in garantia]) + rng.uniform(-0.1, 0.1, N), 0.05, 0.95)
     tem_pd, tem_lgd = rng.random(N) < 0.7, rng.random(N) < 0.7
 
@@ -417,7 +431,7 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
         "modalidade_bcb": modalidade, "produto": prod.reindex(modalidade).values,
         "data_concessao": dt(-elapsed), "data_vencimento": dt(dias_res),
         "saldo_devedor": saldo, "limite_disponivel": limite, "taxa_aa": np.round(taxa, 6),
-        "indexador": indexador, "tipo_amortizacao": amort, "rating_interno": rt,
+        "indexador": indexador, "tipo_amortizacao": amort, "rating_interno": nivel,
         "pd_interna": np.where(tem_pd, np.round(pd_int, 6), np.nan), "dias_atraso": atraso,
         "estagio_4966": estagio, "provisao": provisao, "tipo_garantia": garantia,
         "valor_garantia": np.where(com_g, np.round(saldo * mult, 2), 0.0),
@@ -429,8 +443,20 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
     df["id_operacao"] = [f"OP{i + 1:08d}" for i in range(N)]
     df = df[layout.nomes()]
     df.attrs["avisos"] = avisos
+    df.attrs["saldo_aah"] = pd.Series(saldo).groupby(rt).sum().to_dict()
+    df.attrs["segmento"] = perfil.segmento
     df.attrs["top20_pj"] = medido["pct_top20_pj"] / 100
     df.attrs["concentracao"] = medido
     df.attrs["concentracao_alvo"] = conc
     df.attrs["concentracao_origem"] = origem_conc
     return df
+
+
+def gravar_base(df: pd.DataFrame, destino: str | Path) -> tuple[Path, Path]:
+    """Grava a base e, ao lado, a escala_rating correspondente (escala do PRISMO)."""
+    destino = Path(destino)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(destino, index=False, encoding="utf-8")
+    escala = destino.with_name(f"{destino.stem}_escala_rating.csv")
+    escala_rating.tabela_escala_prismo().to_csv(escala, index=False, encoding="utf-8", float_format="%.6f")
+    return destino, escala

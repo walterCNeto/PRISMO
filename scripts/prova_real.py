@@ -10,7 +10,8 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ))
 
-from prismo.base.gerador import gerar_base  # noqa: E402
+from prismo.base.escala_rating import tabela_escala_prismo  # noqa: E402
+from prismo.base.gerador import gerar_base, gravar_base  # noqa: E402
 from prismo.base.perfil import comparar  # noqa: E402
 from prismo.base.validador import validar  # noqa: E402
 from prismo.coleta import ifdata, perfil_ifdata  # noqa: E402
@@ -32,8 +33,8 @@ def main(cnpjs: list[str]) -> int:
                            data_base=r.data_base, horizonte_anos=3, evolucao_carteira="constante", semente=42)
         df = gerar_base(r.perfil, cfg)
         destino = saida / f"base_hipotetica_{cnpj}_{r.data_base.isoformat()}.csv"
-        df.to_csv(destino, index=False, encoding="utf-8")
-        rel = validar(df, cfg)
+        gravar_base(df, destino)
+        rel = validar(df, cfg, tabela_escala_prismo())
         reprovadas += not rel.ok
         comp = comparar(df, r.perfil, r.data_base)
         imprimir(r)

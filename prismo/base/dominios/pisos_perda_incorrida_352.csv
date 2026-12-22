@@ -1,0 +1,23 @@
+meses_min,meses_max,C1,C2,C3,C4,C5,norma,artigo,anexo
+0,1,0.055,0.300,0.450,0.350,0.500,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+1,2,0.100,0.334,0.487,0.395,0.534,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+2,3,0.145,0.368,0.524,0.440,0.568,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+3,4,0.190,0.402,0.561,0.485,0.602,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+4,5,0.235,0.436,0.598,0.530,0.636,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+5,6,0.280,0.470,0.635,0.575,0.670,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+6,7,0.325,0.504,0.672,0.620,0.704,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+7,8,0.370,0.538,0.709,0.665,0.738,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+8,9,0.415,0.572,0.746,0.710,0.772,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+9,10,0.460,0.606,0.783,0.755,0.806,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+10,11,0.505,0.640,0.820,0.800,0.840,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+11,12,0.550,0.674,0.857,0.845,0.874,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+12,13,0.595,0.708,0.894,0.890,0.908,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+13,14,0.640,0.742,0.931,0.935,0.942,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+14,15,0.685,0.776,0.968,0.980,0.976,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+15,16,0.730,0.810,1.000,1.000,1.000,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+16,17,0.775,0.844,1.000,1.000,1.000,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+17,18,0.820,0.878,1.000,1.000,1.000,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+18,19,0.865,0.912,1.000,1.000,1.000,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+19,20,0.910,0.946,1.000,1.000,1.000,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+20,21,0.955,0.980,1.000,1.000,1.000,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I
+21,,1.000,1.000,1.000,1.000,1.000,"Res. BCB 352/2023 (texto consolidado, v7)","art. 76, § 1º",Anexo I

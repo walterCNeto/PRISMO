@@ -22,10 +22,7 @@ PJ_HABITACIONAL = "PJ - Habitacional"
 PJ_RURAL = "PJ - Rural e agroindustrial"
 PJ_OUTROS = "PJ - Outros créditos"
 
-# Piso de provisão por rating (inspirado na Res. CMN 2.682) e PD anual de referência
-PISO_PROVISAO = {"AA": 0.0, "A": 0.005, "B": 0.01, "C": 0.03, "D": 0.10, "E": 0.30, "F": 0.50, "G": 0.70, "H": 1.00}
-PD_RATING = {"AA": 0.0005, "A": 0.002, "B": 0.005, "C": 0.015, "D": 0.04, "E": 0.10, "F": 0.20, "G": 0.40, "H": 0.80}
-# P(atraso > 0 | rating) e P(atraso > 90 | atraso > 0, rating)
+# Leitura do AA–H histórico do perfil: P(atraso > 0 | rating) e P(atraso > 90 | atraso > 0, rating)
 P_ATRASO = {"AA": 0.01, "A": 0.01, "B": 0.015, "C": 0.03, "D": 0.08, "E": 0.20, "F": 0.40, "G": 0.60, "H": 1.00}
 P_ATRASO_90 = {"AA": 0.0, "A": 0.0, "B": 0.05, "C": 0.10, "D": 0.20, "E": 0.40, "F": 0.60, "G": 0.75, "H": 1.00}
 BASE_ESTAGIO = {1: 0.012, 2: 0.10, 3: 0.50}  # percentual-base de provisão por estágio (escalado)

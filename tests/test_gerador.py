@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from prismo.base import layout
+from prismo.base import escala_rating, layout
 from prismo.base.gerador import gerar_base
 from prismo.base.perfil import comparar
 from prismo.base.validador import carregar_base, validar
@@ -27,13 +27,15 @@ def test_marginais_dentro_da_tolerancia(nome, bases, perfis, cfg):
 def test_coerencias_internas(nome, bases, perfis):
     df = bases[nome]
     assert not df.attrs["avisos"]
-    # rating pior => mais atraso
-    frac = df.assign(a=df.dias_atraso > 0).groupby("rating_interno").a.mean()
-    assert frac["H"] > frac["D"] > frac["A"]
-    assert (df.loc[df.rating_interno == "H", "dias_atraso"] > 90).all()
+    # rating na escala do PRISMO, default = estágio 3
+    ordem = escala_rating.escala_prismo().nivel.tolist()
+    assert set(df.rating_interno) <= set(ordem)
+    assert ((df.rating_interno == "D") == (df.estagio_4966 == 3)).all()
+    adimp = df[df.rating_interno != "D"]
+    pior = adimp.rating_interno.map(ordem.index) >= 14
+    assert (adimp.dias_atraso[pior] > 0).mean() > (adimp.dias_atraso[~pior] > 0).mean()
     assert (df.loc[df.dias_atraso > 90, "estagio_4966"] == 3).all()
     from prismo.base import _tabelas_gerador as tb
-    assert (df.provisao + 0.01 >= df.saldo_devedor * df.rating_interno.map(tb.PISO_PROVISAO)).all()
     mapa = {tb.PF_HABITACIONAL: "IMOVEL", tb.PF_VEICULOS: "VEICULO", tb.PJ_HABITACIONAL: "IMOVEL",
             tb.PF_CONSIGNADO: "CONSIGNACAO"}
     for mod, g in mapa.items():

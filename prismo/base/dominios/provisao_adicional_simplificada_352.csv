@@ -1,0 +1,8 @@
+situacao,dias_min,dias_max,C1,C2,C3,C4,C5,norma,artigo,anexo
+ADIMPLENTE,0,14,0.014,0.014,0.019,0.019,0.019,"Res. BCB 352/2023 (texto consolidado, v7)","art. 78, § 1º, inciso I",Anexo II
+ADIMPLENTE,15,30,0.035,0.035,0.035,0.035,0.075,"Res. BCB 352/2023 (texto consolidado, v7)","art. 78, § 1º, inciso I",Anexo II
+ADIMPLENTE,31,60,0.045,0.060,0.130,0.130,0.150,"Res. BCB 352/2023 (texto consolidado, v7)","art. 78, § 1º, inciso I",Anexo II
+ADIMPLENTE,61,90,0.050,0.170,0.320,0.320,0.380,"Res. BCB 352/2023 (texto consolidado, v7)","art. 78, § 1º, inciso I",Anexo II
+PROBLEMATICO_NAO_INADIMPLIDO,0,90,0.100,0.334,0.487,0.395,0.534,"Res. BCB 352/2023 (texto consolidado, v7)","art. 78, § 1º, inciso II",corpo do artigo
+INADIMPLIDO,91,,0.045,0.034,0.037,0.045,0.034,"Res. BCB 352/2023 (texto consolidado, v7)","art. 78, § 1º, inciso III",corpo do artigo
+CONSIGNADO_ADIMPLENTE,0,14,0.005,0.005,0.005,0.005,0.005,"Res. BCB 352/2023 (texto consolidado, v7), incl. Res. BCB 397/2024","art. 78, § 6º",corpo do artigo

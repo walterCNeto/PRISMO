@@ -55,6 +55,9 @@ def _perfil(a) -> int:
               "usando o do cadastro")
     if not a.cnpj and r.banco.nome.casefold() != cfg.nome_banco.casefold():
         print(f"AVISO: o CNPJ {cfg.cnpj_banco} é de '{r.banco.nome}', e o config diz '{cfg.nome_banco}'")
+    if not a.cnpj and cfg.estagios is not None:
+        r.perfil = r.perfil.com_estagios_do_config(cfg)
+        r.perfil.salvar(r.arquivo)
     imprimir(r)
     return 0
 
@@ -70,7 +73,8 @@ def imprimir(r: perfil_ifdata.Resultado) -> None:
     print(f"  provisão R$ {r.perfil.provisao_total:,.3f}")
     if r.perfil.estagio:
         print("  estágios (" + r.perfil.estagio_origem + "): "
-              + ", ".join(f"{k}={100 * v:.3f}%" for k, v in r.perfil.estagio.items()))
+              + ", ".join(f"{k}={100 * v:.3f}%" for k, v in r.perfil.estagio.items())
+              + "".join(f" | estágio {k}: {v}" for k, v in r.perfil.estagio_marcas.items()))
     for x in r.conciliacao.itertuples():
         print(f"    {x.abertura:14s} {x.data_base} {x.situacao:22s} dif {x.diferenca_pct:8.3f}%"
               f"{'  ALERTA' if x.alerta else ''}")

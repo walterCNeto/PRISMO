@@ -10,19 +10,19 @@ from prismo.config import carregar_config
 
 
 def _gerar(a) -> int:
-    from prismo.base.gerador import gerar_base
+    from prismo.base.escala_rating import tabela_escala_prismo
+    from prismo.base.gerador import gerar_base, gravar_base
     from prismo.base.perfil import PerfilBanco, comparar
     from prismo.base.validador import validar
 
     cfg = carregar_config(a.config)
     perfil = PerfilBanco.carregar(a.perfil)
     df = gerar_base(perfil, cfg)
-    saida = Path(a.saida)
-    saida.mkdir(parents=True, exist_ok=True)
-    destino = saida / f"base_hipotetica_{Path(a.perfil).stem}_{cfg.data_base.isoformat()}.csv"
-    df.to_csv(destino, index=False, encoding="utf-8")
+    destino = Path(a.saida) / f"base_hipotetica_{Path(a.perfil).stem}_{cfg.data_base.isoformat()}.csv"
+    destino, escala = gravar_base(df, destino)
     comp = comparar(df, perfil, cfg.data_base)
-    rel = validar(df, cfg)
+    rel = validar(df, cfg, tabela_escala_prismo())
+    print(f"Escala de rating gravada em {escala}")
     print(f"Base hipotética gravada em {destino} ({len(df)} operações; saldo total {df.saldo_devedor.sum():.3f})")
     print(f"Desvio relativo máximo das marginais: {comp.desvio_rel.max():.3f}")
     for c, v in df.attrs["concentracao"].items():
@@ -37,11 +37,12 @@ def _gerar(a) -> int:
 
 
 def _validar(a) -> int:
+    from prismo.base import escala_rating
     from prismo.base.validador import carregar_base, validar
 
     cfg = carregar_config(a.config)
     arq = Path(a.arquivo)
-    rel = validar(carregar_base(arq), cfg)
+    rel = validar(carregar_base(arq), cfg, escala_rating.carregar(a.escala) if a.escala else None)
     print(rel.resumo())
     for ach in rel.erros + rel.alertas:
         print(f"  [{ach.severidade}] {ach.campo}: {ach.regra} — {ach.n_linhas} linhas; ex.: {', '.join(ach.exemplos)}")
@@ -69,6 +70,7 @@ def main(argv=None) -> int:
     v = sub.add_parser("validar", help="valida uma base (csv|xlsx) contra o layout")
     v.add_argument("--config", required=True)
     v.add_argument("--arquivo", required=True)
+    v.add_argument("--escala", help="arquivo opcional escala_rating (csv|xlsx)")
     v.add_argument("--saida", default="saida/")
     v.set_defaults(f=_validar)
     t = sub.add_parser("template", help="regenera template Excel e docs/layout.md")

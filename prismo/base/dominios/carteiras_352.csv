@@ -1,0 +1,18 @@
+modalidade,tipo_garantia,carteira,vigencia_inicio,vigencia_fim,norma,artigo,anexo,observacao
+PF - Rural e agroindustrial,IMOVEL,C3,2025-01-01,,"Res. BCB 352/2023 (texto consolidado, v7)","art. 81, inciso III, ""c""",sem anexo,Premissa: imóvel rural em hipoteca (não residencial nem alienação fiduciária)
+PJ - Rural e agroindustrial,IMOVEL,C3,2025-01-01,,"Res. BCB 352/2023 (texto consolidado, v7)","art. 81, inciso III, ""c""",sem anexo,Premissa: imóvel rural em hipoteca (não residencial nem alienação fiduciária)
+*,IMOVEL,C1,2025-01-01,,"Res. BCB 352/2023 (texto consolidado, v7)","art. 81, inciso I, ""a""",sem anexo,"Premissa: imóvel em alienação fiduciária; hipoteca residencial de 1º grau seria C2 (inciso II, ""b"")"
+*,FGI,C3,2025-01-01,2026-05-31,"Res. BCB 352/2023 (texto consolidado, v7)","art. 81, inciso III, ""c""",sem anexo,Antes da Res. BCB 571/2026: garantia fidejussória não abrangida pelos incisos I e II
+*,FGI,C1,2026-06-01,,"Res. BCB 352/2023, incl. Res. BCB 571/2026","art. 81, inciso I, ""c""",sem anexo,Premissa: fundo garantidor com participação majoritária da União
+*,VEICULO,C2,2025-01-01,,"Res. BCB 352/2023 (texto consolidado, v7)","art. 81, inciso II, ""b""",sem anexo,Alienação fiduciária de bem móvel
+*,EQUIPAMENTO,C2,2025-01-01,,"Res. BCB 352/2023 (texto consolidado, v7)","art. 81, inciso II, ""b""",sem anexo,Alienação fiduciária ou penhor de bem móvel
+*,APLICACAO_FINANCEIRA,C2,2025-01-01,,"Res. BCB 352/2023 (texto consolidado, v7)","art. 81, inciso II, ""c""",sem anexo,"Premissa: aplicação em depósito à vista, a prazo ou de poupança"
+*,RECEBIVEIS,C3,2025-01-01,,"Res. BCB 352/2023 (texto consolidado, v7)","art. 81, inciso III, ""a"" e ""b""",sem anexo,Desconto ou cessão fiduciária/caução/penhor de direitos creditórios
+*,AVAL,C3,2025-01-01,,"Res. BCB 352/2023 (texto consolidado, v7)","art. 81, inciso III, ""c""",sem anexo,Premissa: garantia fidejussória de garantidor privado não financeiro
+*,CONSIGNACAO,C5,2025-01-01,,"Res. BCB 352/2023 (texto consolidado, v7)","art. 81, inciso V, ""a""",sem anexo,Consignação não é garantia: crédito pessoal com ou sem consignação
+PJ - Operações com recebíveis,SEM_GARANTIA,C3,2025-01-01,,"Res. BCB 352/2023 (texto consolidado, v7)","art. 81, inciso III, ""a""",sem anexo,Desconto de direitos creditórios
+PJ - Capital de giro,SEM_GARANTIA,C4,2025-01-01,,"Res. BCB 352/2023 (texto consolidado, v7)","art. 81, inciso IV, ""a""",sem anexo,Capital de giro sem garantias ou colaterais
+PJ - Comércio exterior,SEM_GARANTIA,C4,2025-01-01,,"Res. BCB 352/2023 (texto consolidado, v7)","art. 81, inciso IV, ""a""",sem anexo,Premissa: comércio exterior sem garantia é adiantamento sobre contrato de câmbio ou cambiais entregues
+PF - Rural e agroindustrial,SEM_GARANTIA,C5,2025-01-01,,"Res. BCB 352/2023 (texto consolidado, v7)","art. 81, inciso V, ""a""",sem anexo,"Premissa: rural sem garantia é custeio; destinado a investimento seria C4 (inciso IV, ""b"")"
+PJ - Rural e agroindustrial,SEM_GARANTIA,C5,2025-01-01,,"Res. BCB 352/2023 (texto consolidado, v7)","art. 81, inciso V, ""a""",sem anexo,"Premissa: rural sem garantia é custeio; destinado a investimento seria C4 (inciso IV, ""b"")"
+*,SEM_GARANTIA,C5,2025-01-01,,"Res. BCB 352/2023 (texto consolidado, v7)","art. 81, inciso V, ""a"" e ""b""",sem anexo,"Pessoal, CDC, rotativo e demais créditos sem garantia"

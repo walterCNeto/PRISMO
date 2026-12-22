@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from prismo.base import layout
 
+# Níveis de risco históricos do IF.data (até 12/2024); não são a escala da base (texto livre) nem regra vigente
 RATINGS = ["AA", "A", "B", "C", "D", "E", "F", "G", "H"]
 # Faixas de prazo residual (dias): rótulo -> (mínimo, máximo)
 FAIXAS_PRAZO = {
@@ -72,6 +73,7 @@ class PerfilBanco(BaseModel):
     # Distribuição do saldo por estágio da Res. CMN 4.966; vazio = o gerador deriva do rating e do atraso
     estagio: dict[str, float] = Field(default_factory=dict)
     estagio_origem: str | None = None
+    estagio_marcas: dict[str, str] = Field(default_factory=dict, description="Ressalva por estágio aproximado")
     # Concentração por tomador, em %: top10/50/100 sobre a carteira total; top20_pj sobre o saldo PJ.
     # Vazio = default do segmento (dominios/concentracao_segmento.csv)
     pct_top10: float | None = Field(default=None, gt=0, le=100)
@@ -123,6 +125,16 @@ class PerfilBanco(BaseModel):
     def salvar(self, caminho: str | Path) -> None:
         Path(caminho).write_text(json.dumps(self.model_dump(), indent=2, ensure_ascii=False), encoding="utf-8")
 
+    def com_estagios_do_config(self, config) -> "PerfilBanco":
+        """O bloco `estagios` do config (notas explicativas) prevalece sobre a aproximação."""
+        if config.estagios is None:
+            return self
+        texto = f"Estágios informados no config (fonte: {config.estagios.fonte}); prevalecem sobre a aproximação."
+        return self.model_copy(update={
+            "estagio": config.estagios.fracoes(), "estagio_origem": f"config: {config.estagios.fonte}",
+            "estagio_marcas": {}, "premissas": [*self.premissas, texto],
+            "procedencia": {**self.procedencia, "estagio": f"config: {config.estagios.fonte}"}})
+
     def alvos_saldo(self) -> dict[str, dict[str, float]]:
         """Saldo-alvo absoluto (BRL) por dimensão e categoria."""
         t = self.saldo_total
@@ -150,15 +162,18 @@ def secao_cnae(cnae: pd.Series) -> pd.Series:
 
 
 def saldos_observados(df: pd.DataFrame, data_base) -> dict[str, pd.Series]:
-    """Saldo (BRL) observado na base por dimensão e categoria."""
+    """Saldo (BRL) observado na base por dimensão e categoria. O AA–H do perfil não é campo da base: só é conferido
+    quando o gerador deixa o saldo por nível em `attrs["saldo_aah"]`."""
     s = df["saldo_devedor"].astype(float)
     dias = (pd.to_datetime(df["data_vencimento"]) - pd.Timestamp(data_base)).dt.days
     chaves = {
-        "tipo_pessoa": df["tipo_pessoa"], "modalidade": df["modalidade_bcb"], "rating": df["rating_interno"],
+        "tipo_pessoa": df["tipo_pessoa"], "modalidade": df["modalidade_bcb"],
         "porte": df["porte"], "uf": df["uf"], "faixa_prazo": faixa_prazo(dias),
         "tipo_garantia": df["tipo_garantia"],
     }
     obs = {d: s.groupby(np.asarray(k)).sum() for d, k in chaves.items()}
+    if "saldo_aah" in df.attrs:
+        obs["rating"] = pd.Series(df.attrs["saldo_aah"])
     pj = df["tipo_pessoa"] == "PJ"
     obs["cnae_secao"] = s[pj].groupby(secao_cnae(df.loc[pj, "cnae"]).values).sum()
     return obs
@@ -169,6 +184,8 @@ def comparar(df: pd.DataFrame, perfil: PerfilBanco, data_base) -> pd.DataFrame:
     obs = saldos_observados(df, data_base)
     linhas = []
     for dim, alvos in perfil.alvos_saldo().items():
+        if dim not in obs:
+            continue
         for cat in sorted(set(alvos) | set(obs[dim].index)):
             a, o = alvos.get(cat, 0.0), float(obs[dim].get(cat, 0.0))
             linhas.append({"dimensao": dim, "categoria": cat, "alvo": a, "observado": o,

@@ -1,6 +1,7 @@
 import pandas as pd
 import pytest
 
+from prismo.base.escala_rating import tabela_escala_prismo
 from prismo.base.validador import validar
 
 
@@ -72,11 +73,32 @@ def test_atraso_90_exige_estagio_3(base_ok, cfg):
     assert "dias_atraso > 90 implica estagio_4966 = 3" in _regras(validar(df, cfg))
 
 
-def test_rating_h_sem_atraso_alerta(base_ok, cfg):
-    df, _ = _linha(base_ok, rating_interno="H", dias_atraso=10)
+def test_atraso_30_no_estagio_1_alerta(base_ok, cfg):
+    regra = "dias_atraso > 30 com estagio_4966 = 1"
+    df, _ = _linha(base_ok, dias_atraso=31, estagio_4966=1)
     rel = validar(df, cfg)
-    assert "rating H com dias_atraso <= 90" in _regras(rel, "alertas")
-    assert "rating H com dias_atraso <= 90" not in _regras(rel, "erros")
+    assert regra in _regras(rel, "alertas") and regra not in _regras(rel, "erros")
+    df, _ = _linha(base_ok, dias_atraso=30, estagio_4966=1)
+    assert regra not in _regras(validar(df, cfg), "alertas")
+
+
+def test_rating_e_texto_livre(base_ok, cfg):
+    df, _ = _linha(base_ok, rating_interno="baa2/estável")
+    assert validar(df, cfg).ok
+
+
+def test_escala_rating(base_ok, cfg):
+    ok = tabela_escala_prismo()
+    assert validar(base_ok, cfg, ok).ok
+    df, oid = _linha(base_ok, rating_interno="ZZ")
+    ach = [a for a in validar(df, cfg, ok).erros if a.regra == "rating_interno ausente da escala_rating"]
+    assert ach and ach[0].exemplos == [oid]
+    for ruim, regra in ((ok.assign(pd_12m=[0.0, *ok.pd_12m[1:]]), "pd_12m fora de (0, 1] na escala_rating"),
+                        (ok.assign(pd_12m=[0.5, *ok.pd_12m[1:]]),
+                         "pd_12m não monotônica na ordem informada da escala_rating"),
+                        (ok.drop(columns="pd_12m"), "coluna obrigatória ausente na escala_rating"),
+                        (pd.concat([ok, ok.tail(1)]), "rating duplicado na escala_rating")):
+        assert regra in _regras(validar(base_ok, cfg, ruim)), regra
 
 
 def test_provisao_limites(base_ok, cfg):

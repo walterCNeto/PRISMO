@@ -25,7 +25,9 @@ VALORES = {"carteira_ativa": "carteira_ativa", "carteira_inadimplida_arrastada":
            "ativo_problematico": "ativo_problematico", "vencido_acima_de_15_dias": "vencido_acima_15d"}
 # Calculada linha a linha antes de agregar. O SCR.data não separa o atraso de 15-90 dias do maior que 90:
 # max(vencido - inadimplida arrastada, 0) é um piso para o atraso de 15 a 90 dias.
-DERIVADAS = ["vencido_15_90_piso"]
+DERIVADAS = ["vencido_15_90_piso", "n_operacoes"]
+OPERACOES = "numero_de_operacoes"
+OPERACOES_CENSURADAS = 8.0  # o SCR.data publica "<= 15" nas linhas pequenas: usa-se o ponto médio de 1 a 15
 TEXTOS = ["data_base", "uf", "sr", "cliente", "ocupacao", "cnae_secao", "porte", "modalidade"]
 CORTES = {
     "modalidade": (None, ["data_base", "segmento", "tipo_pessoa", "uf", "modalidade"]),
@@ -58,12 +60,14 @@ def secao_por_nome(nome: str) -> str:
 
 def ler_mes(arquivo) -> pd.DataFrame:
     """CSV mensal (';', decimal ',') -> DataFrame com os nomes do PRISMO."""
-    tipos = {**{c: pa.string() for c in TEXTOS}, **{c: pa.float64() for c in VALORES}}
+    tipos = {**{c: pa.string() for c in [*TEXTOS, OPERACOES]}, **{c: pa.float64() for c in VALORES}}
     tab = pacsv.read_csv(
         arquivo, parse_options=pacsv.ParseOptions(delimiter=";"),
         convert_options=pacsv.ConvertOptions(decimal_point=",", column_types=tipos,
-                                             include_columns=TEXTOS + list(VALORES)))
+                                             include_columns=[*TEXTOS, OPERACOES, *VALORES]))
     df = tab.to_pandas().rename(columns={**VALORES, "sr": "segmento", "cliente": "tipo_pessoa"})
+    faixas = {v: OPERACOES_CENSURADAS if str(v).strip().startswith("<") else float(v or 0) for v in df[OPERACOES].unique()}
+    df["n_operacoes"] = df.pop(OPERACOES).map(faixas).astype(float)
     for col in ("porte", "ocupacao", "modalidade", "segmento", "cnae_secao"):
         unicos = {v: (v or "").strip() for v in df[col].unique()}
         df[col] = df[col].map(unicos)
@@ -115,8 +119,9 @@ def _desatualizado(ctx: Contexto, ano: int) -> bool:
 
 
 def _sem_atraso(ctx: Contexto, ano: int) -> bool:
-    """Cache anterior às colunas de atraso: precisa ser refeito."""
-    return not ctx.offline and "colunas_atraso" not in ctx.manifesto(FONTE, f"modalidade_{ano}")
+    """Cache anterior às colunas de atraso ou de nº de operações: precisa ser refeito."""
+    m = ctx.manifesto(FONTE, f"modalidade_{ano}")
+    return not ctx.offline and not {"colunas_atraso", "colunas_operacoes"} <= set(m)
 
 
 def coletar(ctx: Contexto, anos: list[int] | None = None) -> list[str]:
@@ -134,7 +139,8 @@ def coletar(ctx: Contexto, anos: list[int] | None = None) -> list[str]:
             cortes = agregar_zip(tmp)
             ultimo = str(cortes["modalidade"]["data_base"].max())[:7].replace("-", "")
             for nome, df in cortes.items():
-                ctx.salvar(df, FONTE, f"{nome}_{ano}", url, ultimo, sha256_bruto=sha, colunas_atraso=True)
+                ctx.salvar(df, FONTE, f"{nome}_{ano}", url, ultimo, sha256_bruto=sha, colunas_atraso=True,
+                           colunas_operacoes=True)
             log.info("SCR.data %s ok (até %s)", ano, ultimo)
         except (ErroColeta, OSError, zipfile.BadZipFile, pa.ArrowException, KeyError) as exc:
             falhas.append(f"SCR.data {ano}: {exc}")

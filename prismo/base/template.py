@@ -53,6 +53,13 @@ def gerar_template(caminho: Path = CAMINHO_TEMPLATE) -> Path:
                 dv = DataValidation(type="list", formula1=f'"{lista}"', allow_blank=True)
                 base.add_data_validation(dv)
                 dv.add(f"{get_column_letter(i)}2:{get_column_letter(i)}100000")
+    for nome, arq in layout.arquivos_opcionais().items():
+        aba = wb.create_sheet(nome.capitalize())
+        aba.append([c["nome"] for c in arq["campos"]])
+        for i, cel in enumerate(aba[1], start=1):
+            cel.fill, cel.font = cab, fonte
+            aba.column_dimensions[get_column_letter(i)].width = 22
+        aba.freeze_panes = "A2"
     wb.save(caminho)
     return caminho
 
@@ -73,15 +80,23 @@ def gerar_docs(caminho: Path = CAMINHO_DOCS) -> Path:
     for c in layout.campos():
         d = layout.descricao_dominio(c).replace("|", "\\|")
         linhas.append(f"| `{c['nome']}` | {_TIPOS[c['tipo']]} | {layout.texto_obrigatorio(c)} | {d} | {c['descricao']} |")
+    for nome, arq in layout.arquivos_opcionais().items():
+        linhas += ["", f"## Arquivo opcional `{nome}`", "", f"{arq['descricao']}. {arq['regra']}. CSV próprio ou aba "
+                   f"`{nome.capitalize()}` do XLSX.", "", "| Campo | Tipo | Regra | Descrição |", "|---|---|---|---|"]
+        linhas += [f"| `{c['nome']}` | {_TIPOS[c['tipo']]} | {c['regra']} | {c['descricao']} |" for c in arq["campos"]]
     linhas += [
         "",
         "## Domínios em arquivo",
         "",
         "- `prismo/base/dominios/modalidades.csv`: domínio oficial de modalidades (os 16 valores do SCR.data/BCB, "
         "usados como código), com `tipo_pessoa` permitido e o grupo correspondente no IF.data.",
-        "- Estágios (`estagio_4966`): o IF.data não publica a carteira por estágio; o perfil público usa o nível "
-        "de risco AA–H (até 12/2024, sinalizado por `rating_defasado`) e o estágio da base hipotética é derivado "
-        "do rating e do atraso.",
+        "- Estágios (`estagio_4966`): Res. CMN 4.966. O IF.data não publica a carteira por estágio; o perfil público "
+        "traz uma aproximação, substituída pelo bloco `estagios` do config quando houver.",
+        "- `prismo/base/dominios/carteiras_352.csv`, `pisos_perda_incorrida_352.csv` e "
+        "`provisao_adicional_simplificada_352.csv`: carteiras C1–C5 e pisos de provisão da Res. BCB 352/2023, com "
+        "artigo e anexo por linha.",
+        "- `prismo/base/dominios/escala_prismo.csv`: escala de rating do PRISMO (20 níveis e o default), usada nas "
+        "bases hipotéticas. `aah_para_prismo.csv` serve só para ler o AA–H histórico do IF.data (até 12/2024).",
         "- `prismo/base/dominios/garantias.csv`: tipos de garantia (inclui `SEM_GARANTIA`).",
         "- `prismo/base/dominios/cnae_secoes.csv`: mapeamento divisão CNAE → seção (usado nos perfis).",
         "",

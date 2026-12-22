@@ -56,18 +56,32 @@ O perímetro do perfil é a carteira **doméstica** (o exterior é excluído e i
   com `data_base_rating` e `rating_defasado`;
 - o perfil traz uma **aproximação** dos estágios (`estagio_origem`), que o gerador respeita com tolerância de 1%
   do saldo. Estágio 3 = ativos problemáticos (relatório 16) / carteira doméstica. Estágio 2 =
-  [max(vencido acima de 15 dias − inadimplida arrastada, 0) + (ativo problemático − inadimplida arrastada)] /
-  carteira ativa, do SCR.data por segmento e tipo de cliente. O SCR.data não separa o atraso de 15–90 dias (o
-  primeiro termo é um piso), e o segundo termo também está contido no estágio 3;
+  max(vencido acima de 15 dias − inadimplida arrastada, 0) / carteira ativa, do SCR.data por segmento e tipo de
+  cliente: é um **piso por atraso; não inclui SICR**. O bloco `estagios` do config (notas explicativas) prevalece;
 - UF e parte das seções CNAE são repartidas com o SCR.data do segmento; "Micro" vai para ME;
 - garantia não existe no IF.data: vem das premissas do gerador;
-- a provisão exclui "outras operações com características de concessão de crédito". O relatório Ativo não
-  separa o exterior: havendo exterior excluído, a provisão é multiplicada pela fração doméstica da carteira;
+- a provisão é a taxa do relatório Ativo (sem "outras operações com características de concessão de crédito") vezes o
+  saldo doméstico; o relatório não separa o exterior, então a taxa é suposta igual nas duas carteiras;
 - o IF.data não informa concentração: o gerador usa `pct_top10/50/100` (carteira total) e `pct_top20_pj`
   (carteira PJ) do config (bloco `concentracao`), do perfil ou do default do segmento
   (`prismo/base/dominios/concentracao_segmento.csv`), com tolerância de 2 pontos percentuais.
 
 Para uma rodada nova, copie `config/modelo.yaml` e preencha o CNPJ.
+
+## Regras da Res. CMN 4.966 e da Res. BCB 352
+
+A Res. CMN 2.682 foi revogada: o AA–H só é usado para ler o histórico do IF.data (até 12/2024). `rating_interno` é texto
+livre, na escala do próprio banco; o arquivo opcional `escala_rating` (`rating_interno`, `pd_12m`) dá a PD de cada nível
+(`python -m prismo.base validar ... --escala <arquivo>`). As bases hipotéticas usam a escala do PRISMO e vêm com a
+`*_escala_rating.csv` correspondente.
+
+O gerador enquadra cada operação nas carteiras C1–C5 (art. 81 da Res. BCB 352) e respeita os pisos de provisão, com
+artigo e anexo em cada linha de `prismo/base/dominios/*_352.csv`:
+
+- perda incorrida mínima do ativo inadimplido (> 90 dias), art. 76 e Anexo I: todos os segmentos;
+- provisão adicional do art. 78 e Anexo II: S4 e S5 (metodologia simplificada, art. 50 da Res. CMN 4.966).
+
+As premissas de enquadramento estão em `prismo/base/provisao_regulatoria.py` (`PREMISSAS`).
 
 ## Coleta de mercado
 

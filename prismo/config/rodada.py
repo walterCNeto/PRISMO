@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class Concentracao(BaseModel):
@@ -16,6 +16,26 @@ class Concentracao(BaseModel):
     pct_top50: float | None = Field(default=None, gt=0, le=100)
     pct_top100: float | None = Field(default=None, gt=0, le=100)
     pct_top20_pj: float | None = Field(default=None, gt=0, le=100)
+
+
+class Estagios(BaseModel):
+    """Distribuição do saldo por estágio da Res. CMN 4.966, em %, das notas explicativas do banco."""
+    model_config = ConfigDict(extra="forbid")
+    pct_estagio1: float = Field(ge=0, le=100)
+    pct_estagio2: float = Field(ge=0, le=100)
+    pct_estagio3: float = Field(ge=0, le=100)
+    fonte: str = Field(min_length=1, description="Documento e data de onde vieram os números")
+
+    @model_validator(mode="after")
+    def _soma(self):
+        s = self.pct_estagio1 + self.pct_estagio2 + self.pct_estagio3
+        if abs(s - 100) > 0.5:
+            raise ValueError(f"estagios deve somar 100% (soma = {s:.3f})")
+        return self
+
+    def fracoes(self) -> dict[str, float]:
+        v = {"1": self.pct_estagio1, "2": self.pct_estagio2, "3": self.pct_estagio3}
+        return {k: x / sum(v.values()) for k, x in v.items()}
 
 
 class RodadaConfig(BaseModel):
@@ -29,6 +49,7 @@ class RodadaConfig(BaseModel):
     semente: int
     n_operacoes_hipoteticas: int = Field(default=20000, gt=0)
     concentracao: Concentracao = Field(default_factory=Concentracao)
+    estagios: Estagios | None = None
 
     @field_validator("cnpj_banco", mode="before")
     @classmethod

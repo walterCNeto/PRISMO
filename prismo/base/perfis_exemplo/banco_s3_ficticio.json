@@ -3,7 +3,7 @@
   "origem": "FICTICIO — gerado por prismo.base._perfis_exemplo; não representa nenhum banco real",
   "segmento": "S3",
   "saldo_total": 45000000000.0,
-  "provisao_total": 5838075000.0,
+  "provisao_total": 4050000000.0,
   "tipo_pessoa": {
     "PF": 0.34,
     "PJ": 0.6599999999999999
@@ -116,5 +116,17 @@
     "FGI": 0.045
   },
   "indexador_ifdata": {},
-  "procedencia": {}
+  "procedencia": {},
+  "saldo_exterior_excluido": 0.0,
+  "pct_exterior_excluido": 0.0,
+  "data_base_rating": null,
+  "rating_defasado": false,
+  "premissas": [],
+  "estagio": {},
+  "estagio_origem": null,
+  "estagio_marcas": {},
+  "pct_top10": null,
+  "pct_top50": null,
+  "pct_top100": null,
+  "pct_top20_pj": null
 }

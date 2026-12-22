@@ -22,6 +22,10 @@ def campos() -> list[dict]:
     return _layout_bruto()["campos"]
 
 
+def arquivos_opcionais() -> dict[str, dict]:
+    return _layout_bruto().get("arquivos_opcionais", {})
+
+
 def nomes() -> list[str]:
     return [c["nome"] for c in campos()]
 
