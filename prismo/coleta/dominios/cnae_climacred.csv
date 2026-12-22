@@ -1,0 +1,673 @@
+classe,divisao,secao,setor_climacred,regra
+01113,01,A,Agriculture,divisão
+01121,01,A,Agriculture,divisão
+01130,01,A,Agriculture,divisão
+01148,01,A,Agriculture,divisão
+01156,01,A,Agriculture,divisão
+01164,01,A,Agriculture,divisão
+01199,01,A,Agriculture,divisão
+01211,01,A,Agriculture,divisão
+01229,01,A,Agriculture,divisão
+01318,01,A,Agriculture,divisão
+01326,01,A,Agriculture,divisão
+01334,01,A,Agriculture,divisão
+01342,01,A,Agriculture,divisão
+01351,01,A,Agriculture,divisão
+01393,01,A,Agriculture,divisão
+01415,01,A,Agriculture,divisão
+01423,01,A,Agriculture,divisão
+01512,01,A,Agriculture,divisão
+01521,01,A,Agriculture,divisão
+01539,01,A,Agriculture,divisão
+01547,01,A,Agriculture,divisão
+01555,01,A,Agriculture,divisão
+01598,01,A,Agriculture,divisão
+01610,01,A,Agriculture,divisão
+01628,01,A,Agriculture,divisão
+01636,01,A,Agriculture,divisão
+01709,01,A,Agriculture,divisão
+02101,02,A,Biomass Solid,divisão
+02209,02,A,Biomass Solid,divisão
+02306,02,A,Biomass Solid,divisão
+03116,03,A,Agriculture,divisão
+03124,03,A,Agriculture,divisão
+03213,03,A,Agriculture,divisão
+03221,03,A,Agriculture,divisão
+05003,05,B,Coal,divisão
+06000,06,B,Crude Oil,classe
+07103,07,B,Ferrous metals,divisão
+07219,07,B,Non-ferrous metals,classe
+07227,07,B,Non-ferrous metals,classe
+07235,07,B,Non-ferrous metals,classe
+07243,07,B,Non-ferrous metals,classe
+07251,07,B,Non-ferrous metals,classe
+07294,07,B,Non-ferrous metals,classe
+08100,08,B,Non-metallic minerals,divisão
+08916,08,B,Non-metallic minerals,divisão
+08924,08,B,Non-metallic minerals,divisão
+08932,08,B,Non-metallic minerals,divisão
+08991,08,B,Non-metallic minerals,divisão
+09106,09,B,Crude Oil,classe
+09904,09,B,Non-metallic minerals,divisão
+10112,10,C,Consumer Goods Industries,divisão
+10121,10,C,Consumer Goods Industries,divisão
+10139,10,C,Consumer Goods Industries,divisão
+10201,10,C,Consumer Goods Industries,divisão
+10317,10,C,Consumer Goods Industries,divisão
+10325,10,C,Consumer Goods Industries,divisão
+10333,10,C,Consumer Goods Industries,divisão
+10414,10,C,Consumer Goods Industries,divisão
+10422,10,C,Consumer Goods Industries,divisão
+10431,10,C,Consumer Goods Industries,divisão
+10511,10,C,Consumer Goods Industries,divisão
+10520,10,C,Consumer Goods Industries,divisão
+10538,10,C,Consumer Goods Industries,divisão
+10619,10,C,Consumer Goods Industries,divisão
+10627,10,C,Consumer Goods Industries,divisão
+10635,10,C,Consumer Goods Industries,divisão
+10643,10,C,Consumer Goods Industries,divisão
+10651,10,C,Consumer Goods Industries,divisão
+10660,10,C,Consumer Goods Industries,divisão
+10694,10,C,Consumer Goods Industries,divisão
+10716,10,C,Consumer Goods Industries,divisão
+10724,10,C,Consumer Goods Industries,divisão
+10813,10,C,Consumer Goods Industries,divisão
+10821,10,C,Consumer Goods Industries,divisão
+10911,10,C,Consumer Goods Industries,divisão
+10929,10,C,Consumer Goods Industries,divisão
+10937,10,C,Consumer Goods Industries,divisão
+10945,10,C,Consumer Goods Industries,divisão
+10953,10,C,Consumer Goods Industries,divisão
+10961,10,C,Consumer Goods Industries,divisão
+10996,10,C,Consumer Goods Industries,divisão
+11119,11,C,Consumer Goods Industries,divisão
+11127,11,C,Consumer Goods Industries,divisão
+11135,11,C,Consumer Goods Industries,divisão
+11216,11,C,Consumer Goods Industries,divisão
+11224,11,C,Consumer Goods Industries,divisão
+12107,12,C,Consumer Goods Industries,divisão
+12204,12,C,Consumer Goods Industries,divisão
+13111,13,C,Consumer Goods Industries,divisão
+13120,13,C,Consumer Goods Industries,divisão
+13138,13,C,Consumer Goods Industries,divisão
+13146,13,C,Consumer Goods Industries,divisão
+13219,13,C,Consumer Goods Industries,divisão
+13227,13,C,Consumer Goods Industries,divisão
+13235,13,C,Consumer Goods Industries,divisão
+13308,13,C,Consumer Goods Industries,divisão
+13405,13,C,Consumer Goods Industries,divisão
+13511,13,C,Consumer Goods Industries,divisão
+13529,13,C,Consumer Goods Industries,divisão
+13537,13,C,Consumer Goods Industries,divisão
+13545,13,C,Consumer Goods Industries,divisão
+13596,13,C,Consumer Goods Industries,divisão
+14118,14,C,Consumer Goods Industries,divisão
+14126,14,C,Consumer Goods Industries,divisão
+14134,14,C,Consumer Goods Industries,divisão
+14142,14,C,Consumer Goods Industries,divisão
+14215,14,C,Consumer Goods Industries,divisão
+14223,14,C,Consumer Goods Industries,divisão
+15106,15,C,Consumer Goods Industries,divisão
+15211,15,C,Consumer Goods Industries,divisão
+15297,15,C,Consumer Goods Industries,divisão
+15319,15,C,Consumer Goods Industries,divisão
+15327,15,C,Consumer Goods Industries,divisão
+15335,15,C,Consumer Goods Industries,divisão
+15394,15,C,Consumer Goods Industries,divisão
+15408,15,C,Consumer Goods Industries,divisão
+16102,16,C,Biomass Solid,divisão
+16218,16,C,Biomass Solid,divisão
+16226,16,C,Biomass Solid,divisão
+16234,16,C,Biomass Solid,divisão
+16293,16,C,Biomass Solid,divisão
+17109,17,C,"Paper products, publishing",divisão
+17214,17,C,"Paper products, publishing",divisão
+17222,17,C,"Paper products, publishing",divisão
+17311,17,C,"Paper products, publishing",divisão
+17320,17,C,"Paper products, publishing",divisão
+17338,17,C,"Paper products, publishing",divisão
+17419,17,C,"Paper products, publishing",divisão
+17427,17,C,"Paper products, publishing",divisão
+17494,17,C,"Paper products, publishing",divisão
+18113,18,C,"Paper products, publishing",divisão
+18121,18,C,"Paper products, publishing",divisão
+18130,18,C,"Paper products, publishing",divisão
+18211,18,C,"Paper products, publishing",divisão
+18229,18,C,"Paper products, publishing",divisão
+18300,18,C,"Paper products, publishing",divisão
+19101,19,C,Coal,classe
+19217,19,C,Oil,divisão
+19225,19,C,Oil,divisão
+19314,19,C,Biofuels,classe
+19322,19,C,Biofuels,classe
+20118,20,C,Chemical Products,divisão
+20126,20,C,Chemical Products,divisão
+20134,20,C,Chemical Products,divisão
+20142,20,C,Chemical Products,divisão
+20193,20,C,Chemical Products,divisão
+20215,20,C,Chemical Products,divisão
+20223,20,C,Chemical Products,divisão
+20291,20,C,Chemical Products,divisão
+20312,20,C,Chemical Products,divisão
+20321,20,C,Chemical Products,divisão
+20339,20,C,Chemical Products,divisão
+20401,20,C,Chemical Products,divisão
+20517,20,C,Chemical Products,divisão
+20525,20,C,Chemical Products,divisão
+20614,20,C,Chemical Products,divisão
+20622,20,C,Chemical Products,divisão
+20631,20,C,Chemical Products,divisão
+20711,20,C,Chemical Products,divisão
+20720,20,C,Chemical Products,divisão
+20738,20,C,Chemical Products,divisão
+20916,20,C,Chemical Products,divisão
+20924,20,C,Chemical Products,divisão
+20932,20,C,Chemical Products,divisão
+20941,20,C,Chemical Products,divisão
+20991,20,C,Chemical Products,divisão
+21106,21,C,Basic pharmaceutical products,divisão
+21211,21,C,Basic pharmaceutical products,divisão
+21220,21,C,Basic pharmaceutical products,divisão
+21238,21,C,Basic pharmaceutical products,divisão
+22111,22,C,Rubber and plastic products,divisão
+22129,22,C,Rubber and plastic products,divisão
+22196,22,C,Rubber and plastic products,divisão
+22218,22,C,Rubber and plastic products,divisão
+22226,22,C,Rubber and plastic products,divisão
+22234,22,C,Rubber and plastic products,divisão
+22293,22,C,Rubber and plastic products,divisão
+23117,23,C,Non-metallic minerals,divisão
+23125,23,C,Non-metallic minerals,divisão
+23192,23,C,Non-metallic minerals,divisão
+23206,23,C,Non-metallic minerals,divisão
+23303,23,C,Non-metallic minerals,divisão
+23419,23,C,Non-metallic minerals,divisão
+23427,23,C,Non-metallic minerals,divisão
+23494,23,C,Non-metallic minerals,divisão
+23915,23,C,Non-metallic minerals,divisão
+23923,23,C,Non-metallic minerals,divisão
+23991,23,C,Non-metallic minerals,divisão
+24113,24,C,Ferrous metals,divisão
+24121,24,C,Ferrous metals,divisão
+24211,24,C,Ferrous metals,divisão
+24229,24,C,Ferrous metals,divisão
+24237,24,C,Ferrous metals,divisão
+24245,24,C,Ferrous metals,divisão
+24318,24,C,Ferrous metals,divisão
+24393,24,C,Ferrous metals,divisão
+24415,24,C,Non-ferrous metals,classe
+24423,24,C,Non-ferrous metals,classe
+24431,24,C,Non-ferrous metals,classe
+24491,24,C,Non-ferrous metals,classe
+24512,24,C,Ferrous metals,classe
+24521,24,C,Non-ferrous metals,classe
+25110,25,C,Fabricated Metal products,divisão
+25128,25,C,Fabricated Metal products,divisão
+25136,25,C,Fabricated Metal products,divisão
+25217,25,C,Fabricated Metal products,divisão
+25225,25,C,Fabricated Metal products,divisão
+25314,25,C,Fabricated Metal products,divisão
+25322,25,C,Fabricated Metal products,divisão
+25390,25,C,Fabricated Metal products,divisão
+25411,25,C,Fabricated Metal products,divisão
+25420,25,C,Fabricated Metal products,divisão
+25438,25,C,Fabricated Metal products,divisão
+25501,25,C,Fabricated Metal products,divisão
+25918,25,C,Fabricated Metal products,divisão
+25926,25,C,Fabricated Metal products,divisão
+25934,25,C,Fabricated Metal products,divisão
+25993,25,C,Fabricated Metal products,divisão
+26108,26,C,"Computer, electronic and optical products",divisão
+26213,26,C,"Computer, electronic and optical products",divisão
+26221,26,C,"Computer, electronic and optical products",divisão
+26311,26,C,"Computer, electronic and optical products",divisão
+26329,26,C,"Computer, electronic and optical products",divisão
+26400,26,C,"Computer, electronic and optical products",divisão
+26515,26,C,"Computer, electronic and optical products",divisão
+26523,26,C,"Computer, electronic and optical products",divisão
+26604,26,C,"Computer, electronic and optical products",divisão
+26701,26,C,"Computer, electronic and optical products",divisão
+26809,26,C,"Computer, electronic and optical products",divisão
+27104,27,C,Other Equipment Goods,divisão
+27210,27,C,Batteries,classe
+27228,27,C,Batteries,classe
+27317,27,C,Other Equipment Goods,divisão
+27325,27,C,Other Equipment Goods,divisão
+27333,27,C,Other Equipment Goods,divisão
+27406,27,C,Other Equipment Goods,divisão
+27511,27,C,Other Equipment Goods,divisão
+27597,27,C,Other Equipment Goods,divisão
+27902,27,C,Other Equipment Goods,divisão
+28119,28,C,Other Equipment Goods,divisão
+28127,28,C,Other Equipment Goods,divisão
+28135,28,C,Other Equipment Goods,divisão
+28143,28,C,Other Equipment Goods,divisão
+28151,28,C,Other Equipment Goods,divisão
+28216,28,C,Other Equipment Goods,divisão
+28224,28,C,Other Equipment Goods,divisão
+28232,28,C,Other Equipment Goods,divisão
+28241,28,C,Other Equipment Goods,divisão
+28259,28,C,Other Equipment Goods,divisão
+28291,28,C,Other Equipment Goods,divisão
+28313,28,C,Other Equipment Goods,divisão
+28321,28,C,Other Equipment Goods,divisão
+28330,28,C,Other Equipment Goods,divisão
+28402,28,C,Other Equipment Goods,divisão
+28518,28,C,Other Equipment Goods,divisão
+28526,28,C,Other Equipment Goods,divisão
+28534,28,C,Other Equipment Goods,divisão
+28542,28,C,Other Equipment Goods,divisão
+28615,28,C,Other Equipment Goods,divisão
+28623,28,C,Other Equipment Goods,divisão
+28631,28,C,Other Equipment Goods,divisão
+28640,28,C,Other Equipment Goods,divisão
+28658,28,C,Other Equipment Goods,divisão
+28666,28,C,Other Equipment Goods,divisão
+28691,28,C,Other Equipment Goods,divisão
+29107,29,C,Transport equipment (excluding EV),classe
+29204,29,C,Transport equipment (excluding EV),divisão
+29301,29,C,Transport equipment (excluding EV),divisão
+29417,29,C,Transport equipment (excluding EV),divisão
+29425,29,C,Transport equipment (excluding EV),divisão
+29433,29,C,Transport equipment (excluding EV),divisão
+29441,29,C,Transport equipment (excluding EV),divisão
+29450,29,C,Transport equipment (excluding EV),divisão
+29492,29,C,Transport equipment (excluding EV),divisão
+29506,29,C,Transport equipment (excluding EV),divisão
+30113,30,C,Transport equipment (excluding EV),divisão
+30121,30,C,Transport equipment (excluding EV),divisão
+30318,30,C,Transport equipment (excluding EV),divisão
+30326,30,C,Transport equipment (excluding EV),divisão
+30415,30,C,Transport equipment (excluding EV),divisão
+30423,30,C,Transport equipment (excluding EV),divisão
+30504,30,C,Transport equipment (excluding EV),divisão
+30911,30,C,Transport equipment (excluding EV),divisão
+30920,30,C,Transport equipment (excluding EV),divisão
+30997,30,C,Transport equipment (excluding EV),divisão
+31012,31,C,Consumer Goods Industries,divisão
+31021,31,C,Consumer Goods Industries,divisão
+31039,31,C,Consumer Goods Industries,divisão
+31047,31,C,Consumer Goods Industries,divisão
+32116,32,C,Consumer Goods Industries,divisão
+32124,32,C,Consumer Goods Industries,divisão
+32205,32,C,Consumer Goods Industries,divisão
+32302,32,C,Consumer Goods Industries,divisão
+32400,32,C,Consumer Goods Industries,divisão
+32507,32,C,Consumer Goods Industries,divisão
+32914,32,C,Consumer Goods Industries,divisão
+32922,32,C,Consumer Goods Industries,divisão
+32990,32,C,Consumer Goods Industries,divisão
+33112,33,C,Other Equipment Goods,divisão
+33121,33,C,Other Equipment Goods,divisão
+33139,33,C,Other Equipment Goods,divisão
+33147,33,C,Other Equipment Goods,divisão
+33155,33,C,Other Equipment Goods,divisão
+33163,33,C,Other Equipment Goods,divisão
+33171,33,C,Other Equipment Goods,divisão
+33198,33,C,Other Equipment Goods,divisão
+33210,33,C,Other Equipment Goods,divisão
+33295,33,C,Other Equipment Goods,divisão
+35115,35,D,Power Supply,divisão
+35123,35,D,Power Supply,divisão
+35131,35,D,Power Supply,divisão
+35140,35,D,Power Supply,divisão
+35204,35,D,Gas,classe
+35301,35,D,Power Supply,divisão
+36006,36,E,Market Services,padrão (serviços)
+37011,37,E,Market Services,padrão (serviços)
+37029,37,E,Market Services,padrão (serviços)
+38114,38,E,Market Services,padrão (serviços)
+38122,38,E,Market Services,padrão (serviços)
+38211,38,E,Market Services,padrão (serviços)
+38220,38,E,Market Services,padrão (serviços)
+38319,38,E,Market Services,padrão (serviços)
+38327,38,E,Market Services,padrão (serviços)
+38394,38,E,Market Services,padrão (serviços)
+39005,39,E,Market Services,padrão (serviços)
+41107,41,F,Construction,divisão
+41204,41,F,Construction,divisão
+42111,42,F,Construction,divisão
+42120,42,F,Construction,divisão
+42138,42,F,Construction,divisão
+42219,42,F,Construction,divisão
+42227,42,F,Construction,divisão
+42235,42,F,Construction,divisão
+42910,42,F,Construction,divisão
+42928,42,F,Construction,divisão
+42995,42,F,Construction,divisão
+43118,43,F,Construction,divisão
+43126,43,F,Construction,divisão
+43134,43,F,Construction,divisão
+43193,43,F,Construction,divisão
+43215,43,F,Construction,divisão
+43223,43,F,Construction,divisão
+43291,43,F,Construction,divisão
+43304,43,F,Construction,divisão
+43916,43,F,Construction,divisão
+43991,43,F,Construction,divisão
+45111,45,G,Market Services,padrão (serviços)
+45129,45,G,Market Services,padrão (serviços)
+45200,45,G,Market Services,padrão (serviços)
+45307,45,G,Market Services,padrão (serviços)
+45412,45,G,Market Services,padrão (serviços)
+45421,45,G,Market Services,padrão (serviços)
+45439,45,G,Market Services,padrão (serviços)
+46117,46,G,Market Services,padrão (serviços)
+46125,46,G,Market Services,padrão (serviços)
+46133,46,G,Market Services,padrão (serviços)
+46141,46,G,Market Services,padrão (serviços)
+46150,46,G,Market Services,padrão (serviços)
+46168,46,G,Market Services,padrão (serviços)
+46176,46,G,Market Services,padrão (serviços)
+46184,46,G,Market Services,padrão (serviços)
+46192,46,G,Market Services,padrão (serviços)
+46214,46,G,Market Services,padrão (serviços)
+46222,46,G,Market Services,padrão (serviços)
+46231,46,G,Market Services,padrão (serviços)
+46311,46,G,Market Services,padrão (serviços)
+46320,46,G,Market Services,padrão (serviços)
+46338,46,G,Market Services,padrão (serviços)
+46346,46,G,Market Services,padrão (serviços)
+46354,46,G,Market Services,padrão (serviços)
+46362,46,G,Market Services,padrão (serviços)
+46371,46,G,Market Services,padrão (serviços)
+46397,46,G,Market Services,padrão (serviços)
+46419,46,G,Market Services,padrão (serviços)
+46427,46,G,Market Services,padrão (serviços)
+46435,46,G,Market Services,padrão (serviços)
+46443,46,G,Market Services,padrão (serviços)
+46451,46,G,Market Services,padrão (serviços)
+46460,46,G,Market Services,padrão (serviços)
+46478,46,G,Market Services,padrão (serviços)
+46494,46,G,Market Services,padrão (serviços)
+46516,46,G,Market Services,padrão (serviços)
+46524,46,G,Market Services,padrão (serviços)
+46613,46,G,Market Services,padrão (serviços)
+46621,46,G,Market Services,padrão (serviços)
+46630,46,G,Market Services,padrão (serviços)
+46648,46,G,Market Services,padrão (serviços)
+46656,46,G,Market Services,padrão (serviços)
+46699,46,G,Market Services,padrão (serviços)
+46711,46,G,Market Services,padrão (serviços)
+46729,46,G,Market Services,padrão (serviços)
+46737,46,G,Market Services,padrão (serviços)
+46745,46,G,Market Services,padrão (serviços)
+46796,46,G,Market Services,padrão (serviços)
+46818,46,G,Market Services,padrão (serviços)
+46826,46,G,Market Services,padrão (serviços)
+46834,46,G,Market Services,padrão (serviços)
+46842,46,G,Market Services,padrão (serviços)
+46851,46,G,Market Services,padrão (serviços)
+46869,46,G,Market Services,padrão (serviços)
+46877,46,G,Market Services,padrão (serviços)
+46893,46,G,Market Services,padrão (serviços)
+46915,46,G,Market Services,padrão (serviços)
+46923,46,G,Market Services,padrão (serviços)
+46931,46,G,Market Services,padrão (serviços)
+47113,47,G,Market Services,padrão (serviços)
+47121,47,G,Market Services,padrão (serviços)
+47130,47,G,Market Services,padrão (serviços)
+47211,47,G,Market Services,padrão (serviços)
+47229,47,G,Market Services,padrão (serviços)
+47237,47,G,Market Services,padrão (serviços)
+47245,47,G,Market Services,padrão (serviços)
+47296,47,G,Market Services,padrão (serviços)
+47318,47,G,Market Services,padrão (serviços)
+47326,47,G,Market Services,padrão (serviços)
+47415,47,G,Market Services,padrão (serviços)
+47423,47,G,Market Services,padrão (serviços)
+47431,47,G,Market Services,padrão (serviços)
+47440,47,G,Market Services,padrão (serviços)
+47512,47,G,Market Services,padrão (serviços)
+47521,47,G,Market Services,padrão (serviços)
+47539,47,G,Market Services,padrão (serviços)
+47547,47,G,Market Services,padrão (serviços)
+47555,47,G,Market Services,padrão (serviços)
+47563,47,G,Market Services,padrão (serviços)
+47571,47,G,Market Services,padrão (serviços)
+47598,47,G,Market Services,padrão (serviços)
+47610,47,G,Market Services,padrão (serviços)
+47628,47,G,Market Services,padrão (serviços)
+47636,47,G,Market Services,padrão (serviços)
+47717,47,G,Market Services,padrão (serviços)
+47725,47,G,Market Services,padrão (serviços)
+47733,47,G,Market Services,padrão (serviços)
+47741,47,G,Market Services,padrão (serviços)
+47814,47,G,Market Services,padrão (serviços)
+47822,47,G,Market Services,padrão (serviços)
+47831,47,G,Market Services,padrão (serviços)
+47849,47,G,Market Services,padrão (serviços)
+47857,47,G,Market Services,padrão (serviços)
+47890,47,G,Market Services,padrão (serviços)
+47903,47,G,Market Services,padrão (serviços)
+49116,49,H,Land transport,divisão
+49124,49,H,Land transport,divisão
+49213,49,H,Land transport,divisão
+49221,49,H,Land transport,divisão
+49230,49,H,Land transport,divisão
+49248,49,H,Land transport,divisão
+49299,49,H,Land transport,divisão
+49302,49,H,Land transport,divisão
+49400,49,H,Land transport,divisão
+49507,49,H,Land transport,divisão
+50114,50,H,Water transport,divisão
+50122,50,H,Water transport,divisão
+50211,50,H,Water transport,divisão
+50220,50,H,Water transport,divisão
+50301,50,H,Water transport,divisão
+50912,50,H,Water transport,divisão
+50998,50,H,Water transport,divisão
+51111,51,H,Air transport,divisão
+51129,51,H,Air transport,divisão
+51200,51,H,Air transport,divisão
+51307,51,H,Air transport,divisão
+52117,52,H,Warehousing,divisão
+52125,52,H,Warehousing,divisão
+52214,52,H,Warehousing,divisão
+52222,52,H,Warehousing,divisão
+52231,52,H,Warehousing,divisão
+52290,52,H,Warehousing,divisão
+52311,52,H,Warehousing,divisão
+52320,52,H,Warehousing,divisão
+52397,52,H,Warehousing,divisão
+52401,52,H,Warehousing,divisão
+52508,52,H,Warehousing,divisão
+53105,53,H,Market Services,padrão (serviços)
+53202,53,H,Market Services,padrão (serviços)
+55108,55,I,Market Services,padrão (serviços)
+55906,55,I,Market Services,padrão (serviços)
+56112,56,I,Market Services,padrão (serviços)
+56121,56,I,Market Services,padrão (serviços)
+56201,56,I,Market Services,padrão (serviços)
+58115,58,J,Market Services,padrão (serviços)
+58123,58,J,Market Services,padrão (serviços)
+58131,58,J,Market Services,padrão (serviços)
+58191,58,J,Market Services,padrão (serviços)
+58212,58,J,Market Services,padrão (serviços)
+58221,58,J,Market Services,padrão (serviços)
+58239,58,J,Market Services,padrão (serviços)
+58298,58,J,Market Services,padrão (serviços)
+59111,59,J,Market Services,padrão (serviços)
+59120,59,J,Market Services,padrão (serviços)
+59138,59,J,Market Services,padrão (serviços)
+59146,59,J,Market Services,padrão (serviços)
+59201,59,J,Market Services,padrão (serviços)
+60101,60,J,Market Services,padrão (serviços)
+60217,60,J,Market Services,padrão (serviços)
+60225,60,J,Market Services,padrão (serviços)
+61108,61,J,Market Services,padrão (serviços)
+61205,61,J,Market Services,padrão (serviços)
+61302,61,J,Market Services,padrão (serviços)
+61418,61,J,Market Services,padrão (serviços)
+61426,61,J,Market Services,padrão (serviços)
+61434,61,J,Market Services,padrão (serviços)
+61906,61,J,Market Services,padrão (serviços)
+62015,62,J,Market Services,padrão (serviços)
+62023,62,J,Market Services,padrão (serviços)
+62031,62,J,Market Services,padrão (serviços)
+62040,62,J,Market Services,padrão (serviços)
+62091,62,J,Market Services,padrão (serviços)
+63119,63,J,Market Services,padrão (serviços)
+63194,63,J,Market Services,padrão (serviços)
+63917,63,J,Market Services,padrão (serviços)
+63992,63,J,Market Services,padrão (serviços)
+64107,64,K,Market Services,padrão (serviços)
+64212,64,K,Market Services,padrão (serviços)
+64221,64,K,Market Services,padrão (serviços)
+64239,64,K,Market Services,padrão (serviços)
+64247,64,K,Market Services,padrão (serviços)
+64310,64,K,Market Services,padrão (serviços)
+64328,64,K,Market Services,padrão (serviços)
+64336,64,K,Market Services,padrão (serviços)
+64344,64,K,Market Services,padrão (serviços)
+64352,64,K,Market Services,padrão (serviços)
+64361,64,K,Market Services,padrão (serviços)
+64379,64,K,Market Services,padrão (serviços)
+64409,64,K,Market Services,padrão (serviços)
+64506,64,K,Market Services,padrão (serviços)
+64611,64,K,Market Services,padrão (serviços)
+64620,64,K,Market Services,padrão (serviços)
+64638,64,K,Market Services,padrão (serviços)
+64701,64,K,Market Services,padrão (serviços)
+64913,64,K,Market Services,padrão (serviços)
+64921,64,K,Market Services,padrão (serviços)
+64930,64,K,Market Services,padrão (serviços)
+64999,64,K,Market Services,padrão (serviços)
+65111,65,K,Market Services,padrão (serviços)
+65120,65,K,Market Services,padrão (serviços)
+65201,65,K,Market Services,padrão (serviços)
+65308,65,K,Market Services,padrão (serviços)
+65413,65,K,Market Services,padrão (serviços)
+65421,65,K,Market Services,padrão (serviços)
+65502,65,K,Market Services,padrão (serviços)
+66118,66,K,Market Services,padrão (serviços)
+66126,66,K,Market Services,padrão (serviços)
+66134,66,K,Market Services,padrão (serviços)
+66193,66,K,Market Services,padrão (serviços)
+66215,66,K,Market Services,padrão (serviços)
+66223,66,K,Market Services,padrão (serviços)
+66291,66,K,Market Services,padrão (serviços)
+66304,66,K,Market Services,padrão (serviços)
+68102,68,L,Market Services,padrão (serviços)
+68218,68,L,Market Services,padrão (serviços)
+68226,68,L,Market Services,padrão (serviços)
+69117,69,M,Market Services,padrão (serviços)
+69125,69,M,Market Services,padrão (serviços)
+69206,69,M,Market Services,padrão (serviços)
+70107,70,M,Market Services,padrão (serviços)
+70204,70,M,Market Services,padrão (serviços)
+71111,71,M,Market Services,padrão (serviços)
+71120,71,M,Market Services,padrão (serviços)
+71197,71,M,Market Services,padrão (serviços)
+71201,71,M,Market Services,padrão (serviços)
+72100,72,M,R&D,divisão
+72207,72,M,R&D,divisão
+73114,73,M,Market Services,padrão (serviços)
+73122,73,M,Market Services,padrão (serviços)
+73190,73,M,Market Services,padrão (serviços)
+73203,73,M,Market Services,padrão (serviços)
+74102,74,M,Market Services,padrão (serviços)
+74200,74,M,Market Services,padrão (serviços)
+74901,74,M,Market Services,padrão (serviços)
+75001,75,M,Market Services,padrão (serviços)
+77110,77,N,Market Services,padrão (serviços)
+77195,77,N,Market Services,padrão (serviços)
+77217,77,N,Market Services,padrão (serviços)
+77225,77,N,Market Services,padrão (serviços)
+77233,77,N,Market Services,padrão (serviços)
+77292,77,N,Market Services,padrão (serviços)
+77314,77,N,Market Services,padrão (serviços)
+77322,77,N,Market Services,padrão (serviços)
+77331,77,N,Market Services,padrão (serviços)
+77390,77,N,Market Services,padrão (serviços)
+77403,77,N,Market Services,padrão (serviços)
+78108,78,N,Market Services,padrão (serviços)
+78205,78,N,Market Services,padrão (serviços)
+78302,78,N,Market Services,padrão (serviços)
+79112,79,N,Market Services,padrão (serviços)
+79121,79,N,Market Services,padrão (serviços)
+79902,79,N,Market Services,padrão (serviços)
+80111,80,N,Market Services,padrão (serviços)
+80129,80,N,Market Services,padrão (serviços)
+80200,80,N,Market Services,padrão (serviços)
+80307,80,N,Market Services,padrão (serviços)
+81117,81,N,Market Services,padrão (serviços)
+81125,81,N,Market Services,padrão (serviços)
+81214,81,N,Market Services,padrão (serviços)
+81222,81,N,Market Services,padrão (serviços)
+81290,81,N,Market Services,padrão (serviços)
+81303,81,N,Market Services,padrão (serviços)
+82113,82,N,Market Services,padrão (serviços)
+82199,82,N,Market Services,padrão (serviços)
+82202,82,N,Market Services,padrão (serviços)
+82300,82,N,Market Services,padrão (serviços)
+82911,82,N,Market Services,padrão (serviços)
+82920,82,N,Market Services,padrão (serviços)
+82997,82,N,Market Services,padrão (serviços)
+84116,84,O,Non Market Services,divisão
+84124,84,O,Non Market Services,divisão
+84132,84,O,Non Market Services,divisão
+84213,84,O,Non Market Services,divisão
+84221,84,O,Non Market Services,divisão
+84230,84,O,Non Market Services,divisão
+84248,84,O,Non Market Services,divisão
+84256,84,O,Non Market Services,divisão
+84302,84,O,Non Market Services,divisão
+85112,85,P,Non Market Services,divisão
+85121,85,P,Non Market Services,divisão
+85139,85,P,Non Market Services,divisão
+85201,85,P,Non Market Services,divisão
+85317,85,P,Non Market Services,divisão
+85325,85,P,Non Market Services,divisão
+85333,85,P,Non Market Services,divisão
+85414,85,P,Non Market Services,divisão
+85422,85,P,Non Market Services,divisão
+85503,85,P,Non Market Services,divisão
+85911,85,P,Non Market Services,divisão
+85929,85,P,Non Market Services,divisão
+85937,85,P,Non Market Services,divisão
+85996,85,P,Non Market Services,divisão
+86101,86,Q,Non Market Services,divisão
+86216,86,Q,Non Market Services,divisão
+86224,86,Q,Non Market Services,divisão
+86305,86,Q,Non Market Services,divisão
+86402,86,Q,Non Market Services,divisão
+86500,86,Q,Non Market Services,divisão
+86607,86,Q,Non Market Services,divisão
+86909,86,Q,Non Market Services,divisão
+87115,87,Q,Non Market Services,divisão
+87123,87,Q,Non Market Services,divisão
+87204,87,Q,Non Market Services,divisão
+87301,87,Q,Non Market Services,divisão
+88006,88,Q,Non Market Services,divisão
+90019,90,R,Market Services,padrão (serviços)
+90027,90,R,Market Services,padrão (serviços)
+90035,90,R,Market Services,padrão (serviços)
+91015,91,R,Market Services,padrão (serviços)
+91023,91,R,Market Services,padrão (serviços)
+91031,91,R,Market Services,padrão (serviços)
+92003,92,R,Market Services,padrão (serviços)
+93115,93,R,Market Services,padrão (serviços)
+93123,93,R,Market Services,padrão (serviços)
+93131,93,R,Market Services,padrão (serviços)
+93191,93,R,Market Services,padrão (serviços)
+93212,93,R,Market Services,padrão (serviços)
+93298,93,R,Market Services,padrão (serviços)
+94111,94,S,Market Services,padrão (serviços)
+94120,94,S,Market Services,padrão (serviços)
+94201,94,S,Market Services,padrão (serviços)
+94308,94,S,Market Services,padrão (serviços)
+94910,94,S,Market Services,padrão (serviços)
+94928,94,S,Market Services,padrão (serviços)
+94936,94,S,Market Services,padrão (serviços)
+94995,94,S,Market Services,padrão (serviços)
+95118,95,S,Market Services,padrão (serviços)
+95126,95,S,Market Services,padrão (serviços)
+95215,95,S,Market Services,padrão (serviços)
+95291,95,S,Market Services,padrão (serviços)
+96017,96,S,Market Services,padrão (serviços)
+96025,96,S,Market Services,padrão (serviços)
+96033,96,S,Market Services,padrão (serviços)
+96092,96,S,Market Services,padrão (serviços)
+97005,97,T,Market Services,padrão (serviços)
+99008,99,U,Market Services,padrão (serviços)
