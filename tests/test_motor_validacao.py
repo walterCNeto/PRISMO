@@ -1,0 +1,81 @@
+"""Validação do núcleo com o conjunto e a base hipotética reais (Parte 5 da sessão 4a). Pulado sem o cache."""
+from datetime import date
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from prismo.calibragem import conjunto
+from prismo.coleta.comum import DIR_PUBLICOS, RAIZ
+from prismo.motor import perdas, preparacao, simulacao, validacao as V
+from prismo.motor.config import MotorConfig
+
+DB, CNPJ = date(2026, 9, 30), "37395399"
+BASE = RAIZ / "dados" / "hipoteticos" / f"base_hipotetica_{CNPJ}_{DB}.csv"
+pytestmark = pytest.mark.skipif(not (BASE.exists() and (DIR_PUBLICOS / "calibragem" / str(DB) / "manifesto.json").exists()), reason="sem conjunto ou base no cache")
+
+
+@pytest.fixture(scope="module")
+def conj():
+    return conjunto.carregar(DB)
+
+
+@pytest.fixture(scope="module")
+def montar(conj):
+    b = pd.read_csv(BASE, dtype={"cnpj_raiz": str, "cnae": str}).sample(5000, random_state=1).reset_index(drop=True)
+    e = pd.read_csv(BASE.with_name(BASE.stem + "_escala_rating.csv"))
+    curva, ettj = pd.read_parquet(DIR_PUBLICOS / "spreads" / "curva.parquet"), pd.read_parquet(DIR_PUBLICOS / "anbima" / "ettj_vertices.parquet")
+
+    def f(n, anos, visao="mercado", cenario=None, **k):
+        mc = MotorConfig(cenarios=n, **k)
+        ng = pd.read_parquet(DIR_PUBLICOS / "climatico" / "choques_secao.parquet") if cenario else None
+        return preparacao.preparar(b, conj, CNPJ, "S5", DB, anos, mc, visao, e, curva, ettj), simulacao.gerar_cenarios(conj, mc, anos, 42, cenario, ng), conj, mc
+    return f
+
+
+def test_perda_esperada_bate_com_a_analitica(montar):
+    r = V.esperada_analitica(*montar(4000, 1))
+    assert r["ok"], r
+
+
+def test_reproduz_vasicek(conj):
+    r = V.vasicek(conj, MotorConfig(cenarios=8192), 5000)
+    assert r["ok"], r
+
+
+def test_modos_concordam_ate_o_999(montar):
+    t, r = V.comparar_modos(*montar(10000, 1))
+    assert r["ok"], t[~t.ok].to_string()
+
+
+def test_cobertura_sinais_e_reprodutibilidade(montar):
+    cart, cen, conj, mc = montar(512, 5)
+    a, b, c = (simulacao.simular(cart, cen, conj, mc, True, s) for s in (42, 42, 43))
+    assert np.array_equal(a.saida, b.saida) and not np.array_equal(a.saida, c.saida)
+    assert np.array_equal(cen.Y, montar(512, 5)[1].Y)
+    t, r = V.cobertura_pd(cart, a)
+    assert r["ok"], t[~t.coberta].to_string()
+    d = perdas.distribuicao(a, 42)
+    assert V.sinais(a, d, cart)["ok"]
+    assert (d.groupby("cenario").default.diff().dropna() >= 0).all()
+    # carteira constante: saldo vivo igual ao saldo inicial dos estágios 1 e 2; runoff só cai
+    o = cart.ops
+    assert np.allclose(a.saida[:, :, perdas.POS["saldo_vivo"]], o.saldo[o.estagio < 3].sum(), rtol=1e-9)
+    s = simulacao.simular(cart, cen, conj, mc, False, 42).saida[:, :, perdas.POS["saldo_vivo"]]
+    assert (np.diff(s, axis=1) < 0).all()
+
+
+def test_cenarios_deterministicos_e_ngfs(montar):
+    def media(**k):
+        c, n, j, m = montar(256, 1, **k)
+        return simulacao.simular(c, n, j, m, True, 42).saida[:, 0, perdas.POS["default_media"]].mean()
+    base, est, sem, ngfs = media(cenario="icaap_base"), media(cenario="icaap_estresse"), media(), media(cenario="ngfs_DAPS_SAM")
+    assert est > base and ngfs > sem
+    with pytest.raises(ValueError, match="cenário desconhecido"):
+        montar(16, 1, cenario="ngfs_nada")
+
+
+def test_visao_interna_parte_da_escala_do_banco(montar):
+    o = montar(16, 1, visao="interna")[0].ops
+    v = o[o.estagio < 3]
+    assert v.pd_inicial.max() <= .18 and v.pd_inicial.nunique() <= 20
