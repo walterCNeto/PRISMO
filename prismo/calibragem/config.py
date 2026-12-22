@@ -54,7 +54,10 @@ class Satelites(_Bloco):
 
 class Regimes(_Bloco):
     inicio: str = "2004-01"
-    variaveis_indice: list[str] = ["atividade", "desemprego_d12", "cambio"]
+    indice_padrao: str = "credito"           # "credito" ou o nome de uma de `variantes_indice`
+    variaveis_indice: list[str] = ["atividade", "desemprego_d12", "cambio"]   # das variantes por componente principal
+    lambda_hp: float = 129600                # ciclo das séries em nível, frequência mensal
+    encolhimento_var_credito: float = 72
     max_p: int = Field(default=3, ge=1, le=3)
     encolhimento_var: float = 24
     raio_maximo: float = 0.985

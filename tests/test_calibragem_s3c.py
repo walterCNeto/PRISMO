@@ -1,0 +1,66 @@
+"""Sessão 3c: índice de crédito, fator residual pela cobertura e LGD de recessão, com dados sintéticos."""
+import numpy as np
+import pandas as pd
+import pytest
+
+from prismo.calibragem import indice_credito as ic
+from prismo.calibragem import macro, regimes
+from prismo.calibragem.config import Regimes
+
+MESES = pd.period_range("2004-01", periods=273, freq="M")
+
+
+def _macro(rng):
+    x = np.zeros((len(MESES), len(macro.NUCLEO)))
+    for t in range(1, len(x)):
+        x[t] = .9 * x[t - 1] + rng.normal(size=x.shape[1])
+    d = pd.DataFrame(x, index=MESES, columns=macro.NUCLEO)
+    return d.assign(spread_PF=d.spread, spread_PJ=d.spread)
+
+
+# ------------------------------------------------------------------ Parte 1
+def _coefs(*linhas):
+    return pd.DataFrame([{"celula": c, "variavel": v, "defasagem": l, "coeficiente": b, "erro_padrao": .01,
+                          "serie_macro": "" if v == "constante" else v} for c, v, l, b in linhas])
+
+
+def test_indice_de_credito_e_a_media_ponderada_dos_satelites():
+    m = _macro(np.random.default_rng(0))
+    co = _coefs(("PF|a", "constante", 0, -5.), ("PF|a", "ipca", 2, .3), ("PJ|b", "constante", 0, -5.), ("PJ|b", "atividade", 0, -.2),
+                ("PF|TOTAL", "ipca", 0, 9.))
+    pdc = pd.DataFrame({"celula": ["PF|a", "PJ|b", "PF|TOTAL"], "carteira": [3., 1., 3.]})
+    y, t = ic.indice(m, co, pdc, "2004-01", 129600)
+    z = (.75 * .3 * m.ipca.shift(2) - .25 * .2 * m.atividade).dropna()
+    assert np.allclose(y, (z - z.mean()) / z.std(ddof=0))
+    t = t.set_index("variavel")
+    assert t.carga["ipca@2"] > 0 > t.carga["atividade@0"] and "ipca@0" not in t.index
+    assert np.corrcoef(ic.pd_agregada(co, ic.pesos_celulas(pdc), m).reindex(y.index), y)[0, 1] > .9
+
+
+def test_ciclo_tira_a_tendencia_so_dos_niveis():
+    m = _macro(np.random.default_rng(1))
+    m["selic_real"] += np.linspace(12, 2, len(m))
+    c = ic.ciclo(m, 129600)
+    assert np.allclose(c.ipca, m.ipca) and abs(np.polyfit(np.arange(len(c)), c.selic_real, 1)[0]) < .005
+
+
+def test_var_converge_a_media_do_regime():
+    m = _macro(np.random.default_rng(2))
+    s = (np.arange(len(m)) // 40) % 2
+    prob = pd.DataFrame({"normal": 1. - s, "crise": 1. * s}, index=m.index)
+    d = m[macro.NUCLEO].copy()
+    d.loc[s == 1, "atividade"] -= 4
+    v = regimes.convergir_a_media(regimes.ajustar_var(d, prob, Regimes()))
+    h = np.broadcast_to(d.to_numpy()[-v.p:], (3000, v.p, 8))
+    Y, _ = regimes.simular(v, np.eye(2), h, np.broadcast_to([0., 1.], (3000, 2)), 240, np.random.default_rng(0))
+    longe = np.array([x != "desemprego" for x in v.variaveis])  # o desemprego tem piso de 2% no simulador
+    assert np.allclose(Y[:, -1].mean(axis=0)[longe & (np.array(v.variaveis) == "atividade")], v.medias[1, 0], atol=.35)
+
+
+def test_criterio_de_aceite():
+    prob = pd.DataFrame({"normal": 0., "crise": 1.}, index=pd.period_range("2015-01", "2016-12", freq="M"))
+    m = pd.DataFrame({"regime": ["normal", "crise"], "pd_prevista": [3., 5.], "desemprego_d12": [-1., 1.], "atividade": [2., -1.],
+                      "spread_d12": [0., 1.]})
+    assert all(ic.aceite(m, prob).values())
+    assert not ic.aceite(m.assign(pd_prevista=[5., 3.]), prob)["pd_mais_alta"]
+    assert not ic.aceite(m, prob.assign(crise=0.))["inclui_2015_16"]

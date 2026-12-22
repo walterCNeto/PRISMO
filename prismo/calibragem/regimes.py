@@ -1,12 +1,17 @@
 """Modelo macro com regimes: índice de estresse, Markov switching, VAR por regime e simulador mensal.
 
-1. Índice de estresse: 1º componente principal das variáveis padronizadas de `variaveis_indice`, orientado para que
-   atividade mais fraca signifique mais estresse.
-2. Markov switching (média e variância por regime) no índice, com 2 e 3 regimes. Escolha: menor BIC entre os modelos
-   interpretáveis, isto é, em que o regime de maior média é minoritário (até 35% dos meses). Regimes em ordem de média.
+1. Índice de estresse. Padrão: índice de crédito, o macro pesado pelo efeito na PD agregada (indice_credito.py). Variantes de
+   sensibilidade: 1º componente principal das variáveis padronizadas, orientado para que atividade mais fraca signifique mais
+   estresse.
+2. Markov switching (média e variância por regime) no índice. Escolha: menor BIC entre os modelos interpretáveis, isto é, em que
+   o regime de maior média é minoritário (até 35% dos meses). No índice de crédito, com 2, 3 e 4 regimes, o pior regime também
+   precisa cumprir o critério de aceite (PD agregada mais alta, desemprego e spread em alta, atividade em queda, 2015-16 incluído), e
+   o 4º regime só entra se isolar o choque com estímulo de 2020. Regimes em ordem de média.
 3. VAR(p) por regime por mínimos quadrados ponderados pelas probabilidades suavizadas, com p até 3 pelo BIC. Como a
    crise tem poucos meses, as defasagens de cada regime são encolhidas para o VAR agrupado (equivalente a
    `encolhimento_var` observações) e o raio espectral é limitado; médias e covariâncias são próprias de cada regime.
+   No índice de crédito, o intercepto é c_r = (I - ΣA_l)·μ_r: a trajetória converge à média do regime. Com o intercepto de mínimos
+   quadrados, a persistência alta faz a expansão simulada chegar a juro, spread e PD maiores que os da crise.
 4. Simulador: sorteia a cadeia de regimes e propaga o VAR do regime do mês. Com âncora no Focus, a trajetória média passa
    pelas medianas anuais: soma-se a todas as trajetórias um deslocamento determinístico (o ajuste de intercepto
    equivalente), linear entre âncoras; depois da última, ele decai com a persistência dominante do VAR médio.
@@ -17,19 +22,20 @@ O spread de corporativos da América Latina é só variável de apoio (correlaç
 from __future__ import annotations
 
 import warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
 from statsmodels.tsa.regime_switching.markov_regression import MarkovRegression
 
-from prismo.calibragem import paralelo
+from prismo.calibragem import indice_credito, paralelo
 from prismo.calibragem.config import Regimes
 from prismo.calibragem.conjunto import ConjuntoParametros
+from prismo.calibragem.estat import pd_anual
 from prismo.calibragem.macro import NUCLEO
 
 CRISES = {"2008-09": ("2008-10", "2009-09"), "2015-16": ("2015-01", "2016-12"), "2020": ("2020-03", "2020-12")}
-NOMES = {2: ["normal", "crise"], 3: ["expansão", "normal", "crise"]}
+NOMES = {2: ["normal", "crise"], 3: ["expansão", "normal", "crise"], 4: ["expansão", "normal", "alerta", "crise"]}
 MAX_CRISE = 0.35
 PISOS = {"desemprego": 2.0}
 
@@ -366,8 +372,76 @@ def _wilson(p: float, n: float) -> tuple[float, float]:
     return max(min(m - d, p), 0.0), min(max(m + d, p), 1.0)
 
 
+def convergir_a_media(var: VarRegimes) -> VarRegimes:
+    """Troca o intercepto de cada regime por (I - ΣA_l)·μ_r."""
+    K = len(var.variaveis)
+    B = np.eye(K) - var.A.reshape(len(var.A), K, var.p, K).sum(axis=2)
+    return replace(var, c=np.einsum("rij,rj->ri", B, var.medias), ep_c=np.sqrt(np.einsum("rij,rj->ri", B ** 2, var.ep_medias ** 2)))
+
+
+def estimar_credito(cfg: Regimes, macro: pd.DataFrame, semente: int, coefs: pd.DataFrame, pd_celula: pd.DataFrame,
+                    pd_mensal: pd.DataFrame) -> dict:
+    """O mesmo que `estimar`, com o índice de crédito, 2 a 4 regimes e o critério de aceite."""
+    y, cargas = indice_credito.indice(macro, coefs, pd_celula, cfg.inicio, cfg.lambda_hp)
+    w = indice_credito.pesos_celulas(pd_celula)
+    prevista = indice_credito.pd_agregada(coefs, w, indice_credito._completar_spreads(macro))
+    observada = pd_observada(pd_mensal)
+    modelos = paralelo.mapear(ajustar_markov, [(y, k, semente) for k in (2, 3, 4)])
+    linhas = []
+    for m in modelos:
+        md = indice_credito.medias_por_regime(m.suavizadas, macro, prevista, observada)
+        ok = indice_credito.aceite(md, m.suavizadas)
+        linhas.append({"regimes": m.k, "bic": m.bic, "aic": m.aic, "fracao_crise": m.suavizadas.iloc[:, -1].mean(),
+                       "crises_identificadas": int(conferir_crises(m.suavizadas).identificada.sum()), **ok, "aceite": all(ok.values()),
+                       "separa_estimulo": indice_credito.separa_estimulo(md, m.suavizadas) if m.k == 4 else True})
+    sel = pd.DataFrame(linhas)
+    bons = [m for m, r in zip(modelos, sel.itertuples()) if r.aceite and r.separa_estimulo]
+    if not bons:
+        raise ValueError(f"nenhum modelo de regimes cumpre o aceite do pior regime de crédito:\n{sel.to_string()}")
+    m = escolher(bons)
+    dados = macro[NUCLEO]
+    var = ajustar_var(dados[dados.index >= pd.Period(cfg.inicio, "M")], m.suavizadas,
+                      cfg.model_copy(update={"encolhimento_var": cfg.encolhimento_var_credito}))
+    return {"y": y, "cargas": cargas, "expl": np.nan, "m": m, "sel": sel.assign(escolhido=[x is m for x in modelos]),
+            "var": convergir_a_media(var), "prevista": prevista, "observada": observada}
+
+
+def pd_observada(pd_mensal: pd.DataFrame) -> pd.Series:
+    """PD anual agregada das séries de default (média das células pela carteira do mês)."""
+    d = pd_mensal[~pd_mensal.celula.str.endswith("|TOTAL")]
+    d = d.assign(mes=pd.PeriodIndex(d.mes.astype(str), freq="M"), num=pd_anual(d.pd_mensal) * d.carteira_ativa)
+    g = d.groupby("mes")[["num", "carteira_ativa"]].sum()
+    return g.num / g.carteira_ativa
+
+
+def simular_por_regime(e: dict, macro: pd.DataFrame, pontes: pd.DataFrame, coefs: pd.DataFrame, w: pd.Series, semente: int,
+                       n: int = 1000, meses: int = 36) -> pd.DataFrame:
+    """Trajetória média com cada regime imposto desde a data-base: médias dos meses 13 a 24 e PD agregada por ano."""
+    var, m = e["var"], e["m"]
+    H, I, linhas = macro[var.variaveis].dropna().to_numpy(float)[-var.p:], np.eye(m.k), []
+    for r, nome in enumerate(m.nomes):
+        Y, _ = simular(var, I, np.broadcast_to(H, (n, *H.shape)), np.broadcast_to(I[r], (n, m.k)), meses, np.random.default_rng(semente))
+        q = projetar_macro(macro, Y.mean(axis=0), var.variaveis, pontes)
+        p = 100 * indice_credito.pd_agregada(coefs, w, q).iloc[-meses:]
+        linhas.append({"regime": nome, **{v: float(Y[:, 12:24, k].mean()) for k, v in enumerate(var.variaveis)},
+                       **{f"pd_ano_{a + 1}": float(p.iloc[12 * a: 12 * a + 12].mean()) for a in range(meses // 12)}})
+    return pd.DataFrame(linhas)
+
+
+def projetar_macro(macro: pd.DataFrame, media: np.ndarray, variaveis: list[str], pontes: pd.DataFrame) -> pd.DataFrame:
+    """História mais uma trajetória (meses x K), com os spreads por modalidade pelas pontes."""
+    q = pd.DataFrame(media, columns=variaveis, index=pd.period_range(macro.index[-1] + 1, periods=len(media), freq="M"))
+    for c, g in pontes.groupby("serie"):
+        b, s, x = g.set_index("termo").coeficiente, float(macro[c].dropna().iloc[-1]), []
+        for r in q.itertuples():
+            s = b.constante + b.spread * r.spread + b.selic_real * r.selic_real + b.ar1 * s
+            x.append(s)
+        q[c] = x
+    return pd.concat([macro.ffill(), q])
+
+
 def estimar(cfg: Regimes, macro: pd.DataFrame, semente: int) -> dict:
-    """Índice, modelos de regime, o escolhido e o VAR por regime."""
+    """Variante por componente principal: índice, modelos de regime, o escolhido e o VAR por regime."""
     y, cargas, expl = indice_estresse(macro, cfg)
     modelos = [ajustar_markov(y, k, semente) for k in (2, 3)]
     m = escolher(modelos)
@@ -383,7 +457,8 @@ def registrar(conj: ConjuntoParametros, M: str, e: dict) -> pd.DataFrame:
     """Parâmetros do índice, dos regimes e do VAR no módulo `M`; devolve os coeficientes do VAR em tabela."""
     y, cargas, m, var = e["y"], e["cargas"], e["m"], e["var"]
     for r in cargas.itertuples():
-        conj.parametro(M, "carga_indice", r.variavel, r.carga, len(y), "1º componente principal; bootstrap em blocos de 24 meses",
+        conj.parametro(M, "carga_indice", r.variavel, r.carga, len(y), "efeito de um desvio-padrão no logit da PD agregada "
+                       "(satélites, peso da carteira)" if "serie_macro" in cargas else "1º componente principal; bootstrap em blocos de 24 meses",
                        erro_padrao=r.erro_padrao)
     for i, a in enumerate(m.nomes):
         met = "Markov switching (statsmodels), média e variância por regime"
@@ -423,7 +498,7 @@ def tabelas_variantes(estimados: dict[str, dict], coefs: dict[str, pd.DataFrame]
         m, var = e["m"], e["var"]
         ep = episodios(m.suavizadas)
         out["resumo"].append(pd.DataFrame([{
-            "variante": v, "padrao": v == padrao, "variaveis": ", ".join(e["cargas"].variavel), "regimes": m.k, "defasagens_var": var.p,
+            "variante": v, "padrao": v == padrao, "variaveis": ", ".join(dict.fromkeys(e["cargas"].get("serie_macro", e["cargas"].variavel))), "regimes": m.k, "defasagens_var": var.p,
             "variancia_explicada": e["expl"], "fracao_crise": m.suavizadas.iloc[:, -1].mean(),
             "interpretavel": bool(m.suavizadas.iloc[:, -1].mean() <= MAX_CRISE),
             "crises_identificadas": int(conferir_crises(m.suavizadas).identificada.sum()), "duracao_crise_meses": m.duracao[-1],
@@ -464,11 +539,13 @@ def carregar_variante(tabelas: dict[str, pd.DataFrame], nome: str) -> tuple[VarR
 def calibrar(cfg: Regimes, macro: pd.DataFrame, conj: ConjuntoParametros, focus_vigente: pd.DataFrame,
              cambio_mensal: pd.Series, apoio: pd.Series | None = None) -> dict:
     M, base = "regimes", pd.Period(conj.data_base, "M")
-    e = estimar(cfg, macro, conj.semente)
+    coefs_sat, pdc = conj.tabelas["satelites_coeficientes"], conj.tabelas["pd_celula"]
+    padrao, credito = cfg.indice_padrao, cfg.indice_padrao == "credito"
+    e = (estimar_credito(cfg, macro, conj.semente, coefs_sat, pdc, conj.tabelas["pd_celula_mensal"]) if credito else
+         estimar(cfg.model_copy(update={"variaveis_indice": cfg.variantes_indice[padrao]}), macro, conj.semente))
     y, cargas, expl, m, sel, var = (e[k] for k in ("y", "cargas", "expl", "m", "sel", "var"))
     coefs = registrar(conj, M, e)
     dados = macro[NUCLEO]
-    padrao = next((k for k, v in cfg.variantes_indice.items() if v == cfg.variaveis_indice), "padrao")
     outras = {k: v for k, v in cfg.variantes_indice.items() if k != padrao}
     est_v = {padrao: e} | dict(zip(outras, paralelo.mapear(estimar, [
         (cfg.model_copy(update={"variaveis_indice": v}), macro, conj.semente) for v in outras.values()])))
@@ -486,6 +563,15 @@ def calibrar(cfg: Regimes, macro: pd.DataFrame, conj: ConjuntoParametros, focus_
     if apoio is not None:
         c = pd.concat([y, apoio], axis=1, join="inner").dropna()
         apoio_txt = float(c.iloc[:, 0].corr(c.iloc[:, 1])) if len(c) > 3 else np.nan
+    if credito:
+        w = indice_credito.pesos_celulas(pdc)
+        partes = [indice_credito.medias_por_regime(x["m"].suavizadas, macro, e["prevista"], e["observada"]).assign(indice=k)
+                  for k, x in est_v.items()]
+        sim = simular_por_regime(e, macro, pontes, coefs_sat, w, conj.semente)
+        conj.tabelas |= {"regimes_medias_credito": pd.concat(partes, ignore_index=True), "regimes_simulados": sim}
+        for r in sim.itertuples():
+            conj.parametro(M, "pd_agregada_ano_2", r.regime, r.pd_ano_2, 1000, "satélites na trajetória média com o regime imposto (%); intervalo "
+                           "entre o 1º e o 3º ano", ic=(min(r.pd_ano_1, r.pd_ano_2, r.pd_ano_3), max(r.pd_ano_1, r.pd_ano_2, r.pd_ano_3)))
     fr = np.stack([(est == r).mean(axis=0) for r in range(m.k)], axis=1)
     conj.tabelas |= {
         "indice_estresse": m.suavizadas.add_prefix("prob_").assign(indice=y).rename_axis("mes").reset_index().astype({"mes": str}),
@@ -505,11 +591,22 @@ def calibrar(cfg: Regimes, macro: pd.DataFrame, conj: ConjuntoParametros, focus_
         "cobertura_12m": cob, "cobertura_12m_detalhe": det,
         "apoio_externo": pd.DataFrame([{"serie": "spread de corporativos da América Latina", "uso": "apoio, fora das estimações",
                                         "correlacao_com_indice": apoio_txt}])}
-    conj.premissa(f"Índice de estresse com {', '.join(cfg.variaveis_indice)} desde {cfg.inicio}: premissa assumida. O conjunto padrão foi "
-                  "escolhido, entre os testados na sessão 3a, por separar as três crises conhecidas; a coincidência com essas datas não é "
-                  f"teste independente. As {len(est_v)} variantes ficam no conjunto, cada uma com seus regimes e VAR, para o motor.")
+    if credito:
+        conj.premissa("Índice de estresse de crédito: macro pesado pelo efeito na PD agregada (coeficientes dos satélites com as defasagens, "
+                      "média pela carteira). Desemprego, Selic real e spreads entram como desvio da tendência HP "
+                      f"(λ = {cfg.lambda_hp:g}): em nível, o juro real domina e o pior regime vira 2005-07, sem PD observada.")
+        conj.premissa("Regimes: a transformação do índice e o número de regimes foram escolhidos para o pior regime cumprir o critério de aceite "
+                      "(PD agregada mais alta, desemprego e spread em alta, atividade em queda, 2015-16 incluído); cumprir o critério não é teste "
+                      "independente. O 4º regime só entraria se isolasse o choque com estímulo de 2020.")
+        conj.premissa("Regimes: 2008-09 e 2020 deixam de ser crise de crédito, porque o estímulo segurou a PD; o VaR nas variantes por "
+                      "componente principal cobre essa leitura.")
+        conj.premissa(f"VAR do índice de crédito: encolhido com peso de {cfg.encolhimento_var_credito:g} observações e com intercepto que leva à "
+                      "média observada de cada regime.")
+        conj.premissa(f"Variantes do índice: além do de crédito, as {len(est_v) - 1} por componente principal da sessão 3a (lista recuperada da "
+                      "transcrição daquela sessão e conferida: completa), cada uma com seus regimes e VAR. A '3var' era o índice padrão "
+                      "até a sessão 3b, escolhida por separar as crises conhecidas.")
     conj.premissa(f"Regime de crise interpretável = o de maior média do índice, presente em até {MAX_CRISE:.0%} dos meses.")
-    conj.premissa(f"VAR do regime encolhido para o VAR agrupado com peso de {cfg.encolhimento_var:g} observações; raio espectral "
+    conj.premissa(f"VAR do regime nas variantes: encolhido para o VAR agrupado com peso de {cfg.encolhimento_var:g} observações; raio espectral "
                   f"limitado a {cfg.raio_maximo:g}; desemprego simulado com piso de {PISOS['desemprego']:g}%.")
     conj.premissa("Os regimes seguem uma cadeia exógena: a trajetória macro simulada não altera a probabilidade de transição.")
     conj.premissa("Focus: IPCA, Selic e câmbio em dezembro; PIB anual como variação em 12 meses da atividade em dezembro; variáveis "

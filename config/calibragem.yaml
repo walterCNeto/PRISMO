@@ -86,13 +86,17 @@ validacao:
   meses_evento: 36             # companhia fora da população depois de um evento
 regimes:
   inicio: 2004-01
+  indice_padrao: credito       # macro pesado pelo efeito na PD agregada; as variantes abaixo são sensibilidade
+  lambda_hp: 129600            # ciclo HP das séries em nível (desemprego, Selic real, spreads)
+  encolhimento_var_credito: 72 # meses equivalentes; o VAR do índice de crédito converge à média de cada regime
   variaveis_indice: [atividade, desemprego_d12, cambio]
   max_p: 3
   encolhimento_var: 24         # observações equivalentes puxando o VAR do regime para o VAR agrupado
   raio_maximo: 0.985
   simulacoes: 5000
   horizonte: 60
-  # os seis conjuntos testados na sessão 3a; "3var" é o padrão (variaveis_indice)
+  # Os seis conjuntos testados na sessão 3a por componente principal, conferidos em 22/12/2026 com o código da transcrição daquela
+  # sessão (17b2b706, chamadas go([...]); lá, desemprego_d12 = desemp_d12): completos. "3var" foi o padrão até a sessão 3b.
   variantes_indice:
     nivel: [atividade, desemprego, selic_real, ipca, cambio, icbr]
     d12: [atividade, desemprego_d12, selic_real, ipca, cambio, icbr]

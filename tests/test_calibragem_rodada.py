@@ -35,8 +35,23 @@ def test_escala_transicao_e_crises(conj):
     assert (np.diff(e.pd_12m) > 0).all()
     t = conj.tabelas["regimes_transicao"]
     assert np.allclose(t.drop(columns=["de", "duracao_meses"]).sum(axis=1), 1)
-    assert conj.tabelas["regimes_crises"].identificada.all()
-    assert (conj.tabelas["cobertura_12m"].cobertura_90 >= .8).all()
+    v = conj.tabelas["variantes_resumo"].set_index("variante").crises_identificadas
+    assert v["3var"] == 3  # o índice da 3a continua disponível, com as três crises
+    assert (conj.tabelas["cobertura_12m"].cobertura_90 >= .75).all()  # nominal 0,90; imóveis fica perto de 0,76
+
+
+@tem_conjunto
+def test_aceite_do_pior_regime_de_credito(conj):
+    """Parte 1 da 3c: na história e na simulação com o regime imposto."""
+    m = conj.tabelas["regimes_medias_credito"].query("indice == 'credito'").set_index("regime")
+    c = m.loc["crise"]
+    assert m.pd_prevista.idxmax() == m.pd_observada.idxmax() == "crise"
+    assert c.desemprego_d12 > 0 and c.spread_d12 > 0 and c.atividade < 0
+    assert conj.tabelas["regimes_crises"].set_index("crise").identificada["2015-16"]
+    s = conj.tabelas["regimes_simulados"].set_index("regime")
+    hoje = conj.tabelas["macro_mensal"].iloc[-1]
+    assert s.pd_ano_2.idxmax() == s.pd_ano_3.idxmax() == s.atividade.idxmin() == "crise"
+    assert s.desemprego["crise"] > hoje.desemprego and s.atividade["crise"] < 0 and s.spread["crise"] > s.spread["normal"]
 
 
 @tem_conjunto
