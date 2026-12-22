@@ -8,8 +8,9 @@ import pandas as pd
 from prismo.calibragem import relatorio as R
 from prismo.calibragem import sensibilidades
 
-TABELAS = ["regimes_medias_credito", "regimes_simulados", "fator_residual", "fator_residual_resumo", "fator_residual_cobertura", "correlacao_filme_antes",
-           "correlacao_celulas_blocos_antes", "correlacao_motor_antes", "sensibilidade_correlacao_pf", "sensibilidade_correlacao_pj", "ccf_vigencia",
+TABELAS = ["regimes_medias_credito", "regimes_simulados", "fator_residual", "fator_residual_resumo", "fator_residual_cobertura", "correlacao_filme_residual_cobertura",
+           "correlacao_celulas_blocos_residual_cobertura", "correlacao_motor_residual_cobertura", "elasticidade_encolhida",
+           "satelites_coeficientes_elasticidade_encolhida", "sensibilidade_correlacao_pf", "sensibilidade_correlacao_pj", "ccf_vigencia",
            "lgd_checagem_debentures", "pd_celula_salto_estimado", "satelites_coeficientes_salto_estimado"]
 ANTERIOR = "3var"
 
@@ -21,8 +22,8 @@ def fig_residual(t):
     for ax, q, tit in zip(eixos, (pj, pf), ("PJ", "PF")):
         y = np.arange(len(q))
         ax.hlines(y, q.ic_inf.clip(lower=5e-4), q.ic_sup, color=R.CLARO, lw=2)
-        ax.plot(q.rho_antes.clip(lower=5e-4), y, "o", mfc="white", mec=R.PRETO, ms=4.5, label="Antes: ajuste dentro da amostra")
-        ax.plot(q.rho, y, "o", color=R.PRETO, ms=4.5, label="Depois: cobertura condicional (barra: intervalo de 95%)")
+        ax.plot(q.rho_antes.clip(lower=5e-4), y, "o", mfc="white", mec=R.PRETO, ms=4.5, label="Padrão: resíduo dentro da amostra")
+        ax.plot(q.rho, y, "o", color=R.PRETO, ms=4.5, label="residual_cobertura (barra: intervalo de 95%)")
         ax.set_yticks(y, q.celula.str[3:].str.replace("|", " · ", regex=False), fontsize=7)
         ax.set_ylim(-0.7, len(q) - 0.3)
         R._log_pct(ax, "x")
@@ -58,27 +59,34 @@ def resumo_regimes(t) -> list[str]:
 
 
 def resumo_residual(t) -> list[str]:
-    return ["## Fator residual pela cobertura condicional", "",
-            "- O erro dos testes condicionais de 2015-16 e 2020-21 entra como risco sistêmico. `antes` = resíduo dentro da amostra.", "",
-            _tab(t["fator_residual_resumo"], {"tipo_pessoa": "Pessoa", "celulas": "Células", "rho_antes": "ρ antes", "rho_depois": "ρ depois",
-                                              "rho_antes_mediana": "ρ antes, mediana", "rho_depois_mediana": "ρ depois, mediana", "rho_depois_minimo": "Mínimo",
-                                              "rho_depois_maximo": "Máximo", "encolhimento": "Encolhimento", "multiplicador": "Multiplicador",
-                                              "pd_mediana": "PD mediana", "pd_media": "PD média"}), "",
+    g = t["correlacao_motor"].query("porte == 'Grande'")
+    e = t["elasticidade_encolhida"]
+    return ["## Fator residual e leitura da PD do satélite", "",
+            "- A PD do satélite é a **média** condicional ao macro, não a mediana: o fator residual não muda a perda esperada.",
+            "- Padrão: correlação residual do filme (resíduo dentro da amostra), com o piso dos retornos de ativo nas PJ grandes. O filme supera o piso em "
+            f"{int((g.rho_condicional > g.rho_retornos_de_ativo).sum())} de {len(g)} seções.",
+            "- Sensibilidade `residual_cobertura`: padrão da sessão 3c, revertido porque em 2015-16 o satélite superestimou a PD.", "",
+            _tab(t["fator_residual_resumo"], {"tipo_pessoa": "Pessoa", "celulas": "Células", "rho_antes": "ρ padrão (filme)", "rho_depois": "ρ residual_cobertura",
+                                              "rho_antes_mediana": "ρ padrão, mediana", "rho_depois_mediana": "ρ residual_cobertura, mediana"}), "",
             _tab(t["fator_residual_cobertura"].fillna({"cobertura_agregada": np.nan}).astype(object).where(lambda d: d.notna(), "–"),
-                 {"janela": "Janela", "pessoa": "Pessoa", "antes": "Cobertura antes", "depois": "Cobertura depois", "cobertura_simulada": "Simulada",
+                 {"janela": "Janela", "pessoa": "Pessoa", "antes": "Cobertura, padrão", "depois": "Cobertura, residual_cobertura",
                   "cobertura_agregada": "PD agregada no intervalo", "agregada_abaixo": "Realizada abaixo", "agregada_acima": "Realizada acima"}), "",
-            "Correlação residual entre células, antes e depois:", "",
-            _tab(t["correlacao_celulas_blocos_antes"].merge(t["correlacao_celulas_blocos"], on="bloco", suffixes=("_a", "_d")),
-                 {"bloco": "Bloco", "correlacao_media_a": "Antes", "erro_padrao_a": "Erro-padrão", "correlacao_media_d": "Depois", "erro_padrao_d":
-                  "Erro-padrão (depois)"}), ""]
+            "Correlação residual entre células:", "",
+            _tab(t["correlacao_celulas_blocos"].merge(t["correlacao_celulas_blocos_residual_cobertura"], on="bloco", suffixes=("_a", "_d")),
+                 {"bloco": "Bloco", "correlacao_media_a": "Padrão", "erro_padrao_a": "Erro-padrão", "correlacao_media_d": "residual_cobertura",
+                  "erro_padrao_d": "Erro-padrão (sensibilidade)"}), "",
+            "Sensibilidade `elasticidade_encolhida`: coeficientes macro vezes a razão entre a variação realizada e a prevista da PD em 2015-16.", "",
+            _tab(e.assign(variacao_realizada=100 * e.variacao_realizada, variacao_prevista=100 * e.variacao_prevista),
+                 {"tipo_pessoa": "Pessoa", "variacao_realizada": "Realizada (p.p.)", "variacao_prevista": "Prevista (p.p.)", "razao": "Razão", "fator":
+                  "Fator, em [0,250; 1,000]"}), ""]
 
 
 def resumo_final(t) -> list[str]:
     pj = t["sensibilidade_correlacao_pj"].assign(faixa=lambda d: np.where(d.dentro_da_faixa, "sim", "não"),
                                                       rho_motor=lambda d: d.rho_motor.astype(object).where(d.rho_motor.notna(), "–"))
     return ["## Sensibilidades obrigatórias do motor", "", "Correlação de PF pela fórmula de varejo de Basileia:", "",
-            _tab(t["sensibilidade_correlacao_pf"], {"celula": "Célula", "classe": "Classe", "rho_basileia": "Basileia", "rho_motor": "Motor", "rho_motor_antes":
-                                                    "Motor, antes da cobertura"}), "",
+            _tab(t["sensibilidade_correlacao_pf"], {"celula": "Célula", "classe": "Classe", "rho_basileia": "Basileia", "rho_motor": "Motor", "rho_residual_cobertura":
+                                                    "residual_cobertura"}), "",
             "Correlação PJ (Grande) contra a faixa de Basileia, 0,120 a 0,240:", "",
             _tab(pj, {"secao": "Seção", "rho": "Estimada", "rho_crise": "Crise", "rho_basileia": "Basileia na PD média", "faixa": "Dentro da faixa",
                       "rho_motor": "Motor, dado o macro"}), "",

@@ -82,7 +82,7 @@ def fig_correlacao_pj(t):
 
 
 def fig_correlacao_filme(t):
-    d = t["correlacao_filme_antes"]
+    d = t["correlacao_filme"]
     pf = d[(d.tipo_pessoa == "PF") & (d.celula != "PF|TOTAL")].sort_values("rho_total")
     pj = d[(d.tipo_pessoa == "PJ") & ~d.celula.str.endswith(("TOTAL", "Grande"))].sort_values("rho_total")
     f, eixos = plt.subplots(2, 1, figsize=(7, 10.5), height_ratios=[len(pj), len(pf) + 2], constrained_layout=True)
@@ -212,7 +212,7 @@ def resumo_dependencia(t) -> list[str]:
     sec = d[d.secao != "agregado"]
     fora = sec[~sec.dentro_da_faixa]
     ac = t["correlacao_pj_acoplamento"].drop_duplicates("fator").set_index("fator").r2
-    f = t["correlacao_filme_antes"]
+    f = t["correlacao_filme"]
     f = f[~f.celula.str.endswith("|TOTAL")]
     return ["## Correlação de ativos PJ (listadas)", "",
             f"- Agregado {n(ag.rho)} (erro-padrão {n(ag.ep_geral)}); crise {n(ag.rho_crise)}, fora da crise {n(ag.rho_fora_da_crise)}; diferença "
@@ -223,14 +223,14 @@ def resumo_dependencia(t) -> list[str]:
             _tab(d, {"secao": "Seção", "companhias": "Companhias", "peso_proprio": "Peso próprio", "rho": "Geral", "ep_geral": "Erro-padrão",
                      "rho_crise": "Crise", "rho_fora_da_crise": "Fora da crise", "rho_macro": "Parte macro", "rho_residual": "Parte residual",
                      "rho_basileia": "Basileia na PD média"}), "",
-            "## Correlação pelo filme", "", "Partição dentro da amostra, antes do ajuste pela cobertura condicional:", "",
+            "## Correlação pelo filme", "", "Partição dentro da amostra:", "",
             f"- A soma macro + residual simulada cai no intervalo da total em {int(f.reproduz.sum())} de {len(f)} células; os intervalos são largos "
             f"(em média {n(f.n_ef.mean())} anos efetivos). Fora: {', '.join(f[~f.reproduz].celula) or 'nenhuma'}.",
-            "- Médias ponderadas pela carteira; o motor usa a condicional da seção seguinte.", "",
+            "- Médias ponderadas pela carteira; o motor usa a condicional, com o piso dos retornos de ativo nas grandes.", "",
             _tab(t["correlacao_filme_resumo"], {"tipo_pessoa": "Pessoa", "porte": "Porte", "celulas": "Células", "rho_total": "Total", "rho_macro": "Macro",
                                                 "rho_residual": "Residual", "rho_condicional": "Condicional", "rho_simulado": "Total simulada",
                                                 "rho_total_mediana": "Total, mediana"}), "",
-            "Correlação entre células, depois do ajuste:", "",
+            "Correlação residual entre células:", "",
             _tab(b, {"bloco": "Bloco", "correlacao_media": "Média", "erro_padrao": "Erro-padrão", "intensidade": "Encolhimento", "minima": "Mínima",
                      "maxima": "Máxima"}), ""]
 

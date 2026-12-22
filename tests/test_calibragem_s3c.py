@@ -170,3 +170,12 @@ def test_modulos_da_3c_sao_reprodutiveis():
     y, _ = ic.indice(m, co, pdc, "2004-01", 129600)
     a, b = (regimes.ajustar_markov(y, 2, 42, buscas=5) for _ in range(2))
     assert np.array_equal(a.suavizadas, b.suavizadas) and a.bic == b.bic
+
+
+def test_elasticidade_encolhida_preserva_o_nivel_medio():
+    from prismo.calibragem import satelites
+    m = _macro(np.random.default_rng(5))
+    co = _coefs(("PF|a", "constante", 0, -4.), ("PF|a", "desemprego", 1, .2), ("PF|a", "atividade", 0, -.2)).assign(n=100, erro_padrao=.1)
+    e = satelites.encolher_elasticidade(co, m, {"PF": .25, "PJ": .5})
+    z = [np.log(p / (1 - p)).iloc[-100:] for p in (satelites.prever_pd(c, m, "PF|a") for c in (co, e))]
+    assert z[0].mean() == pytest.approx(z[1].mean()) and z[1].std() == pytest.approx(.25 * z[0].std())

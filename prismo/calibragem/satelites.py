@@ -250,3 +250,45 @@ def prever_pd(coefs: pd.DataFrame, macro: pd.DataFrame, celula: str) -> pd.Serie
     for r in c[c.variavel != "constante"].itertuples():
         z = z + r.coeficiente * macro[r.serie_macro].shift(r.defasagem)
     return 1 / (1 + np.exp(-z))
+
+
+ELASTICIDADE = "elasticidade_encolhida"
+
+
+def razao_variacao(mensal: pd.DataFrame, pd_mensal: pd.DataFrame, janela: str = "2015-2016", meses: int = 3) -> pd.DataFrame:
+    """Por tipo de pessoa, variação realizada e prevista da PD agregada na janela: média dos últimos `meses` menos a dos primeiros."""
+    d = mensal[(mensal.janela == janela) & ~mensal.celula.str.endswith("|TOTAL")]
+    w = pd_mensal[["celula", "mes", "carteira_ativa"]].astype({"mes": str})
+    d = d.merge(w, on=["celula", "mes"]).assign(tipo_pessoa=lambda x: x.celula.str[:2])
+    for v in ("realizada", "prevista"):
+        d[v] = d[v] * d.carteira_ativa
+    g = d.groupby(["tipo_pessoa", "mes"])[["realizada", "prevista", "carteira_ativa"]].sum()
+    g = g[["realizada", "prevista"]].div(g.carteira_ativa, axis=0)
+    v = g.groupby(level=0).apply(lambda x: x.sort_index().iloc[-meses:].mean() - x.sort_index().iloc[:meses].mean())
+    return v.add_prefix("variacao_").assign(razao=v.realizada / v.prevista).reset_index()
+
+
+def encolher_elasticidade(coefs: pd.DataFrame, macro: pd.DataFrame, fator: dict[str, float]) -> pd.DataFrame:
+    """Coeficientes macro vezes o fator do tipo de pessoa; a constante preserva o logit médio nos últimos n meses da estimação."""
+    c = coefs.copy()
+    k = c.celula.str[:2].map(fator)
+    var = c.variavel != "constante"
+    nivel = pd.Series([0.0 if r.variavel == "constante" else r.coeficiente * float(macro[r.serie_macro].ffill().shift(r.defasagem).iloc[-int(r.n):].mean())
+                       for r in c.itertuples()], index=c.index).groupby(c.celula).transform("sum")
+    c.loc[var, ["coeficiente", "erro_padrao"]] = c.loc[var, ["coeficiente", "erro_padrao"]].mul(k[var], axis=0)
+    c.loc[~var, "coeficiente"] += ((1 - k) * nivel)[~var]
+    return c
+
+
+def sensibilidade_elasticidade(macro: pd.DataFrame, conj: ConjuntoParametros, limites: tuple[float, float] = (0.25, 1.0)) -> None:
+    r = razao_variacao(conj.tabelas["teste_condicional_mensal"], conj.tabelas["pd_celula_mensal"])
+    r["fator"] = r.razao.clip(*limites)
+    for x in r.itertuples():
+        conj.parametro(ELASTICIDADE, "fator", x.tipo_pessoa, x.fator, 24, "variação realizada / prevista da PD em 2015-16, limitada; intervalo = limites",
+                       ic=limites)
+    conj.tabelas |= {ELASTICIDADE: r, f"satelites_coeficientes_{ELASTICIDADE}": encolher_elasticidade(
+        conj.tabelas["satelites_coeficientes"], macro, r.set_index("tipo_pessoa").fator.to_dict())}
+    conj.premissa("Sensibilidade elasticidade_encolhida: coeficientes macro dos satélites vezes a razão entre a variação realizada e a prevista da PD agregada "
+                  "em 2015-16 (média dos 3 últimos meses menos a dos 3 primeiros), limitada a [0,250; 1,000]: "
+                  + ", ".join(f"{x.tipo_pessoa} {x.fator:.3f} (sem limite, {x.razao:.3f})" for x in r.itertuples())
+                  + "; a constante é recentrada para manter o logit médio da amostra.")

@@ -116,6 +116,7 @@ def calibrar(cfg: CalibragemConfig, ctx: Contexto | None = None, raiz: Path | No
     correlacao_pj.calibrar(ctx, cfg.correlacao_pj, m, reg, conj)
     correlacao_filme.calibrar(cfg.correlacao_filme, est, m, reg, conj)
     fator_residual.calibrar(cfg.fator_residual, conj)
+    satelites.sensibilidade_elasticidade(m, conj)
     cenarios.calibrar(ctx, cfg.regimes, reg, sgs, conj)
     lgd.calibrar(ctx, cfg.lgd, m, reg, sgs, conj)
     ccf.calibrar(cfg.ccf, conj)

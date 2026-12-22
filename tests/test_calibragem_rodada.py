@@ -60,9 +60,25 @@ def test_cobertura_condicional_atinge_o_alvo(conj):
     c = conj.tabelas["fator_residual_cobertura"]
     assert (c.depois >= .95).all() and (c.antes < c.depois).all() and set(c.janela) == {"2015-2016", "2020-2021"}
     m = conj.tabelas["correlacao_motor"]
-    assert m.rho_condicional.between(0, 1, inclusive="neither").all() and (m.rho_condicional >= m.rho_condicional_antes - 1e-9).all()
+    assert m.rho_condicional.between(0, 1, inclusive="neither").all() and (m.rho_residual_cobertura >= m.rho_condicional - 1e-9).all()
     q = conj.tabelas["quebra_2025"]
     assert np.allclose(q.correcao_logit, q.salto_local_logit) and "satelites_coeficientes_salto_estimado" in conj.tabelas
+
+
+@tem_conjunto
+def test_parte_0_da_4a(conj):
+    """Padrão = filme anterior à 3c com o piso dos retornos de ativo; as duas sensibilidades no conjunto; PD do satélite = média."""
+    t = conj.tabelas
+    m, f = t["correlacao_motor"], t["fator_residual"].set_index("celula").rho_antes
+    g = m[m.porte == "Grande"]
+    assert np.allclose(g.rho_condicional, np.maximum(g.rho_retornos_de_ativo, f.reindex(g.celula).to_numpy()))
+    r = m[m.porte != "Grande"]
+    assert np.allclose(r.rho_condicional, f.reindex(r.celula).to_numpy())
+    e = t["elasticidade_encolhida"]
+    assert e.fator.between(.25, 1).all() and np.allclose(e.fator, e.razao.clip(.25, 1)) and (e.variacao_prevista > e.variacao_realizada).all()
+    a, b = (t[k][lambda d: d.variavel != "constante"] for k in ("satelites_coeficientes", "satelites_coeficientes_elasticidade_encolhida"))
+    assert np.allclose(b.coeficiente, a.coeficiente * a.celula.str[:2].map(e.set_index("tipo_pessoa").fator))
+    assert any("MÉDIA condicional" in p for p in conj.premissas)
 
 
 @tem_conjunto

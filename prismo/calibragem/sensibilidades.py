@@ -36,7 +36,7 @@ def calibrar(conj: ConjuntoParametros) -> pd.DataFrame:
             v = HABITACIONAL if classe == "habitacional" else ROTATIVO
             faixa = [v, v]
         linhas.append({"celula": x.celula, "classe": classe, "pd_12m": p, "rho_basileia": v, "ic_inf": min(faixa[0], v), "ic_sup": max(faixa[1], v),
-                       "rho_motor": x.rho_condicional, "rho_motor_antes": x.rho_condicional_antes})
+                       "rho_motor": x.rho_condicional, "rho_residual_cobertura": x.rho_residual_cobertura})
         conj.parametro(M, "rho_varejo_basileia", x.celula, v, int(r.meses[x.celula]), f"fórmula de Basileia, {classe}; intervalo pela PD da célula",
                        ic=(linhas[-1]["ic_inf"], linhas[-1]["ic_sup"]))
     pf = pd.DataFrame(linhas)
@@ -64,17 +64,17 @@ def limitacoes(t: dict[str, pd.DataFrame], n) -> list[str]:
     nome = lambda d: ", ".join(f"{rot[x.tipo_garantia]} ({n(x.lgd_base)} contra {n(x.piso_mes_0)})" for x in d.itertuples())  # noqa: E731
     lista = l[l.tipo_garantia.isin(["VEICULO", "RECEBIVEIS", "APLICACAO_FINANCEIRA"])]
     sim = t["fator_residual_cobertura"].set_index(["janela", "pessoa"])
-    r = t["fator_residual_resumo"].set_index("tipo_pessoa")
+    v = t["elasticidade_encolhida"].set_index("tipo_pessoa")
     m = t["regimes_medias_credito"].query("indice == 'credito'").set_index("regime")
     out = [f"EDF fora da amostra: só {int(e.defaults)} defaults. O resultado é conservador: {n(e.pd_prevista)} previsto contra {n(e.taxa_observada)} observado.",
            f"Ancoragem PJ: subestima em 2015-16, com {n(q.pd_prevista)} previsto contra {n(q.taxa_observada)} observado (todos os eventos).",
            f"LGD econômica abaixo do piso contábil da Res. BCB 352 no 91º dia: {nome(lista[~lista.lgd_acima_do_piso]) or 'nenhuma'}. A perda contábil usa o "
            "piso." + (f" Com valores reais, deixam de ficar abaixo: {nome(lista[lista.lgd_acima_do_piso])}." if lista.lgd_acima_do_piso.any() else ""),
            "Res. BCB 609: altera os CCFs a partir de 01/07/2027. Aplicar só no benchmark regulatório, por data.",
-           f"Fator residual: a cobertura das células é atingida por construção. A PD agregada PJ realizada fica fora do intervalo simulado em "
-           f"{n(1 - sim.cobertura_agregada[('2015-2016', 'PJ')])} dos meses de 2015-16, sempre abaixo dele: na carteira, a calibragem é conservadora.",
-           f"Fator residual: a PD média PJ passa de {n(r.pd_mediana['PJ'])} (mediana, PD do satélite) para {n(r.pd_media['PJ'])}, o que eleva a perda esperada se o "
-           "motor usar o satélite como mediana.",
+           f"Satélites: em 2015-16 superestimaram a PD. A PD agregada PJ subiu {n(100 * v.variacao_realizada['PJ'])} p.p. e a prevista, {n(100 * v.variacao_prevista['PJ'])} "
+           f"p.p. (PF: {n(100 * v.variacao_realizada['PF'])} e {n(100 * v.variacao_prevista['PF'])}). A sensibilidade `elasticidade_encolhida` corrige isso.",
+           f"Sensibilidade `residual_cobertura`: a PD agregada PJ realizada fica fora do intervalo simulado em {n(1 - sim.cobertura_agregada[('2015-2016', 'PJ')])} dos "
+           "meses de 2015-16, sempre abaixo dele.",
            f"Regimes: a PD observada na crise ({n(m.pd_observada['crise'])}%) não supera a do regime normal ({n(m.pd_observada['normal'])}%), que inclui a piora de "
            "2025-26; a implícita pelo macro supera." if m.pd_observada["crise"] < m.pd_observada["normal"] else
            "Regimes: a PD observada também é a mais alta no regime de crise.",

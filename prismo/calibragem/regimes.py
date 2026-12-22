@@ -225,19 +225,20 @@ def ajustar_var(dados: pd.DataFrame, prob: pd.DataFrame, cfg: Regimes) -> VarReg
 
 # ---------------------------------------------------------------- simulador
 def simular(var: VarRegimes, P: np.ndarray, historico: np.ndarray, prob_inicial: np.ndarray, meses: int,
-            rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+            rng: np.random.Generator | None, sorteios: tuple[np.ndarray, np.ndarray] | None = None) -> tuple[np.ndarray, np.ndarray]:
     """(trajetórias N x meses x K, regimes N x meses). `historico`: N x p x K, do mais antigo ao mais recente;
-    `prob_inicial`: N x R no mês da data-base."""
+    `prob_inicial`: N x R no mês da data-base. `sorteios` = (uniformes N x (meses + 1), normais N x meses x K) no lugar do `rng`."""
+    U, Z = sorteios if sorteios is not None else (None, None)
     N, K, R = len(historico), len(var.variaveis), len(P)
     L = np.linalg.cholesky(var.S + 1e-10 * np.eye(K))
     ac_P, ac0 = np.cumsum(P, axis=1), np.cumsum(prob_inicial, axis=1)
-    s = np.minimum((rng.random(N)[:, None] > ac0).sum(axis=1), R - 1)
+    s = np.minimum(((rng.random(N) if U is None else U[:, 0])[:, None] > ac0).sum(axis=1), R - 1)
     h = historico[:, ::-1].reshape(N, -1).copy()  # defasagem 1 primeiro
     Y, E = np.empty((N, meses, K)), np.empty((N, meses), dtype=np.int8)
     pisos = np.array([PISOS.get(v, -np.inf) for v in var.variaveis])
     for t in range(meses):
-        s = np.minimum((rng.random(N)[:, None] > ac_P[s]).sum(axis=1), R - 1)
-        z = rng.standard_normal((N, K))
+        s = np.minimum(((rng.random(N) if U is None else U[:, t + 1])[:, None] > ac_P[s]).sum(axis=1), R - 1)
+        z = rng.standard_normal((N, K)) if Z is None else Z[:, t]
         y = var.c[s] + np.einsum("nij,nj->ni", var.A[s], h) + np.einsum("nij,nj->ni", L[s], z)
         y = np.maximum(y, pisos)
         Y[:, t], E[:, t] = y, s
@@ -342,12 +343,13 @@ def pontes_spread(macro: pd.DataFrame) -> pd.DataFrame:
 
 
 def simular_spreads(pontes: pd.DataFrame, Y: np.ndarray, var: VarRegimes, macro: pd.DataFrame,
-                    rng: np.random.Generator) -> dict[str, np.ndarray]:
+                    rng: np.random.Generator | None, normais: np.ndarray | None = None) -> dict[str, np.ndarray]:
+    """`normais` (N x meses x séries, na ordem das pontes) no lugar do `rng`."""
     i, j = var.variaveis.index("spread"), var.variaveis.index("selic_real")
     out = {}
-    for col, g in pontes.groupby("serie"):
+    for k, (col, g) in enumerate(pontes.groupby("serie")):
         b = g.set_index("termo").coeficiente
-        z = rng.standard_normal(Y.shape[:2]) * g.sigma.iloc[0]
+        z = (rng.standard_normal(Y.shape[:2]) if normais is None else normais[:, :, k]) * g.sigma.iloc[0]
         s, ant = np.empty(Y.shape[:2]), np.full(len(Y), macro[col].dropna().iloc[-1])
         for t in range(Y.shape[1]):
             ant = b.constante + b.spread * Y[:, t, i] + b.selic_real * Y[:, t, j] + b.ar1 * ant + z[:, t]

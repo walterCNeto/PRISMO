@@ -49,7 +49,7 @@ correlacao_pj:
 correlacao_filme:
   piso_pd: 0.0003              # PD anual mínima no probit
   simulacoes: 500              # checagem: macro simulado + fator residual = correlação total
-fator_residual:                # erro dos testes condicionais como risco sistêmico
+fator_residual:                # sensibilidade residual_cobertura: erro dos testes condicionais como risco sistêmico
   cobertura: 0.95              # média das células, em 2015-16 e em 2020-21
   piso_pd: 0.0003
   simulacoes: 5000

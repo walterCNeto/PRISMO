@@ -1,4 +1,10 @@
-"""Fator residual calibrado pela cobertura condicional: o erro de previsão em crise entra como risco sistêmico.
+"""Fator residual do motor e a sensibilidade "residual_cobertura".
+
+Padrão: a correlação residual do filme (resíduo dentro da amostra), com o piso da correlação dos retornos de ativo nas PJ grandes.
+A PD do satélite é a média condicional ao macro: PD_cond = Φ((Φ⁻¹(PD) - √ρ·Z)/√(1-ρ)), cuja média em Z é a PD.
+
+Sensibilidade "residual_cobertura" (padrão da sessão 3c): o erro de previsão em crise entra como risco sistêmico. Ela deixou de ser o
+padrão porque em 2015-16 o satélite superestimou a PD: a cobertura baixa vinha de erro para cima, e não de cauda subestimada.
 
 Os testes condicionais (estimar até 2014 e até 2019, projetar 2015-16 e 2020-21 com o macro realizado) dão, por célula e mês,
     e_ct = Φ⁻¹(PD realizada) - Φ⁻¹(PD prevista).
@@ -11,9 +17,7 @@ A variância residual da 3b vinha do ajuste dentro da amostra e cobria pouco des
    σ_c nunca fica abaixo do desvio dentro da amostra.
 4. Entre células: correlação não centrada dos erros (o viés comum conta), encolhida para a média do bloco.
 
-A PD do satélite é a mediana condicional, como na 3b. Com σ maior, a média Φ(x̂·√(1-ρ)) se afasta da mediana e a perda esperada sobe;
-a tabela guarda as duas. Usar o satélite como média (x = (x̂ - √ρ·Z)/√(1-ρ)) preservaria a perda esperada, mas não alcança a
-cobertura na PJ com nenhum ρ.
+O ajuste da cobertura lê o satélite como mediana (`pd_mediana` e `pd_media` guardam a diferença); no motor ele é a média.
 """
 from __future__ import annotations
 
@@ -24,6 +28,8 @@ from scipy.stats import norm
 from prismo.calibragem import correlacao_filme as cf
 from prismo.calibragem.config import FatorResidual
 from prismo.calibragem.conjunto import ConjuntoParametros
+
+SENSIBILIDADE = "residual_cobertura"
 
 Z95 = 1.959964
 
@@ -105,8 +111,8 @@ def simular_cobertura(e: pd.DataFrame, sigma: pd.Series, C: pd.DataFrame, cartei
 
 
 def calibrar(cfg: FatorResidual, conj: ConjuntoParametros) -> pd.DataFrame:
-    """Substitui no conjunto a correlação residual do filme pela calibrada; a anterior fica com o sufixo `_antes`."""
-    t, M = conj.tabelas, "fator_residual"
+    """Põe o piso dos retornos de ativo na correlação padrão e grava a calibrada pela cobertura com o sufixo `_residual_cobertura`."""
+    t, M = conj.tabelas, SENSIBILIDADE
     f = t["correlacao_filme"].set_index("celula")
     e = erros(t["teste_condicional_mensal"], cfg.piso_pd)
     e = e[e.celula.isin(f.index)]
@@ -161,26 +167,37 @@ def calibrar(cfg: FatorResidual, conj: ConjuntoParametros) -> pd.DataFrame:
     alvo = motor.porte.eq(cf.GRANDE)
     q = r.set_index("celula").rho.reindex(motor.celula).to_numpy()
     maior = (alvo & (q > motor.rho_condicional)).to_numpy()
-    motor["rho_condicional_antes"] = t["correlacao_motor"].rho_condicional.to_numpy()
+    padrao = t["correlacao_motor"].copy()
+    qf = f.rho_condicional.reindex(padrao.celula).to_numpy()
+    acima = (padrao.porte.eq(cf.GRANDE) & (qf > padrao.rho_condicional)).to_numpy()
+    padrao["rho_retornos_de_ativo"] = padrao.rho_condicional.where(padrao.porte.eq(cf.GRANDE))
+    padrao.loc[acima, "fonte"] = "filme, acima do piso dos retornos de ativo"
+    padrao.loc[acima, "rho_condicional"] = qf[acima]
+    padrao.loc[acima, "rho_residual"] = qf[acima] * (1 - padrao.rho_macro[acima])
     motor.loc[maior, "fonte"] = motor.fonte[maior] + "; residual pela cobertura"
     motor.loc[maior, "rho_condicional"] = q[maior]
     motor.loc[maior, "rho_residual"] = q[maior] * (1 - motor.rho_macro[maior])
-    conj.tabelas |= {"correlacao_filme_antes": t["correlacao_filme"], "correlacao_celulas_antes": t["correlacao_celulas"],
-                     "correlacao_celulas_blocos_antes": t["correlacao_celulas_blocos"], "correlacao_motor_antes": t["correlacao_motor"],
-                     "correlacao_filme": novo, "correlacao_celulas": longa, "correlacao_celulas_blocos": blocos, "correlacao_motor": motor,
+    padrao["rho_residual_cobertura"] = motor.rho_condicional.to_numpy()
+    conj.tabelas |= {"correlacao_motor": padrao}
+    conj.tabelas |= {f"{k}_{SENSIBILIDADE}": v for k, v in (("correlacao_filme", novo), ("correlacao_celulas", longa),
+                                                            ("correlacao_celulas_blocos", blocos), ("correlacao_motor", motor))}
+    conj.tabelas |= {
                      "fator_residual": r, "fator_residual_resumo": pd.DataFrame(res), "fator_residual_cobertura": cob}
-    conj.premissa("Fator residual: o erro de previsão dos satélites em crise (2015-16 e 2020-21, viés incluído) entra como risco sistêmico. A "
+    conj.premissa("PD do satélite: é a MÉDIA condicional ao macro, não a mediana. O fator residual espalha a PD em torno dela sem mudar a perda "
+                  "esperada.")
+    conj.premissa(f"Fator residual padrão: correlação residual do filme (resíduo dentro da amostra), com o piso da correlação dos retornos de ativo nas "
+                  f"PJ grandes; o filme fica acima do piso em {int(acima.sum())} de {int(padrao.porte.eq(cf.GRANDE).sum())} seções.")
+    conj.premissa("Sensibilidade residual_cobertura (padrão da sessão 3c, revertido porque em 2015-16 o satélite superestimou a PD): o erro de previsão dos "
+                  "satélites em crise (2015-16 e 2020-21, viés incluído) entra como risco sistêmico. A "
                   f"variância de cada célula é ajustada até a cobertura média de {cfg.cobertura:.3f} nas duas janelas, com encolhimento no tipo de pessoa e piso no valor anterior; a "
                   "cobertura é atingida por construção e não é teste independente.")
-    conj.premissa("Fator residual: parte do erro de 2015-16 vem do treino curto (34 meses até 12/2014), que os satélites atuais não têm; a "
+    conj.premissa("Sensibilidade residual_cobertura: parte do erro de 2015-16 vem do treino curto (34 meses até 12/2014), que os satélites atuais não têm; a "
                   "correlação residual é conservadora.")
-    conj.premissa("Fator residual: a PD do satélite é a mediana condicional; com a variância maior, a PD média (e a perda esperada) fica acima "
-                  "dela. A leitura como média não alcança a cobertura na PJ.")
     z = sim.set_index(["janela", "pessoa"])
-    conj.premissa("Fator residual: calibrado célula a célula, o intervalo da PD agregada fica deslocado para cima: a PD agregada PJ realizada ficou "
+    conj.premissa("Sensibilidade residual_cobertura: calibrado célula a célula, o intervalo da PD agregada fica deslocado para cima: a PD agregada PJ realizada ficou "
                   f"abaixo dele em {z.agregada_abaixo['2015-2016', 'PJ']:.3f} dos meses de 2015-16 e acima em {z.agregada_acima['2015-2016', 'PJ']:.3f}.")
-    conj.premissa("Fator residual: nas células Grande vale o maior entre a correlação dos retornos de ativo e a da cobertura condicional.")
-    conj.premissa(f"Entre células: correlação não centrada dos erros condicionais, com {anos:.0f} anos efetivos, encolhida para a média do bloco.")
+    conj.premissa("Sensibilidade residual_cobertura: nas células Grande vale o maior entre a correlação dos retornos de ativo e a da cobertura condicional.")
+    conj.premissa(f"Sensibilidade residual_cobertura: entre células, correlação não centrada dos erros condicionais, com {anos:.0f} anos efetivos, encolhida para a média do bloco.")
     return r
 
 
