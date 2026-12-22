@@ -1,0 +1,342 @@
+"""Cenários (macro, fatores residuais, LGD) e perdas por cenário.
+
+Ordem dos sorteios de Sobol embaralhado (uma sequência por dimensão): fatores residuais, cadeia de regimes, choques do VAR, choques das pontes de spread.
+As primeiras dimensões, de melhor uniformidade, ficam com os fatores que mais pesam na cauda.
+"""
+from __future__ import annotations
+
+import warnings
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+from scipy.special import ndtr, ndtri
+from scipy.stats import qmc
+
+from prismo.calibragem import correlacao_filme, lgd as L, regimes, satelites
+from prismo.calibragem.ccf import ccf as _ccf
+from prismo.calibragem.config import Ccf, Lgd
+from prismo.calibragem.conjunto import ConjuntoParametros
+from prismo.calibragem.estat import logit, pd_mensal
+from prismo.calibragem.macro import NUCLEO
+from prismo.motor import migracao, nucleo
+from prismo.motor.config import MotorConfig
+from prismo.motor.preparacao import SEM, Carteira
+
+ICAAP = {"icaap_base": "base", "icaap_estresse": "estresse"}
+PORTES = ("Micro", "Pequeno", "Médio", "Grande")
+GRADE = 65                # pontos da LGD base na tabela de Frye-Jacobs
+FOLGA = 96                # meses além do horizonte para o prazo de recuperação
+EPS = 1e-9
+
+
+@dataclass
+class Cenarios:
+    n: int
+    anos: int
+    nome: str
+    Y: np.ndarray                      # n x H x variáveis do VAR
+    regime: np.ndarray                 # n x H, índice do regime
+    spreads: dict[str, np.ndarray]
+    normais: np.ndarray                # n x setores nacionais x anos, já correlacionados
+    setores: list[str]
+    crise: int
+    choque: np.ndarray | None = None   # setores x anos, deslocamento de probit (NGFS)
+    premissas: list[str] = field(default_factory=list)
+
+
+def sobol(n: int, d: int, semente: int) -> np.ndarray:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")            # n que não é potência de 2: a sequência continua não viesada
+        return np.clip(qmc.Sobol(d, scramble=True, seed=semente).random(n), 1e-12, 1 - 1e-12)
+
+
+# ------------------------------------------------------------------ dependência
+def correlacao_setores(conj: ConjuntoParametros, sensibilidade: str = "padrao") -> tuple[list[str], np.ndarray]:
+    """Correlação entre fatores setoriais (PF: modalidade; PJ: seção): média das correlações entre as células, com peso da carteira."""
+    t = conj.tabelas
+    nome = "correlacao_celulas" + ("_residual_cobertura" if sensibilidade == "residual_cobertura" else "")
+    Cc = t[nome].pivot(index="celula_a", columns="celula_b", values="correlacao")
+    a = t["agrupamentos"]
+    pf = sorted(c for c in Cc.index if c.startswith("PF|"))
+    W = pd.concat([pd.DataFrame({"setor": pf, "celula": pf, "w": 1.0}),
+                   pd.DataFrame({"setor": "PJ|" + a.cnae_secao.astype(str), "celula": a.celula, "w": np.maximum(a.carteira_ativa.astype(float), 1.0)})])
+    W = W[W.celula.isin(Cc.index)].pivot_table(index="setor", columns="celula", values="w", aggfunc="sum", fill_value=0.0)
+    W = W.div(W.sum(axis=1), axis=0)
+    R = W.to_numpy() @ Cc.loc[W.columns, W.columns].to_numpy() @ W.to_numpy().T
+    np.fill_diagonal(R, 1.0)
+    R = correlacao_filme.positiva(R)
+    return list(W.index), R
+
+
+def rho_por_grupo(conj: ConjuntoParametros, ops: pd.DataFrame, sensibilidade: str) -> np.ndarray:
+    """Correlação residual dado o macro por operação: célula na PF; seção x porte na PJ."""
+    m = conj.tabelas["correlacao_motor"]
+    col = "rho_residual_cobertura" if sensibilidade == "residual_cobertura" else "rho_condicional"
+    pf = m[m.tipo_pessoa == "PF"].set_index("celula")[col].astype(float)
+    if sensibilidade == "varejo_basileia":
+        pf = conj.tabelas["sensibilidade_correlacao_pf"].set_index("celula").rho_basileia.reindex(pf.index)
+    pj = m[m.tipo_pessoa == "PJ"].drop_duplicates(["secao", "porte"]).set_index(["secao", "porte"])[col].astype(float)
+    r = ops.celula.map(pf)
+    i = ops.tipo_pessoa == "PJ"
+    r[i] = pj.reindex(pd.MultiIndex.from_arrays([ops.setor[i].str[3:], ops.segmento[i]])).to_numpy()
+    media = m[m.tipo_pessoa == "PJ"].groupby("celula")[col].mean()
+    return r.fillna(ops.celula.map(media)).fillna(float(m[m.tipo_pessoa == "PJ"][col].median())).to_numpy(float)
+
+
+# ------------------------------------------------------------------ macro
+def gerar_cenarios(conj: ConjuntoParametros, mc: MotorConfig, anos: int, semente: int, cenario: str | None = None, choques: pd.DataFrame | None = None) -> Cenarios:
+    t, n, H = conj.tabelas, mc.cenarios, 12 * anos
+    var, P, prob = regimes.carregar_variante(t, "credito")
+    macro = macro_mensal(conj)
+    pontes, K, nR = t["pontes_spread"], len(NUCLEO), len(P)
+    series = [c for c, _ in pontes.groupby("serie")]
+    setores, R = correlacao_setores(conj, mc.sensibilidade)
+    F = len(setores)
+    U = sobol(n, F * anos + (0 if cenario in ICAAP else H + 1 + H * K + H * len(series)), semente)
+    N = np.einsum("fk,nka->nfa", np.linalg.cholesky(R), ndtri(U[:, : F * anos]).reshape(n, F, anos))
+    crise = list(prob.columns).index("crise")
+    prem, choque = [], None
+    if cenario in ICAAP:
+        d = t["cenarios_icaap"]
+        d = d[d.cenario == ICAAP[cenario]].sort_values("mes")
+        cheio = lambda x: np.concatenate([x, np.repeat(x[-1:], max(H - len(x), 0), axis=0)])[:H]  # noqa: E731
+        Y = np.broadcast_to(cheio(d[NUCLEO].to_numpy(float)), (n, H, K))
+        reg = np.broadcast_to(cheio(np.array([list(prob.columns).index(r) for r in d.regime])), (n, H))
+        sp = {c: np.broadcast_to(cheio(d[c].to_numpy(float)), (n, H)) for c in series}
+        prem.append(f"Cenário {cenario}: trajetória macro única; só os fatores residuais variam. Depois de {d.mes.iloc[-1]} repete o último mês.")
+    else:
+        i = F * anos
+        u, z = U[:, i: i + H + 1], ndtri(U[:, i + H + 1: i + H + 1 + H * K]).reshape(n, H, K)
+        zs = ndtri(U[:, i + H + 1 + H * K:]).reshape(n, H, len(series))
+        h = macro[NUCLEO].dropna().to_numpy(float)[-var.p:]
+        Y, reg = regimes.simular(var, P, np.broadcast_to(h, (n, *h.shape)), np.broadcast_to(prob.iloc[-1].to_numpy(), (n, nR)), H, None, (u, z))
+        if mc.ancora_focus:
+            alvos = t["focus_ancoras"].assign(mes=lambda x: pd.PeriodIndex(x.mes, freq="M"))
+            Y, _ = regimes.ancorar(Y, var, alvos, macro.index[-1])
+            prem.append("Macro: a média das trajetórias passa pelas medianas do Focus (IPCA, Selic, câmbio e PIB), como na calibragem.")
+        sp = regimes.simular_spreads(pontes, Y, var, macro, None, zs)
+        if cenario:
+            nome = cenario.removeprefix("ngfs_")
+            x = choques[choques.cenario.str.lower() == nome.lower()]
+            if x.empty:
+                raise ValueError(f"cenário desconhecido: {cenario}; use {', '.join(ICAAP)} ou ngfs_<{'|'.join(sorted(choques.cenario.unique()))}>")
+            choque = _choque_ngfs(x, setores, macro.index[-1], anos)
+            prem.append(f"NGFS {nome}: choque de probit da PD por seção CNAE e ano-calendário somado às trajetórias macro; a PF não recebe choque.")
+    return Cenarios(n, anos, cenario or "estocastico", np.asarray(Y), np.asarray(reg), sp, N, setores, crise, choque, prem)
+
+
+def _choque_ngfs(x: pd.DataFrame, setores: list[str], base: pd.Period, anos: int) -> np.ndarray:
+    p = x.pivot(index="secao", columns="ano", values="delta_probit")
+    ano = np.minimum(np.array([(base + d + 1).year for d in range(12 * anos)]), p.columns.max())
+    D = np.zeros((len(setores), anos))
+    for i, s in enumerate(setores):
+        if s[:3] == "PJ|" and s[3:] in p.index:
+            D[i] = p.loc[s[3:], ano].to_numpy().reshape(anos, 12).mean(axis=1)
+    return D
+
+
+def macro_mensal(conj: ConjuntoParametros) -> pd.DataFrame:
+    m = conj.tabelas["macro_mensal"].set_index("mes")
+    m.index = pd.PeriodIndex(m.index, freq="M")
+    return m
+
+
+class Satelites:
+    """PD mensal das células nas trajetórias, com ajuste de partida que decai com a persistência do resíduo."""
+
+    def __init__(self, conj: ConjuntoParametros, sensibilidade: str = "padrao"):
+        t = conj.tabelas
+        co = t["satelites_coeficientes" + ("_elasticidade_encolhida" if sensibilidade == "elasticidade_encolhida" else "")]
+        pdc = t["pd_celula"].set_index("celula")
+        self.celulas = [c for c in pdc.index if c in set(co.celula)]
+        self.pos = {c: i for i, c in enumerate(self.celulas)}
+        self.macro = macro_mensal(conj).ffill()
+        self.const = np.array([float(co[(co.celula == c) & (co.variavel == "constante")].coeficiente.iloc[0]) for c in self.celulas])
+        self.termos = [(self.pos[r.celula], r.serie_macro, int(r.defasagem), float(r.coeficiente)) for r in co[co.variavel != "constante"].itertuples()]
+        self.pd_base = pdc.pd_12m.reindex(self.celulas).to_numpy(float)
+        sat = np.array([float(satelites.prever_pd(co, self.macro, c).iloc[-1]) for c in self.celulas])
+        self.partida = logit(np.clip(pd_mensal(self.pd_base), 1e-9, 1 - 1e-9)) - logit(np.clip(sat, 1e-9, 1 - 1e-9))
+        phi = t["correlacao_filme"].set_index("celula").phi_residual.reindex(self.celulas)
+        self.phi = phi.fillna(phi.median()).clip(0, 0.99).to_numpy(float)
+
+    def logit_mensal(self, cen: Cenarios, s: slice) -> np.ndarray:
+        """S x células x H."""
+        Y = cen.Y[s]
+        S, H = Y.shape[:2]
+        z = np.broadcast_to(self.const[None, :, None], (S, len(self.celulas), H)).copy()
+        cache = {}
+        for c, serie, lag, b in self.termos:
+            if serie not in cache:
+                h = self.macro[serie].to_numpy(float)[-12:]
+                x = Y[:, :, NUCLEO.index(serie)] if serie in NUCLEO else cen.spreads[serie][s]
+                cache[serie] = np.concatenate([np.broadcast_to(h, (S, 12)), x], axis=1)
+            z[:, c] += b * cache[serie][:, 12 - lag: 12 - lag + H]
+        return z + (self.partida[:, None] * self.phi[:, None] ** np.arange(1, H + 1))[None]
+
+
+def pd_do_ano(z: np.ndarray, anos: int) -> tuple[np.ndarray, np.ndarray]:
+    """(PD de cada ano = 1 - Π(1 - p_m), PD anualizada do último mês de cada ano)."""
+    lq = -np.logaddexp(0.0, z)                                    # ln(1 - p_m)
+    x = lq.reshape(*z.shape[:-1], anos, 12)
+    return -np.expm1(x.sum(axis=-1)), -np.expm1(12 * x[..., -1])
+
+
+# ------------------------------------------------------------------ LGD
+class ModeloLgd:
+    """Coeficientes A, a, c e prazo da LGD por combinação (garantia, segmento), nas premissas centrais da calibragem (lgd.calcular)."""
+
+    def __init__(self, conj: ConjuntoParametros, combos: pd.DataFrame, mc: MotorConfig):
+        t = conj.tabelas
+        self.cfg, self.combos, self.ponte, self.mc = Lgd(**conj.config["lgd"]), combos, t["lgd_ponte_transportes"], mc
+        b = t["lgd_macro"].set_index("cenario").loc["base"]
+        self.base = {"PF": float(b.pd_PF), "PJ": float(b.pd_PJ), "total": float(b.pd_total)}
+        self.Y0 = L.caminho_icaap(t["cenarios_icaap"], "base", list(NUCLEO), 60 + FOLGA)
+
+    def coeficientes(self, Y: np.ndarray, crise: np.ndarray, pds: dict[str, np.ndarray]) -> tuple[np.ndarray, ...]:
+        """Y: S x H x K; crise: S x H (0/1); pds: S x anos. Devolve A, a, a sem índice (garantia nova), c e prazo, S x combos x H."""
+        cfg, (S, H) = self.cfg, Y.shape[:2]
+        q = cfg.recessao
+        mes = np.repeat(np.arange(H // 12), 12)
+        pd_m = {k: v[:, mes] for k, v in pds.items()}
+        x = np.maximum(np.log(pd_m["total"] / self.base["total"]), 0.0)
+        i = np.maximum(Y[:, :, NUCLEO.index("selic_real")] / 100, 0.0)
+        i = np.concatenate([i, np.repeat(i[:, -1:], FOLGA, axis=1)], axis=1)
+        acum = np.concatenate([np.zeros((S, 1)), np.cumsum(np.log1p(i + cfg.premio_desconto[0]), axis=1) / 12], axis=1)
+        idx = L.indices(Y, list(NUCLEO), self.ponte)
+        fj = lambda v, p: L.frye_jacobs(v, self.base[p], pd_m[p])  # noqa: E731
+        sem = {s: fj(v[0], "PF" if s == "PF" else "PJ") for s, v in cfg.sem_garantia.items()}
+        A, a, an, c, W = (np.zeros((S, len(self.combos), H), dtype=np.float32) for _ in range(5))
+        dn, lin, feitos = np.arange(1, H + 1), np.arange(S)[:, None], {}
+        for j, r in enumerate(self.combos.itertuples()):
+            if r.tipo_garantia == SEM:
+                A[:, j], W[:, j] = sem[r.segmento], self.mc.workout_sem_garantia
+                continue
+            if r.tipo_garantia not in feitos:
+                g = cfg.garantias[r.tipo_garantia]
+                h = np.full((S, H), g.haircut[0])
+                if L.CREDITO.get(r.tipo_garantia):
+                    h = fj(h, L.CREDITO[r.tipo_garantia])
+                w = np.full((S, H), float(g.workout[0]))
+                if r.tipo_garantia in L.INDICE:
+                    h = 1 - (1 - h) * (1 - q.venda_forcada[0] * crise) * np.exp(-q.haircut_pd[0] * x)
+                if r.tipo_garantia not in L.SEM_CONGESTIONAMENTO:
+                    w = w * (1 + q.workout_crise[0] * crise) * np.exp(q.workout_pd[0] * x)
+                w = np.minimum(np.rint(w), FOLGA - 1).astype(int)
+                fd = np.exp(acum[lin, dn[None] + w] - acum[:, dn])
+                val = np.exp(idx[L.INDICE[r.tipo_garantia]]) if r.tipo_garantia in L.INDICE else 1.0
+                novo = (1 - h) / fd
+                feitos[r.tipo_garantia] = (novo * val * (1 - g.depreciacao[0]) ** (dn / 12), novo, g.custo[0] / fd, w, g.residual)
+            a[:, j], an[:, j], c[:, j], W[:, j], res = feitos[r.tipo_garantia]
+            A[:, j] = 1 - res * (1 - sem[r.segmento])
+        return A, a, an, c, W
+
+    def piso_fj(self, pds: dict[str, np.ndarray]) -> np.ndarray:
+        """S x anos x (PF, PJ) x grade: LGD base levada à PD do cenário; zero onde a PD não passa da base (sem piso)."""
+        x = np.linspace(0, 1, GRADE)
+        out = np.zeros((*pds["PF"].shape, 2, GRADE), dtype=np.float32)
+        for k, p in enumerate(("PF", "PJ")):
+            v = pds[p][:, :, None]
+            out[:, :, k] = np.where(v > self.base[p], L.frye_jacobs(np.clip(x, 1e-6, 1), self.base[p], v), 0.0)
+        return out
+
+    def lgd_base(self, o: pd.DataFrame, B: np.ndarray, H: int) -> np.ndarray:
+        """n x (anos + 1): LGD da operação no cenário base: na data-base (coluna 0) e no meio de cada ano, com a cobertura do saldo da data."""
+        um = {k: np.full((1, H // 12), v) for k, v in self.base.items()}
+        A, a, _, c, _ = self.coeficientes(self.Y0[:, :H], np.zeros((1, H)), um)
+        k, out = o.k.to_numpy(), []
+        for d in [0, *range(5, H, 12)]:
+            b = np.where(B[:, d] > 0, B[:, d], B[:, 0])
+            out.append(np.clip(A[0, k, d] * np.maximum(1 - o.valor_garantia / b * a[0, k, d], 0) + c[0, k, d], 0, 1))
+        return np.column_stack(out)
+
+
+# ------------------------------------------------------------------ rodada
+@dataclass
+class Resultado:
+    saida: np.ndarray                  # cenários x anos x len(SAIDAS)
+    pd_pool: np.ndarray                # cenários x pools x anos: PD condicional média
+    provisao_inicial: float            # provisão do modelo na data-base, estágios 1 e 2
+    pd_agregada: np.ndarray            # cenários x anos, PD agregada do sistema na trajetória
+    pd_celula_ano: np.ndarray          # cenários x grupos x anos, média condicional ao macro
+    exato: bool = False
+
+
+def _grupos_nacionais(conj: ConjuntoParametros) -> pd.DataFrame:
+    a = conj.tabelas["agrupamentos"]
+    p = conj.tabelas["pd_celula"]
+    pf = p[p.celula.str.startswith("PF|") & ~p.celula.str.endswith("|TOTAL")]
+    g = pd.concat([pd.DataFrame({"celula": pf.celula, "setor": pf.celula, "segmento": "PF", "tipo_pessoa": "PF", "w": pf.carteira}),
+                   pd.DataFrame({"celula": a.celula, "setor": "PJ|" + a.cnae_secao.astype(str), "segmento": a.porte, "tipo_pessoa": "PJ", "w": a.carteira_ativa})])
+    return g[g.w > 0].reset_index(drop=True)
+
+
+def provisao_inicial(cart: Carteira, conj: ConjuntoParametros, l0: np.ndarray, mc: MotorConfig) -> np.ndarray:
+    o, q = cart.ops, Ccf(**conj.config["ccf"])
+    e = o.estagio.to_numpy()
+    cc = _ccf(o.ccf_ancora, q.maximo[0], np.minimum(e, 2), 1.0, q.kappa[0], [0.0, q.peso_estagio2[0], 1.0])
+    ead = o.saldo + cc * o.limite
+    v1, v2 = (np.maximum((1 - (1 - o.pd_inicial) ** cart.vida[:, 0, k]) * l0 * ead, o[f"piso{k + 1}"] * o.saldo) for k in (0, 1))
+    return np.where(e == 1, v1, np.where(e == 2, np.maximum(v1, v2), 0.0))
+
+
+def simular(cart: Carteira, cen: Cenarios, conj: ConjuntoParametros, mc: MotorConfig, constante: bool, semente: int) -> Resultado:
+    o, anos, H = cart.ops, cen.anos, 12 * cen.anos
+    sat, ml, q = Satelites(conj, mc.sensibilidade), ModeloLgd(conj, cart.combos, mc), Ccf(**conj.config["ccf"])
+    rho = rho_por_grupo(conj, o, mc.sensibilidade)
+    fs = {s: i for i, s in enumerate(cen.setores)}
+    f_op = o.setor.map(fs)
+    if f_op.isna().any():
+        raise ValueError(f"setores sem fator residual: {sorted(set(o.setor[f_op.isna()]))}")
+    f_op = f_op.to_numpy(int)
+    l0 = ml.lgd_base(o, cart.saldo, H)
+    prov0 = provisao_inicial(cart, conj, l0[:, 0], mc)
+    op = np.column_stack([o.saldo, o.limite, o.valor_garantia, o.provisao, o.fator, np.exp(o.delta), np.sqrt(rho), 1 / np.sqrt(1 - rho), o.pd_inicial, o.ccf_ancora,
+                          o.piso1, o.piso2]).astype(float)
+    pes = (o.tipo_pessoa == "PJ").astype(int)
+    grande = np.zeros(len(o), dtype=int)
+    grande[np.argsort(-(o.saldo + o.limite).to_numpy(), kind="stable")[: int(round(mc.fracao_sorteada * len(o)))]] = 1
+    ix = np.column_stack([o.g, o.cart, o.k, o.nivel, o.pool, o.estagio, o.dias_atraso // 30, f_op, pes, (o.tipo_garantia != SEM).astype(int), grande]).astype(np.int64)
+    # correlação do grupo na migração: média das operações vivas, com peso do saldo
+    r_g = pd.Series(rho * o.saldo).groupby(o.g).sum() / o.saldo.groupby(o.g).sum()
+    f_g = cart.grupos.setor.map(fs).to_numpy(float)
+    sqZ = np.column_stack([np.sqrt(r_g), 1 / np.sqrt(1 - r_g), f_g])
+    cel_g = cart.grupos.celula.map(sat.pos).to_numpy(int)
+    C = migracao.limiares(migracao.matriz_base(conj.tabelas["edf"], conj.tabelas["escala"], mc.desvio_nucleo_migracao))
+    if mc.migracao_neutra:
+        e = conj.tabelas["escala"]
+        C = migracao.neutralizar(C, e[e.nivel != "D"].pd_12m.to_numpy(float))
+    par = (mc.pd_maxima, mc.razao_pd_estagio2, mc.queda_niveis_estagio2, q.kappa[0], q.peso_estagio2[0], q.maximo[0], mc.meses_baixa)
+    nac = _grupos_nacionais(conj)
+    rho_n = rho_por_grupo(conj, nac, mc.sensibilidade)
+    cn, fn, wn = nac.celula.map(sat.pos).to_numpy(int), nac.setor.map(fs).to_numpy(int), nac.w.to_numpy(float)
+    saida = np.zeros((cen.n, anos, nucleo.N_S))
+    pool = np.zeros((cen.n, len(cart.pools), anos), dtype=np.float32)
+    agreg, media = np.zeros((cen.n, anos)), np.zeros((cen.n, len(cart.grupos), anos), dtype=np.float32)
+    i_s, i_i = NUCLEO.index("selic_real"), NUCLEO.index("ipca")
+    preco = cart.preco.astype(np.float64)
+    for ini in range(0, cen.n, mc.bloco):
+        s = slice(ini, min(ini + mc.bloco, cen.n))
+        ano, fim = pd_do_ano(sat.logit_mensal(cen, s), anos)
+        Z = cen.normais[s]
+        choque = 0.0 if cen.choque is None else cen.choque[fn][None]
+        pn = ndtri(np.clip(ano[:, cn], EPS, 1 - EPS)) + choque
+        cond = ndtr((pn - np.sqrt(rho_n)[None, :, None] * Z[:, fn]) / np.sqrt(1 - rho_n)[None, :, None])
+        pj = (nac.tipo_pessoa == "PJ").to_numpy()
+        ag = {"PF": np.einsum("sga,g->sa", cond[:, ~pj], wn[~pj]) / wn[~pj].sum(), "PJ": np.einsum("sga,g->sa", cond[:, pj], wn[pj]) / wn[pj].sum(),
+              "total": np.einsum("sga,g->sa", cond, wn) / wn.sum()}
+        ano, fim = ano[:, cel_g], fim[:, cel_g]
+        if cen.choque is not None:
+            D = cen.choque[f_g.astype(int)][None]
+            ano, fim = (ndtr(ndtri(np.clip(v, EPS, 1 - EPS)) + D) for v in (ano, fim))
+        pb = ndtri(np.clip(fim, EPS, 1 - EPS))
+        ini_ = np.broadcast_to(ndtri(np.clip(sat.pd_base[cel_g], EPS, 1 - EPS))[None, :, None], (len(pb), len(cel_g), 1))
+        dm = np.diff(np.concatenate([ini_, pb], axis=2), axis=2)
+        Y = cen.Y[s]
+        A, a, an, c, W = ml.coeficientes(Y, (cen.regime[s] == cen.crise).astype(float), ag)
+        curto = np.log1p(np.maximum(Y[:, :, i_s], 0) / 100) + np.log1p(np.maximum(Y[:, :, i_i], 0) / 100)
+        df = np.exp(-np.cumsum(curto, axis=1) / 12)
+        nucleo.rodar(op, ix, cart.saldo, cart.vida, preco, cart.piso_default, cart.niveis_origem, C, par, constante, mc.modo == "exato", int(semente * 1000003 % 2 ** 31) + ini,
+                     ano, fim, dm, sqZ, np.ascontiguousarray(Z), A, a, an, c, W, ml.piso_fj(ag), l0[:, 1:], GRADE, df, saida[s], pool[s])
+        agreg[s], media[s] = ag["total"], ano
+    return Resultado(saida, pool, float(prov0.sum()), agreg, media, mc.modo == "exato")

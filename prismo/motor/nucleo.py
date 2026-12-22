@@ -1,0 +1,335 @@
+"""Núcleo numérico (numba): perdas de um bloco de cenários, no modo condicional e no exato. Convenções:
+
+- mês d = 0..H-1; o default do mês d usa o saldo do fim do mês anterior e o macro do mês d + 1 do cenário;
+- LGD em reais: min(EAD, max(A·max(EAD - V·a, 0) + c·EAD, piso_FJ·EAD)); A, a e c por combinação de garantia e segmento, cenário e mês;
+- os dois modos usam as mesmas PDs, hazards, LGDs, estágios e pisos; só muda a soma: esperança e variância, ou sorteio. No condicional,
+  as maiores exposições (ix[:, 10] = 1) também são sorteadas: a aproximação normal só vale para a parte granular da carteira.
+Saídas por cenário e horizonte: ver SAIDAS.
+"""
+from __future__ import annotations
+
+import math
+
+import numba as nb
+import numpy as np
+
+SAIDAS = ["default_media", "default_var", "economica_media", "economica_var", "contabil_media", "contabil_var", "migracao_media", "provisao", "baixas",
+          "ead_default", "estoque_economica", "estoque_contabil", "min_perda", "min_folga_piso", "saldo_vivo", "saldo_estagio2"]
+N_S = len(SAIDAS)
+OPC = dict(fastmath=True, cache=True, error_model="numpy")
+RAIZ2 = math.sqrt(2.0)
+
+
+@nb.njit(inline="always", **OPC)
+def cdf(x):
+    return 0.5 * math.erfc(-x / RAIZ2)
+
+
+@nb.njit(inline="always", **OPC)
+def ppf(p):
+    """Inversa da normal (Acklam), erro relativo de 1e-9."""
+    if p < 0.02425 or p > 0.97575:
+        q = math.sqrt(-2 * math.log(p if p < 0.5 else 1 - p))
+        x = ((((((-7.784894002430293e-03 * q - 3.223964580411365e-01) * q - 2.400758277161838e+00) * q - 2.549732539343734e+00) * q
+              + 4.374664141464968e+00) * q + 2.938163982698783e+00)
+             / ((((7.784695709041462e-03 * q + 3.224671290700398e-01) * q + 2.445134137142996e+00) * q + 3.754408661907416e+00) * q + 1.0))
+        return x if p < 0.5 else -x
+    q = p - 0.5
+    r = q * q
+    return ((((((-3.969683028665376e+01 * r + 2.209460984245205e+02) * r - 2.759285104469687e+02) * r + 1.383577518672690e+02) * r
+              - 3.066479806614716e+01) * r + 2.506628277459239e+00) * q
+            / (((((-5.447609879822406e+01 * r + 1.615858368580409e+02) * r - 1.556989798598866e+02) * r + 6.680131188771972e+01) * r
+                - 1.328068155288572e+01) * r + 1.0))
+
+
+@nb.njit(**OPC)
+def matrizes(C, m, z, Q):
+    """Q[g]: matriz de migração do ano dado que não houve default. C: limiares 20 x 19; m[g]: variação macro do probit; z[g] = (√ρ·Z, 1/√(1-ρ))."""
+    K = C.shape[0]
+    for g in range(len(m)):
+        for k in range(K):
+            ant = 1.0
+            for j in range(K - 1):
+                x = cdf((C[k, j] + m[g] - z[g, 0]) * z[g, 1])
+                x = min(x, ant)
+                Q[g, k, j] = ant - x
+                ant = x
+            Q[g, k, K - 1] = ant
+
+
+@nb.njit(**OPC)
+def _sortear_nivel(L, u):
+    ac = 0.0
+    for j in range(len(L)):
+        ac += L[j]
+        if u < ac:
+            return j
+    return len(L) - 1
+
+
+@nb.njit(parallel=True, **OPC)
+def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, semente0, pd_ano, pd_fim, macro_m, sqZ, Z, A, a, an, c, w, piso_fj, lgd0,
+          fj_grade, df, saida, pd_pool_saida):
+    """op: n x 12 (float64) e ix: n x 11 (int64), montados em simulacao.simular. pd_*: S x G x anos; Z: S x F x anos; A..w: S x K x H; piso_fj: S x anos x 2 x grade."""
+    n, S, anos, H, G, K = len(op), len(pd_ano), pd_ano.shape[2], df.shape[1], pd_ano.shape[1], C.shape[0]
+    cap, razao2, queda, kappa, w2, cmax, meses_baixa = par
+    P = pd_pool_saida.shape[1]
+    ng = fj_grade
+    peso_pool = np.zeros(P)
+    for i in range(n):
+        if ix[i, 5] < 3:
+            peso_pool[ix[i, 4]] += op[i, 0]
+    for s in nb.prange(S):
+        np.random.seed(semente0 + s)
+        Q, D, D2 = np.zeros((G, K, K)), np.zeros((G, K, K)), np.zeros((K, K))
+        for g in range(G):
+            for k in range(K):
+                D[g, k, k] = 1.0
+        viva, T1, T2 = np.ones(n), np.zeros(n), np.zeros(n)
+        C1, C2 = np.zeros((n, anos)), np.zeros((n, anos))
+        VT, VC = np.zeros(anos), np.zeros(anos)              # variância das reposições
+        f2 = np.zeros(n)
+        nivel = ix[:, 3].copy()
+        pcond, pfim, pool, poolf = np.zeros(n), np.zeros(n), np.zeros(P), np.zeros(P)
+        dg, zg = np.zeros((G, 2)), np.zeros((G, 2))
+        f2n, dpi = np.zeros(G), np.zeros((G, K))
+        o = saida[s]
+        o[:, 12], o[:, 13] = 1e300, 1e300
+        for i in range(n):
+            f2[i] = 1.0 if ix[i, 5] == 2 else 0.0
+        ac_def, ac_ead = 0.0, 0.0
+        # estoque em estágio 3: default na data-base
+        for i in range(n):
+            if ix[i, 5] < 3:
+                continue
+            kk, E = ix[i, 2], op[i, 0]
+            x = min(E, max(A[s, kk, 0] * max(E - op[i, 2] * a[s, kk, 0], 0.0) + c[s, kk, 0] * E, 0.0))
+            for h in range(anos):
+                o[h, 10] += x
+                id_ = ix[i, 6] + 12 * (h + 1)
+                y = x if id_ >= w[s, kk, 0] else max(x, piso_def[ix[i, 1], min(id_, piso_def.shape[1] - 1)] * E)
+                o[h, 11] += max(y - op[i, 3], 0.0)
+        for y in range(anos):
+            # PD condicional do ano e PD de 12 meses no fim do ano
+            pool[:], poolf[:] = 0.0, 0.0
+            for i in range(n):
+                if ix[i, 5] == 3:
+                    continue
+                g = ix[i, 0]
+                p = min(op[i, 4] * pd_ano[s, g, y], cap)
+                q = p / (1 - p) * op[i, 5]
+                p = min(q / (1 + q), cap)
+                pfim[i] = p                                   # guardado para a razão de PD do CCF
+                pc = cdf((ppf(max(p, 1e-9)) - op[i, 6] * Z[s, ix[i, 7], y]) * op[i, 7])
+                pcond[i] = pc
+                j = ix[i, 4]
+                pool[j] += op[i, 0] * pc
+            for j in range(P):
+                if peso_pool[j] > 0:
+                    pool[j] /= peso_pool[j]
+                pd_pool_saida[s, j, y] = pool[j]
+            # migração do ano
+            for g in range(G):
+                zg[g, 0], zg[g, 1] = sqZ[g, 0] * Z[s, int(sqZ[g, 2]), y], sqZ[g, 1]
+            matrizes(C, macro_m[s, :, y], zg, Q)
+            for g in range(G):
+                if not exato:
+                    for k in range(K):
+                        for j in range(K):
+                            D2[k, j] = 0.0
+                        for l in range(K):
+                            v = D[g, k, l]
+                            if v > 0.0:
+                                for j in range(K):
+                                    D2[k, j] += v * Q[g, l, j]
+                    D[g] = D2
+                f2n[g] = 0.0
+                for j in range(K):
+                    dpi[g, j] = -pi_g[g, j]
+                for k in range(K):
+                    for j in range(K):
+                        v = pi_g[g, k] * Q[g, k, j]
+                        dpi[g, j] += v
+                        if j - k >= queda:
+                            f2n[g] += v
+            M = 12 * (y + 1)
+            # primeiro a PD de fim de ano das reposições
+            for i in range(n):
+                if ix[i, 5] == 3:
+                    continue
+                p = min(op[i, 4] * pd_fim[s, ix[i, 0], y], cap)
+                q = p / (1 - p) * op[i, 5]
+                poolf[ix[i, 4]] += op[i, 0] * min(q / (1 + q), cap)
+            for j in range(P):
+                if peso_pool[j] > 0:
+                    poolf[j] /= peso_pool[j]
+            for i in range(n):
+                if ix[i, 5] == 3:
+                    continue
+                sorteia = exato or ix[i, 10] == 1             # grande exposição: sorteada também no modo condicional
+                g, cart, kk, k0, j, pes = ix[i, 0], ix[i, 1], ix[i, 2], ix[i, 3], ix[i, 4], ix[i, 8]
+                B0, V, lim, pd0 = op[i, 0], op[i, 2], op[i, 1], op[i, 8]
+                cc = 0.0
+                if lim > 0:
+                    r = pfim[i] / pd0
+                    r = r ** (-kappa) if r > 1 else 1.0
+                    cc = op[i, 9] + max(cmax - op[i, 9], 0.0) * (1 - (1 - w2 * f2[i]) * r)
+                # piso de Frye-Jacobs do ano: LGD base da operação levada à PD do cenário
+                fl = 0.0
+                if ix[i, 9] == 1:
+                    u = lgd0[i, y] * (ng - 1)
+                    b = min(int(u), ng - 2)
+                    fl = piso_fj[s, y, pes, b] + (u - b) * (piso_fj[s, y, pes, b + 1] - piso_fj[s, y, pes, b])
+                pc, pn = pcond[i], pool[j]
+                hz = 1 - (1 - pc) ** (1.0 / 12.0)
+                hn = 1 - (1 - pn) ** (1.0 / 12.0)
+                Sv, Sn = viva[i], 1.0
+                md, mn = -1, -1
+                if sorteia:
+                    if Sv > 0:
+                        u = np.random.random()
+                        if u < pc:
+                            md = min(int(math.log(1 - u) / math.log(1 - hz)), 11)
+                    if constante:
+                        u = np.random.random()
+                        if u < pn:
+                            mn = min(int(math.log(1 - u) / math.log(1 - hn)), 11)
+                n1, n2 = 0.0, 0.0
+                for m in range(12):
+                    d = 12 * y + m
+                    bd = B[i, d]
+                    q = 0.0
+                    if bd > 0:
+                        if sorteia:
+                            q = 1.0 if (md == m and Sv > 0) else 0.0
+                        else:
+                            q = Sv * hz
+                        if q > 0:
+                            E = bd + cc * lim
+                            x = min(E, max(A[s, kk, d] * max(E - V * a[s, kk, d], 0.0) + c[s, kk, d] * E, fl * E))
+                            ld = x * df[s, d]
+                            o[y, 12] = min(o[y, 12], x)
+                            T1[i] += q * ld
+                            T2[i] += q * ld * ld
+                            ac_def += q * ld
+                            ac_ead += q * E
+                            for h in range(y, anos):
+                                id_ = 12 * (h + 1) - d - 1
+                                z = x
+                                if id_ < w[s, kk, d]:
+                                    z = max(x, piso_def[cart, id_] * E)
+                                C1[i, h] += q * z
+                                C2[i, h] += q * z * z
+                                if id_ >= w[s, kk, d] or id_ >= meses_baixa:
+                                    o[h, 8] += q * z
+                    if constante:
+                        qn = (1.0 if mn == m else 0.0) if sorteia else Sn * hn
+                        Sb = Sv * bd
+                        N = B0 - Sb
+                        if qn > 0 and N > 0:
+                            ex = 1 + op[i, 9] * lim / B0
+                            x = min(ex, max(A[s, kk, d] * max(ex - V / B0 * an[s, kk, d], 0.0) + c[s, kk, d] * ex, fl * ex))
+                            N2 = B0 * B0 - 2 * B0 * Sb + Sb * bd          # E[N²]
+                            ld = x * df[s, d]
+                            n1 += qn * N * ld
+                            n2 += qn * N2 * ld * ld
+                            ac_ead += qn * N * ex
+                            for h in range(y, anos):
+                                id_ = 12 * (h + 1) - d - 1
+                                z = x
+                                if id_ < w[s, kk, d]:
+                                    z = max(x, piso_def[cart, id_] * ex)
+                                o[h, 4] += qn * N * z
+                                if not sorteia:
+                                    VC[h] += qn * N2 * z * z - (qn * N * z) ** 2
+                                if id_ >= w[s, kk, d] or id_ >= meses_baixa:
+                                    o[h, 8] += qn * N * z
+                        Sn -= qn
+                    Sv -= q
+                viva[i] = Sv
+                ac_def += n1
+                for h in range(y, anos):
+                    if not sorteia:
+                        VT[h] += n2 - n1 * n1
+                    o[h, 2] += n1
+                # fim do ano: estágio, provisão e valor dos sobreviventes
+                d, be = M - 1, B[i, M]
+                Aa, ca = A[s, kk, d], c[s, kk, d]
+                g1 = g2 = p1 = p2 = 0.0
+                if sorteia and Sv > 0:
+                    nivel[i] = _sortear_nivel(Q[g, nivel[i]], np.random.random())
+                p = min(op[i, 4] * pd_fim[s, g, y], cap)
+                q = p / (1 - p) * op[i, 5]
+                p = min(q / (1 + q), cap)
+                if ix[i, 5] == 2 or p >= razao2 * pd0:
+                    f2[i] = 1.0
+                elif sorteia:
+                    f2[i] = 1.0 if nivel[i] - k0 >= queda else 0.0
+                else:
+                    v = 0.0
+                    for l in range(k0 + queda, K):
+                        v += D[g, k0, l]
+                    f2[i] = min(v, 1.0)
+                if be > 0 and Sv > 0:
+                    r = p / pd0
+                    r = r ** (-kappa) if (lim > 0 and r > 1) else 1.0
+                    e1 = be + (op[i, 9] + max(cmax - op[i, 9], 0.0) * (1 - r)) * lim
+                    e2 = be + (op[i, 9] + max(cmax - op[i, 9], 0.0) * (1 - (1 - w2) * r)) * lim
+                    l1 = min(1.0, max(Aa * max(1 - V / e1 * a[s, kk, d], 0.0) + ca, fl))
+                    l2 = min(1.0, max(Aa * max(1 - V / e2 * a[s, kk, d], 0.0) + ca, fl))
+                    v1 = max((1 - (1 - p) ** vida[i, y + 1, 0]) * l1 * e1, op[i, 10] * be)
+                    v2 = max((1 - (1 - p) ** vida[i, y + 1, 1]) * l2 * e2, op[i, 11] * be, v1)
+                    o[y, 13] = min(o[y, 13], v1 - op[i, 10] * be, v2 - op[i, 11] * be)
+                    p1 = Sv * ((1 - f2[i]) * v1 + f2[i] * v2)
+                    p2 = Sv * ((1 - f2[i]) * v1 * v1 + f2[i] * v2 * v2)
+                    o[y, 14] += Sv * be
+                    o[y, 15] += Sv * be * f2[i]
+                    desc = df[s, d]
+                    if sorteia:
+                        g1 = (preco[i, y + 1, k0] - preco[i, y + 1, nivel[i]]) * desc
+                    else:
+                        for l in range(K):
+                            x = (preco[i, y + 1, k0] - preco[i, y + 1, l]) * desc
+                            g1 += D[g, k0, l] * x
+                            g2 += D[g, k0, l] * x * x
+                        g1, g2 = Sv * g1, Sv * g2
+                o[y, 0] += T1[i]
+                o[y, 2] += T1[i] + g1
+                o[y, 6] += g1
+                o[y, 7] += p1
+                o[y, 4] += C1[i, y] + p1
+                if not sorteia:
+                    o[y, 1] += T2[i] - T1[i] ** 2
+                    o[y, 3] += T2[i] + g2 - (T1[i] + g1) ** 2
+                    o[y, 5] += C2[i, y] + p2 - (C1[i, y] + p1) ** 2
+                if constante:
+                    N = B0 - Sv * be
+                    if N > 0:
+                        pn, ex = poolf[j], 1 + op[i, 9] * lim / B0
+                        l1 = min(1.0, max(Aa * max(1 - V / (B0 * ex) * an[s, kk, d], 0.0) + ca, fl))
+                        v1 = max((1 - (1 - pn) ** vida[i, 0, 0]) * l1 * ex, op[i, 10])
+                        v2 = max((1 - (1 - pn) ** vida[i, 0, 1]) * l1 * ex, op[i, 11], v1)
+                        if sorteia:
+                            k = _sortear_nivel(pi_g[g], np.random.random())
+                            l = _sortear_nivel(Q[g, k], np.random.random())
+                            ft = 1.0 if l - k >= queda else 0.0
+                            x = (preco[i, 0, k] - preco[i, 0, l]) / B0
+                        else:
+                            ft, x = min(f2n[g], 1.0), 0.0
+                            for l in range(K):
+                                x -= dpi[g, l] * preco[i, 0, l]
+                            x /= B0
+                        x *= N * df[s, d]
+                        v = N * ((1 - ft) * v1 + ft * v2)
+                        o[y, 2] += x
+                        o[y, 6] += x
+                        o[y, 4] += v
+                        o[y, 7] += v
+                        o[y, 14] += N
+                        o[y, 15] += N * ft
+            o[y, 0] = ac_def                                  # originais e reposições, acumulado
+            o[y, 9] = ac_ead
+            if not exato:
+                o[y, 1] += VT[y]
+                o[y, 3] += VT[y]
+                o[y, 5] += VC[y]

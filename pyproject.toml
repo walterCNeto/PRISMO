@@ -19,6 +19,7 @@ dependencies = [
     "pytest",
     "pyarrow",
     "requests",
+    "numba",
 ]
 
 [tool.setuptools.packages.find]
