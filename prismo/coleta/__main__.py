@@ -8,7 +8,8 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from prismo.coleta import anbima, focus, ifdata, kmv, macro_ext, perfil_ifdata, retornos, scrdata, snapshot, sgs
+from prismo.coleta import (anbima, cotahist_hist, focus, ifdata, kmv, macro_ext, perfil_ifdata, retornos, scrdata, sgs,
+                           snapshot)
 from prismo.coleta.comum import DIR_PUBLICOS, Contexto, ErroColeta
 from prismo.config import carregar_config
 
@@ -66,6 +67,10 @@ def imprimir(r: perfil_ifdata.Resultado) -> None:
     print(f"  exterior excluído: R$ {r.perfil.saldo_exterior_excluido:,.3f} ({r.perfil.pct_exterior_excluido:.3f}%) | "
           f"rating {r.perfil.data_base_rating} (defasado: {'sim' if r.perfil.rating_defasado else 'não'}) | "
           f"provisão {r.perfil.provisao_total / r.perfil.saldo_total:.3%}")
+    print(f"  provisão R$ {r.perfil.provisao_total:,.3f}")
+    if r.perfil.estagio:
+        print("  estágios (" + r.perfil.estagio_origem + "): "
+              + ", ".join(f"{k}={100 * v:.3f}%" for k, v in r.perfil.estagio.items()))
     for x in r.conciliacao.itertuples():
         print(f"    {x.abertura:14s} {x.data_base} {x.situacao:22s} dif {x.diferenca_pct:8.3f}%"
               f"{'  ALERTA' if x.alerta else ''}")
@@ -89,13 +94,14 @@ def _mercado(a) -> int:
     except ErroColeta as exc:
         snap, cad = None, None
         falhas.append(f"KMV: {exc}")
+    falhas += cotahist_hist.coletar(ctx)
     if cad is not None:
         try:
-            m, idx = retornos.coletar(ctx, snap, cad)
-            print(f"Retornos setoriais ({idx.mes.min()} a {idx.mes.max()}):")
-            for x in retornos.resumo(m, idx).itertuples():
-                print(f"    {x.Index}: {x.companhias} companhias ({x.no_ultimo_mes} no último mês), {x.meses} meses")
-            print(f"    dias com salto neutralizado: {int(m.dias_neutralizados.sum())}")
+            m, idx, conf = retornos.coletar(ctx, snap, cad)
+            imprimir_cotahist(conf, m)
+            print(f"Retornos setoriais ({idx.mes.min()} a {idx.mes.max()}); companhias com retorno no ano:")
+            tab = retornos.resumo(m, idx)
+            print("    " + tab.to_string().replace("\n", "\n    "))
         except ErroColeta as exc:
             falhas.append(f"retornos: {exc}")
     try:
@@ -110,12 +116,26 @@ def _mercado(a) -> int:
         d = macro_ext.coletar(ctx, dme)
         print(f"Macro externo: {d.id.nunique()} séries")
         for x in macro_ext.resumo(d).itertuples():
-            print(f"    {x.Index:10s} {x.inicio:%Y-%m-%d} a {x.fim:%Y-%m-%d} ({x.n})")
+            marca = " [risco-país principal]" if x.papel else ""
+            marca += " [descontinuado]" if x.status == "descontinuado" else ""
+            print(f"    {x.Index:10s} {x.inicio:%Y-%m-%d} a {x.fim:%Y-%m-%d} ({x.n}){marca}")
     except ErroColeta as exc:
         falhas.append(f"macro externo: {exc}")
     for f in falhas:
         print(f"FALHA: {f}")
     return 1 if falhas else 0
+
+
+def imprimir_cotahist(c: dict, m) -> None:
+    if not c["anos"]:
+        print("COTAHIST: sem histórico próprio no cache")
+        return
+    print(f"COTAHIST: {c['anos'][0]} a {c['anos'][-1]}, {c['papeis']} papéis ({c['acoes_units']} ações/units)")
+    e = c["emenda"]
+    print(f"    emenda B3 x KMV: {e['datas_comuns']} datas comuns, {e['pares_comuns']} pares papel x data; "
+          f"{e['precos_diferentes']} preços diferentes, {e['so_prismo']} só na B3, {e['so_kmv']} só no KMV")
+    n = retornos.neutralizados_por_ano(m)
+    print("    saltos neutralizados por ano: " + ", ".join(f"{a}={v}" for a, v in n.items()))
 
 
 def imprimir_kmv(r: dict, c: dict) -> None:

@@ -10,7 +10,8 @@ O IF.data não traz tudo o que o PerfilBanco pede:
 - CNAE: "Outros" e "SIUP" são grupos; a divisão em seções usa o SCR.data do mesmo segmento e mês;
 - MEI: não há abertura; "Micro" vai inteiro para ME;
 - garantia: não existe no IF.data; é derivada das modalidades pelas premissas do gerador;
-- estágio (Res. CMN 4.966): não existe no IF.data; o rating AA–H vai até 12/2024.
+- estágio (Res. CMN 4.966): não é publicado; é APROXIMADO (ver FORMULA_ESTAGIO_2 e _3). O rating AA–H vai
+  até 12/2024.
 """
 from __future__ import annotations
 
@@ -28,6 +29,14 @@ from prismo.coleta.comum import Contexto, ErroColeta, log
 
 FONTE = "perfis"
 LIMIAR_ALERTA = 5.0  # % de diferença original que dispara alerta
+FORMULA_ESTAGIO_3 = ("Estágio 3 (aproximação) = 'Ativos problemáticos' do relatório 16 do IF.data / carteira doméstica "
+                     "(Total Geral - Total Exterior) do banco.")
+FORMULA_ESTAGIO_2 = ("Estágio 2 (aproximação) = [max(vencido acima de 15 dias - inadimplida arrastada, 0), somado linha "
+                     "a linha + (ativo problemático - inadimplida arrastada)] / carteira ativa, do SCR.data por "
+                     "segmento e tipo de cliente, ponderado por PF/PJ do banco. O SCR.data não separa o atraso de "
+                     "15-90 dias: o primeiro termo é um piso.")
+RESSALVA_ESTAGIO = ("Atenção: o termo (ativo problemático - inadimplida arrastada) do estágio 2 também está contido "
+                    "nos ativos problemáticos do estágio 3 (sobreposição da fórmula adotada).")
 
 PF_TOTAL = (ifdata.REL_PF, "", "Total da Carteira de Pessoa Física")
 PJ_TOTAL = (ifdata.REL_PJ, "", "Total da Carteira de Pessoa Jurídica")
@@ -201,6 +210,36 @@ def _normalizar(d: dict) -> dict:
     return {k: v / total for k, v in d.items() if v > 0}
 
 
+def _estagios(ctx, anomes, segmento, pessoa: dict, do_banco, do_segmento) -> tuple[dict, str, list[str]]:
+    """(distribuição 1/2/3, origem, premissas); distribuição vazia quando não há como aproximar."""
+    rel, coluna = ifdata.REL_CARTEIRAS, "Ativos problemáticos"
+    s, quem = do_banco, "do banco"
+    if _v(s, (rel, "", coluna)) <= 0:
+        s, quem = do_segmento, f"imputado pelo segmento {segmento}"
+    base = _geral(s, rel)
+    if _v(s, (rel, "", coluna)) <= 0 or base <= 0:
+        return {}, "", [f"Estágios: sem relatório 16 em {anomes}; o gerador deriva do rating e do atraso."]
+    s3 = min(_v(s, (rel, "", coluna)) / base, 1.0)
+    scr, desc = _scr(ctx, "modalidade", anomes, segmento)
+    if "vencido_15_90_piso" not in scr or scr["vencido_15_90_piso"].isna().all():
+        return {}, "", ["Estágios: o cache do SCR.data não tem as colunas de atraso; rode a coleta 'bcb' de novo."]
+    g = scr.groupby("tipo_pessoa")[["carteira_ativa", "carteira_inadimplida", "ativo_problematico",
+                                    "vencido_15_90_piso"]].sum()
+    s2, partes = 0.0, []
+    for tp, peso in pessoa.items():
+        if peso <= 0:
+            continue
+        x = g.loc[tp]
+        atraso = x.vencido_15_90_piso / x.carteira_ativa
+        problematico = max(x.ativo_problematico - x.carteira_inadimplida, 0.0) / x.carteira_ativa
+        s2 += peso * (atraso + problematico)
+        partes.append(f"{tp}: atraso {100 * atraso:.3f}% + problemático não inadimplido {100 * problematico:.3f}%")
+    s2 = min(s2, 1.0 - s3)
+    premissas = [FORMULA_ESTAGIO_3, FORMULA_ESTAGIO_2, RESSALVA_ESTAGIO,
+                 f"Estágio 3 {quem}; estágio 2 pelo {desc} ({'; '.join(partes)})."]
+    return {"1": 1.0 - s2 - s3, "2": s2, "3": s3}, "aproximação", premissas
+
+
 # ----------------------------------------------- construção
 
 def construir(cnpj: str, data_base: date, ctx: Contexto | None = None) -> Resultado:
@@ -300,10 +339,17 @@ def construir(cnpj: str, data_base: date, ctx: Contexto | None = None) -> Result
     linhas.append({"abertura": "provisao", "data_base": dt.isoformat(), "situacao": situacao, "soma_original": base,
                    "total_referencia": ref, "diferenca_valor": base - ref,
                    "diferenca_pct": 100.0 * (base - ref) / ref, "alerta": abs(base - ref) / ref > LIMIAR_ALERTA / 100})
-    taxa_provisao = min(prov / base, 1.0)
-    procedencia["provisao_total"] = (
-        f"taxa de provisão do relatório Ativo ({taxa_provisao:.3%} da base bruta) aplicada ao saldo total"
-        + ("" if situacao == "própria" else f"; {situacao} {seg}"))
+    fracao_domestica = saldo_total / (saldo_total + exterior)
+    if exterior > 0 and situacao == "própria":
+        # o relatório Ativo inclui o exterior: fica só a fração doméstica da provisão
+        provisao_total = min(prov * fracao_domestica, saldo_total)
+        procedencia["provisao_total"] = (f"provisão do relatório Ativo x fração doméstica da carteira "
+                                         f"({fracao_domestica:.6f})")
+    else:
+        provisao_total = min(prov / base, 1.0) * saldo_total
+        procedencia["provisao_total"] = (
+            f"taxa de provisão do relatório Ativo ({min(prov / base, 1.0):.3%} da base bruta) aplicada ao saldo total"
+            + ("" if situacao == "própria" else f"; {situacao} {seg}"))
 
     garantia: dict[str, float] = {}
     for cod, v in modalidade.items():
@@ -314,30 +360,41 @@ def construir(cnpj: str, data_base: date, ctx: Contexto | None = None) -> Result
 
     pct_exterior = 100.0 * exterior / (saldo_total + exterior)
     data_rating = ifdata.fim_trimestre(anomes_r)
+    estagio, estagio_origem, premissas_estagio = _estagios(
+        ctx, anomes, seg, {"PF": pf, "PJ": pj}, do_banco, do_segmento)
+    if estagio:
+        procedencia["estagio"] = "aproximação (relatório 16 do IF.data e SCR.data; ver premissas)"
     premissas = [
         f"Perímetro doméstico: carteira no exterior excluída do saldo ({pct_exterior:.3f}% do total).",
         "Estágios da Res. CMN 4.966 não são publicados pelo IF.data; rating é a distribuição AA–H.",
+        *premissas_estagio,
         "'Micro' do porte PJ atribuído a ME (o IF.data não separa MEI).",
         "Garantia derivada das modalidades por premissas do gerador.",
+        "Concentração: o IF.data não informa; vale o default do segmento ou o override do config.",
     ]
     if situacao == "imputada pelo segmento":
         premissas.append(f"Provisão: banco sem dado próprio; taxa do segmento {seg}.")
+    elif exterior > 0:
+        premissas.append(
+            f"Provisão: o relatório Ativo não separa o exterior; a provisão informada foi multiplicada pela fração "
+            f"doméstica da carteira ({fracao_domestica:.6f}), supondo exterior com a mesma cobertura.")
     if ifdata.tipo_instituicao(anomes) == 1:
         premissas.append(
-            "Provisão: taxa = perda esperada / valor contábil bruto de operações de crédito, arrendamento e "
-            "pós-pago (sem 'outras operações com características de concessão de crédito').")
+            "Provisão: perda esperada de operações de crédito, arrendamento e pós-pago (sem 'outras operações "
+            "com características de concessão de crédito').")
     else:
-        premissas.append("Provisão: taxa = provisão / operações de crédito do relatório Ativo.")
+        premissas.append("Provisão: provisão sobre operações de crédito do relatório Ativo.")
     premissas.append(
-        f"Provisão: o relatório Ativo não separa o exterior e seu perímetro não coincide exatamente com o dos "
-        f"relatórios de risco (base da taxa = {base / ref:.3f} x saldo doméstico).")
+        f"Provisão: o perímetro do relatório Ativo não coincide exatamente com o dos relatórios de risco "
+        f"(base bruta = {base / ref:.3f} x saldo doméstico).")
 
     perfil = PerfilBanco(
         nome=banco.nome, origem=fonte, segmento=seg, saldo_total=saldo_total,
-        provisao_total=taxa_provisao * saldo_total, tipo_pessoa={"PF": pf, "PJ": pj},
+        provisao_total=provisao_total, tipo_pessoa={"PF": pf, "PJ": pj},
         modalidade=modalidade, rating=rating, porte=porte, cnae_secao=_normalizar(cnae), uf=_normalizar(uf),
         faixa_prazo=prazo, tipo_garantia=_normalizar(garantia), indexador_ifdata=indexador,
         procedencia=procedencia, saldo_exterior_excluido=exterior, pct_exterior_excluido=pct_exterior,
+        estagio=estagio, estagio_origem=estagio_origem or None,
         data_base_rating=data_rating.isoformat(), rating_defasado=data_rating < dt, premissas=premissas)
     conc = pd.DataFrame(linhas)
     for r in conc[conc["alerta"]].itertuples():

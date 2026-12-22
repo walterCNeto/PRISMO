@@ -2,9 +2,10 @@
 
 Método: (1) sorteia clientes e operações com atributos coerentes entre si;
 (2) ajusta o saldo de cada operação por raking (IPF) até que todas as aberturas
-do perfil sejam reproduzidas; (3) calibra a dispersão do porte dos clientes PJ
-para que o top-20 fique entre 5% e 15% do saldo PJ; (4) deriva atraso, estágio e
-provisão a partir do rating, calibrando a provisão total ao valor do perfil.
+do perfil sejam reproduzidas; (3) a concentração entra no próprio raking: cada um dos 100 maiores
+tomadores (PJ) tem participação-alvo, tirada de uma curva que passa por top-10/20/50/100;
+(4) deriva atraso, estágio e provisão a partir do rating (o estágio segue a distribuição do
+perfil, quando houver), calibrando a provisão total ao valor do perfil.
 """
 from __future__ import annotations
 
@@ -13,13 +14,16 @@ import pandas as pd
 
 from prismo.base import layout
 from prismo.base import _tabelas_gerador as tb
-from prismo.base.perfil import FAIXAS_PRAZO, RATINGS, PerfilBanco
+from prismo.base.perfil import (CAMPOS_CONCENTRACAO, FAIXAS_PRAZO, RATINGS, PerfilBanco,
+                                 concentracao_segmento, secao_cnae)
 from prismo.config import RodadaConfig
 
 TICKET_PORTE = {"MEI": 1.0, "ME": 3.0, "EPP": 8.0, "MEDIA": 25.0, "GRANDE": 60.0}
 RAZAO_TICKET_PJ_PF = 6.0
 ELAPSED_MAX = {"ate_90d": 180, "91d_1a": 700, "1a_3a": 1400, "3a_5a": 1800, "acima_5a": 3000}
-TOP20_ALVO, TOP20_MIN, TOP20_MAX = 0.09, 0.05, 0.15
+N_MAIORES = 100
+TOL_CONCENTRACAO = 2.0     # pontos percentuais
+TOL_ESTAGIO = 0.01         # fração do saldo total
 
 
 def _positivas(shares: dict[str, float]) -> tuple[list[str], np.ndarray]:
@@ -89,6 +93,92 @@ def _provisionar(saldo, piso, base, alvo: float) -> tuple[np.ndarray, str | None
     return pct((lo + hi) / 2), None
 
 
+def alvos_concentracao(perfil: PerfilBanco, config: RodadaConfig) -> tuple[dict[str, float], dict[str, str]]:
+    """Por campo: config > perfil > default do segmento. Devolve (valores em %, origem)."""
+    padrao = concentracao_segmento(perfil.segmento)
+    valores, origem = {}, {}
+    for c in CAMPOS_CONCENTRACAO:
+        for nome, v in (("config", getattr(config.concentracao, c)), ("perfil", getattr(perfil, c)),
+                        ("default do segmento", padrao[c])):
+            if v is not None:
+                valores[c], origem[c] = float(v), nome
+                break
+    return valores, origem
+
+
+def _curva_maiores(conc: dict[str, float], s_pj: float) -> tuple[np.ndarray, list[str]]:
+    """Participação (fração da carteira total) dos 100 maiores tomadores, em ordem decrescente.
+    Os tomadores do topo são PJ; o top-20 PJ é convertido para fração do total."""
+    avisos = []
+    p10, p50, p100 = (conc[c] / 100 for c in ("pct_top10", "pct_top50", "pct_top100"))
+    pedido = conc["pct_top20_pj"] / 100 * s_pj
+    if not p10 <= p50 <= p100:
+        avisos.append("concentração: exige top10 <= top50 <= top100; valores ajustados")
+        p50 = max(p50, p10)
+        p100 = max(p100, p50)
+    # participação média por posição não pode crescer: 1-10 >= 11-20 >= 21-50
+    lo, hi = p10 + (p50 - p10) / 4, min(2 * p10, p50 - 0.6 * (p100 - p50))
+    p20 = float(np.clip(pedido, lo, max(lo, hi)))
+    if s_pj > 0 and abs(p20 - pedido) / s_pj * 100 > TOL_CONCENTRACAO:
+        avisos.append(f"concentração: top-20 PJ pedido ({conc['pct_top20_pj']:.3f}%) é incompatível com o top-10 e o "
+                      f"top-50 totais dada a fração PJ de {s_pj:.3f}; alvo ajustado para {p20 / s_pj * 100:.3f}%")
+    pos = np.array([0, 10, 20, 50, 100])
+    acum = np.array([0.0, p10, p20, p50, p100])
+    largura, media = np.diff(pos), np.diff(acum) / np.diff(pos)
+    media = np.minimum.accumulate(media)
+    fatias = []
+    for i, (n, m) in enumerate(zip(largura, media)):
+        # rampa linear dentro do bloco, sem ultrapassar o bloco anterior (preserva o total do bloco)
+        ant = media[i - 1] if i else m * 1.6
+        seg = media[i + 1] if i + 1 < len(media) else m * 0.6
+        amp = max(min(ant - m, m - seg), 0.0) / 2
+        fatias.append(m + amp * np.linspace(1, -1, n))
+    return np.concatenate(fatias), avisos
+
+
+def _por_saldo(shares: dict[str, float], pesos: np.ndarray) -> np.ndarray:
+    """Um rótulo por item, de modo que o saldo (pesos, em ordem decrescente) de cada categoria fique proporcional à
+    sua participação: cada item vai para a categoria com mais orçamento sobrando."""
+    cats, p = _positivas(shares)
+    resta = p * pesos.sum()
+    out = []
+    for w in pesos:
+        k = int(np.argmax(resta))
+        resta[k] -= w
+        out.append(cats[k])
+    return np.array(out, dtype=object)
+
+
+def _top(saldo_cliente: np.ndarray, n: int) -> float:
+    return float(np.sort(saldo_cliente)[::-1][:n].sum())
+
+
+def _atribuir_estagio(saldo, atraso, risco, alvo: dict[str, float], rng) -> tuple[np.ndarray, np.ndarray]:
+    """Estágio pela ordem de risco até completar o saldo-alvo de cada um. Atraso > 90 obriga estágio 3; se isso
+    passar do alvo, o atraso das operações menos arriscadas é trazido para 61-90 dias."""
+    total = saldo.sum()
+    folga = 0.2 * TOL_ESTAGIO * total
+    estagio, atraso = np.ones(len(saldo), dtype=int), atraso.copy()
+    ordem = np.argsort(-risco, kind="stable")
+    usado = 0.0
+    for i in ordem[atraso[ordem] > 90]:
+        if usado + saldo[i] <= alvo["3"] * total + folga:
+            estagio[i] = 3
+            usado += saldo[i]
+        else:
+            atraso[i] = rng.integers(61, 91)
+    for nivel in (3, 2):
+        usado = saldo[estagio == nivel].sum()
+        teto = alvo[str(nivel)] * total + folga
+        for i in ordem:
+            if usado >= alvo[str(nivel)] * total:
+                break
+            if estagio[i] == 1 and usado + saldo[i] <= teto:
+                estagio[i] = nivel
+                usado += saldo[i]
+    return estagio, atraso
+
+
 def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
     rng = np.random.default_rng(config.semente)
     N = config.n_operacoes_hipoteticas
@@ -144,16 +234,37 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
         div_sorteada = np.array([divs[s][rng.integers(len(divs[s]))] for s in secoes])
         cnae[ncf:] = [f"{d:02d}{rng.integers(0, 100000):05d}" for d in div_sorteada]
     pessoa_cli = np.where(eh_pj_cli, "PJ", "PF")
+    mod_info = layout.tabela_dominio("dominios/modalidades.csv").set_index("codigo")
+
+    # ---- maiores tomadores: clientes PJ com atributos em proporção ao perfil ------------
+    conc, origem_conc = alvos_concentracao(perfil, config)
+    curva, av = _curva_maiores(conc, s_pj)
+    avisos += av
+    maiores = np.zeros(0, dtype=int)
+    if ncj >= 2 * N_MAIORES:
+        # em ordem de posição; cada abertura recebe saldo do topo na proporção do perfil
+        maiores = ncf + rng.choice(ncj, size=N_MAIORES, replace=False)
+        porte[maiores] = _por_saldo({k: v for k, v in perfil.porte.items() if k != "PF"}, curva)
+        uf[maiores] = _por_saldo(perfil.uf, curva)
+        rating[maiores] = _por_saldo(perfil.rating, curva)
+        secoes_top = _por_saldo(perfil.cnae_secao, curva)
+        cnae[maiores] = [f"{divs[s][rng.integers(len(divs[s]))]:02d}{rng.integers(0, 100000):05d}" for s in secoes_top]
+    else:
+        avisos.append(f"concentração não aplicada: só {ncj} clientes PJ (mínimo {2 * N_MAIORES})")
+    pessoa_cli = np.where(eh_pj_cli, "PJ", "PF")
 
     # ---- operações ----------------------------------------------------------
     pessoa_op = pessoa_cli[op_cli]
-    mod_info = layout.tabela_dominio("dominios/modalidades.csv").set_index("codigo")
     modalidade = np.empty(N, dtype=object)
     for pes in ("PF", "PJ"):
         m = pessoa_op == pes
         if m.any():
             sh = {k: v for k, v in perfil.modalidade.items() if mod_info.loc[k, "tipo_pessoa"] == pes}
             modalidade[m] = _amostrar(rng, sh, int(m.sum()))
+    if len(maiores):
+        sh = {k: v for k, v in perfil.modalidade.items() if mod_info.loc[k, "tipo_pessoa"] == "PJ"}
+        for cliente, mod in zip(maiores, _por_saldo(sh, curva)):
+            modalidade[op_cli == cliente] = mod
     garantia = np.empty(N, dtype=object)
     faixa = np.empty(N, dtype=object)
     amort = np.empty(N, dtype=object)
@@ -173,7 +284,7 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
 
     ruido_op = np.exp(0.5 * rng.standard_normal(N))
 
-    # ---- raking + calibração da concentração -------------------------------------------
+    # ---- raking (aberturas + concentração) ------------------------------------------------
     alvos = perfil.alvos_saldo()
     atrib = {"tipo_pessoa": pessoa_op, "modalidade": modalidade, "rating": rating[op_cli], "porte": porte[op_cli],
              "uf": uf[op_cli], "faixa_prazo": faixa, "tipo_garantia": garantia}
@@ -184,7 +295,6 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
         dims.append((np.array([mapa.get(v, -1) for v in valores]), np.array([alvos[dim][c] for c in cats])))
     cats = list(alvos["cnae_secao"])
     mapa = {c: i for i, c in enumerate(cats)}
-    from prismo.base.perfil import secao_cnae
     sec_cli = secao_cnae(pd.Series(cnae)).where(eh_pj_cli).values
     dims.append((np.array([mapa.get(v, -1) if eh_pj_cli[c] else -1 for v, c in zip(sec_cli[op_cli], op_cli)]),
                  np.array([alvos["cnae_secao"][c] for c in cats])))
@@ -193,31 +303,39 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
         if vazias:
             avisos.append(f"{nome}: categorias sem operações para o alvo (índices {vazias})")
 
-    op_pj = np.flatnonzero(pessoa_op == "PJ")
-
-    def montar(sigma):
-        z_op = np.where(pessoa_op == "PJ", sigma, 0.9) * z_cli[op_cli]
-        w = _rake(np.exp(z_op) * ruido_op, dims)
-        if len(op_pj) == 0:
-            return w, TOP20_ALVO
-        s = np.bincount(op_cli[op_pj], weights=w[op_pj], minlength=n_cli)
-        return w, float(np.sort(s)[-20:].sum() / s.sum())
-
-    alvo_top = TOP20_ALVO + rng.uniform(-0.02, 0.02)
-    lo, hi = 0.0, 4.0
-    melhor = None
-    for _ in range(14):
-        sig = (lo + hi) / 2
-        w, top = montar(sig)
-        if melhor is None or abs(top - alvo_top) < abs(melhor[2] - alvo_top):
-            melhor = (sig, w, top)
-        if abs(top - alvo_top) < 0.002:
-            break
-        lo, hi = (sig, hi) if top < alvo_top else (lo, sig)
-    _, w, top = melhor
-    if not (TOP20_MIN <= top <= TOP20_MAX):
-        avisos.append(f"top-20 PJ fora de [5%, 15%]: {top:.3f}")
+    z_op = np.where(pessoa_op == "PJ", 1.0, 0.9) * z_cli[op_cli]
+    w0 = np.exp(z_op) * ruido_op
+    posicao = np.full(n_cli, -1)
+    if len(maiores):
+        posicao[maiores] = np.arange(N_MAIORES)
+        no_topo = posicao[op_cli] >= 0
+        codigos = np.where(no_topo, posicao[op_cli], N_MAIORES)
+        total = perfil.saldo_total
+        dims.append((codigos, np.append(curva * total, (1 - curva.sum()) * total)))
+        w0 = np.where(no_topo, ruido_op, w0)
+    w = _rake(w0, dims)
+    if len(maiores):
+        # ninguém fora do topo pode passar do 100º maior
+        teto = 0.9 * curva[-1] * perfil.saldo_total
+        for _ in range(8):
+            por_cli = np.bincount(op_cli, weights=w, minlength=n_cli)
+            excede = (posicao < 0) & (por_cli > teto)
+            if not excede.any():
+                break
+            corte = np.where(excede, teto / np.maximum(por_cli, 1e-9), 1.0)
+            w0 = w * corte[op_cli]
+            w = _rake(w0, dims)
     saldo = np.maximum(np.round(w, 2), 1.0)
+
+    por_cli = np.bincount(op_cli, weights=saldo, minlength=n_cli)
+    pj_saldo = por_cli[eh_pj_cli]
+    medido = {"pct_top10": 100 * _top(por_cli, 10) / saldo.sum(), "pct_top50": 100 * _top(por_cli, 50) / saldo.sum(),
+              "pct_top100": 100 * _top(por_cli, 100) / saldo.sum(),
+              "pct_top20_pj": 100 * _top(pj_saldo, 20) / pj_saldo.sum() if ncj else 0.0}
+    if len(maiores):
+        for c in CAMPOS_CONCENTRACAO:
+            if abs(medido[c] - conc[c]) > TOL_CONCENTRACAO:
+                avisos.append(f"concentração {c}: {medido[c]:.3f}% contra alvo {conc[c]:.3f}% ({origem_conc[c]})")
 
     # ---- atraso, estágio, provisão -----------------------------------------------------
     rt = rating[op_cli]
@@ -229,9 +347,18 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
     longo = em_atraso & (u2 < p_90)
     atraso[em_atraso] = rng.integers(1, 91, size=int(em_atraso.sum()))
     atraso[longo] = rng.integers(91, 721, size=int(longo.sum()))
-    estagio = np.ones(N, dtype=int)
-    estagio[(atraso > 30) | np.isin(rt, ["E", "F", "G"]) | ((rt == "D") & (u3 < 0.5)) | ((rt == "C") & (u3 < 0.1))] = 2
-    estagio[(atraso > 90) | (rt == "H")] = 3
+    if perfil.estagio:
+        risco = np.array([RATINGS.index(r) for r in rt]) + np.minimum(atraso, 360) / 30 + 3 * u3
+        estagio, atraso = _atribuir_estagio(saldo, atraso, risco, perfil.estagio, rng)
+        for k, v in perfil.estagio.items():
+            obtido = saldo[estagio == int(k)].sum() / saldo.sum()
+            if abs(obtido - v) > TOL_ESTAGIO:
+                avisos.append(f"estágio {k}: {obtido:.3f} do saldo contra alvo {v:.3f}")
+    else:
+        estagio = np.ones(N, dtype=int)
+        estagio[(atraso > 30) | np.isin(rt, ["E", "F", "G"]) | ((rt == "D") & (u3 < 0.5))
+                | ((rt == "C") & (u3 < 0.1))] = 2
+        estagio[(atraso > 90) | (rt == "H")] = 3
     piso = np.array([tb.PISO_PROVISAO[r] for r in rt])
     base = np.array([tb.BASE_ESTAGIO[e] for e in estagio])
     pct, aviso = _provisionar(saldo, piso, base, perfil.provisao_total)
@@ -302,5 +429,8 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
     df["id_operacao"] = [f"OP{i + 1:08d}" for i in range(N)]
     df = df[layout.nomes()]
     df.attrs["avisos"] = avisos
-    df.attrs["top20_pj"] = top
+    df.attrs["top20_pj"] = medido["pct_top20_pj"] / 100
+    df.attrs["concentracao"] = medido
+    df.attrs["concentracao_alvo"] = conc
+    df.attrs["concentracao_origem"] = origem_conc
     return df

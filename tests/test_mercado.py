@@ -82,7 +82,7 @@ def cache(tmp_path_factory, repos):
     ctx = Contexto(dir=dir_, cliente=Cliente(sessao=Sessao(), backoff=0))
     snap = kmv.snapshot_kmv(ctx, repos[0], MANHA)
     h, cad = kmv.coletar(ctx, snap)
-    m, idx = retornos.coletar(ctx, snap, cad)
+    m, idx, _ = retornos.coletar(ctx, snap, cad)
     dados, falhas = anbima.coletar(ctx, snap, hoje=date(2026, 12, 22))
     assert falhas == []
     macro = macro_ext.coletar(ctx, repos[1], MANHA)

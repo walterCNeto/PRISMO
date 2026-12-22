@@ -17,6 +17,13 @@ from prismo.coleta.comum import Contexto, ErroColeta
 
 CATALOGO = Path(__file__).with_name("catalogo_macro_ext.yaml")
 CAMPOS = ["id", "nome", "bloco", "fonte", "codigo", "frequencia", "unidade", "status"]
+# Decisões do PRISMO sobre o catálogo de origem (reaplicadas a cada geração)
+AJUSTES = {
+    "embi_br": {"status": "descontinuado", "nota": "Descontinuado em 07/2024; só para histórico."},
+    "cds_5a": {"papel": "risco_pais_principal",
+               "nota": "Série principal de risco-país. É proxy: spread de corporativos da América Latina (%), "
+                       "não o CDS soberano."},
+}
 
 
 def externa(x: dict) -> bool:
@@ -27,7 +34,7 @@ def externa(x: dict) -> bool:
 def gerar_catalogo(indicadores: Path, export: Path, destino: Path = CATALOGO) -> list[dict]:
     bruto = yaml.safe_load(Path(indicadores).read_text(encoding="utf-8"))
     itens = bruto if isinstance(bruto, list) else bruto["indicators"]
-    series = [{k: (None if x.get(k) is None else str(x[k])) for k in CAMPOS}
+    series = [{**{k: (None if x.get(k) is None else str(x[k])) for k in CAMPOS}, **AJUSTES.get(x.get("id"), {})}
               for x in itens if externa(x) and (Path(export) / f"{x['id']}.parquet").is_file()]
     if not series:
         raise ErroColeta(f"nenhuma série externa encontrada em {indicadores}")
@@ -63,5 +70,13 @@ def coletar(ctx: Contexto, origem: Path | None = None, agora: datetime | None = 
     return out
 
 
+def risco_pais_principal(series: list[dict] | None = None) -> str:
+    return next(s["id"] for s in series or catalogo() if s.get("papel") == "risco_pais_principal")
+
+
 def resumo(d: pd.DataFrame) -> pd.DataFrame:
-    return d.groupby("id").date.agg(inicio="min", fim="max", n="size")
+    r = d.groupby("id").date.agg(inicio="min", fim="max", n="size")
+    meta = {s["id"]: s for s in catalogo()}
+    r["status"] = [meta.get(i, {}).get("status", "") for i in r.index]
+    r["papel"] = [meta.get(i, {}).get("papel", "") for i in r.index]
+    return r

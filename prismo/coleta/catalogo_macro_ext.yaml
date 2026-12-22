@@ -8,7 +8,8 @@ series:
   codigo: JPM366_EMBI366
   frequencia: D
   unidade: pontos-base
-  status: historico
+  status: descontinuado
+  nota: Descontinuado em 07/2024; só para histórico.
 - id: cds_5a
   nome: 'CDS Brasil 5 anos (proxy: spread de corporativos da América Latina)'
   bloco: BRA
@@ -17,6 +18,9 @@ series:
   frequencia: D
   unidade: '%'
   status: proxy
+  papel: risco_pais_principal
+  nota: 'Série principal de risco-país. É proxy: spread de corporativos da América
+    Latina (%), não o CDS soberano.'
 - id: pib_eua
   nome: PIB real EUA, variação trimestral anualizada
   bloco: EXT

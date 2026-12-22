@@ -22,6 +22,7 @@ FAIXAS_PRAZO = {
 }
 DIMENSOES = ["tipo_pessoa", "modalidade", "rating", "porte", "cnae_secao", "uf", "faixa_prazo", "tipo_garantia"]
 TOL_COERENCIA = 0.01
+CAMPOS_CONCENTRACAO = ["pct_top10", "pct_top50", "pct_top100", "pct_top20_pj"]
 
 
 def _dominios() -> dict[str, list[str]]:
@@ -36,6 +37,12 @@ def _dominios() -> dict[str, list[str]]:
         "faixa_prazo": list(FAIXAS_PRAZO),
         "tipo_garantia": layout.dominio("tipo_garantia"),
     }
+
+
+def concentracao_segmento(segmento: str) -> dict[str, float]:
+    """Default (premissa conservadora) de concentração por segmento, em % do saldo."""
+    t = pd.read_csv(layout.DIR_BASE / "dominios" / "concentracao_segmento.csv").set_index("segmento")
+    return {c: float(t.loc[segmento, c]) for c in CAMPOS_CONCENTRACAO}
 
 
 class PerfilBanco(BaseModel):
@@ -62,6 +69,24 @@ class PerfilBanco(BaseModel):
     data_base_rating: str | None = Field(default=None, description="Data-base da distribuição de rating (AA–H)")
     rating_defasado: bool = False
     premissas: list[str] = Field(default_factory=list)
+    # Distribuição do saldo por estágio da Res. CMN 4.966; vazio = o gerador deriva do rating e do atraso
+    estagio: dict[str, float] = Field(default_factory=dict)
+    estagio_origem: str | None = None
+    # Concentração por tomador, em %: top10/50/100 sobre a carteira total; top20_pj sobre o saldo PJ.
+    # Vazio = default do segmento (dominios/concentracao_segmento.csv)
+    pct_top10: float | None = Field(default=None, gt=0, le=100)
+    pct_top50: float | None = Field(default=None, gt=0, le=100)
+    pct_top100: float | None = Field(default=None, gt=0, le=100)
+    pct_top20_pj: float | None = Field(default=None, gt=0, le=100)
+
+    @field_validator("estagio")
+    @classmethod
+    def _estagio(cls, v):
+        if not v:
+            return v
+        if set(v) - {"1", "2", "3"} or any(x < 0 for x in v.values()) or abs(sum(v.values()) - 1) > 0.005:
+            raise ValueError("estagio deve ter chaves 1, 2, 3 não negativas somando 1")
+        return {k: v.get(k, 0.0) / sum(v.values()) for k in ("1", "2", "3")}
 
     @field_validator(*DIMENSOES)
     @classmethod

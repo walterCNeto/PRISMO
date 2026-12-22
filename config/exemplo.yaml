@@ -10,3 +10,10 @@ evolucao_carteira: constante  # constante | runoff
 niveis_confianca: [0.99, 0.999]
 semente: 42
 n_operacoes_hipoteticas: 20000
+# Concentração por tomador, em % (opcional): copie das notas explicativas do banco. Sem o bloco, vale o
+# perfil e, na falta, o default do segmento (prismo/base/dominios/concentracao_segmento.csv).
+# concentracao:
+#   pct_top10: 10      # 10 maiores / carteira total
+#   pct_top50: 24
+#   pct_top100: 32
+#   pct_top20_pj: 30   # 20 maiores PJ / carteira PJ

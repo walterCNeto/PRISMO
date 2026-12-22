@@ -25,7 +25,11 @@ def _gerar(a) -> int:
     rel = validar(df, cfg)
     print(f"Base hipotética gravada em {destino} ({len(df)} operações; saldo total {df.saldo_devedor.sum():.3f})")
     print(f"Desvio relativo máximo das marginais: {comp.desvio_rel.max():.3f}")
-    print(f"Top-20 PJ / saldo PJ: {df.attrs['top20_pj']:.3f}")
+    for c, v in df.attrs["concentracao"].items():
+        print(f"Concentração {c}: {v:.3f}% (alvo {df.attrs['concentracao_alvo'][c]:.3f}%, "
+              f"{df.attrs['concentracao_origem'][c]})")
+    por_estagio = df.groupby("estagio_4966").saldo_devedor.sum() / df.saldo_devedor.sum()
+    print("Saldo por estágio: " + ", ".join(f"{k}={v:.3f}" for k, v in por_estagio.items()))
     for av in df.attrs["avisos"]:
         print(f"AVISO: {av}")
     print(rel.resumo())

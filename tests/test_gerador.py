@@ -41,8 +41,8 @@ def test_coerencias_internas(nome, bases, perfis):
         assert (sub.tipo_garantia == g).all()
     # concentração e grupos
     pj = df[df.tipo_pessoa == "PJ"]
-    cli = pj.groupby("id_cliente").saldo_devedor.sum().sort_values(ascending=False)
-    assert 0.05 <= cli.head(20).sum() / cli.sum() <= 0.15
+    for c, alvo in df.attrs["concentracao_alvo"].items():
+        assert abs(df.attrs["concentracao"][c] - alvo) <= 2.0, c
     g = pj.groupby("id_cliente").id_grupo_economico.first()
     em_grupo = g.str.startswith("GE")
     assert 0.08 <= em_grupo.mean() <= 0.12

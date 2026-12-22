@@ -170,3 +170,7 @@ series:
   - {codigo: 24364, grupo: atividade, periodicidade: M, unidade: Índice, nome: Índice de Atividade Econômica do Banco Central (IBC-Br) - com ajuste sazonal}
   - {codigo: 24369, grupo: desemprego, periodicidade: M, unidade: '%', nome: Taxa de desocupação - PNADC}
   - {codigo: 25419, grupo: preco_imoveis, periodicidade: M, unidade: R$, nome: Mediana dos Valores de Garantia de Imóveis Residenciais Financiados (MVG-R)}
+  - {codigo: 27574, grupo: commodities, periodicidade: M, unidade: Índice, nome: Índice de Commodities - Brasil}
+  - {codigo: 27575, grupo: commodities, periodicidade: M, unidade: Índice, nome: Índice de Commodities - Brasil - Agropecuária}
+  - {codigo: 27576, grupo: commodities, periodicidade: M, unidade: Índice, nome: Índice de Commodities - Brasil - Metal}
+  - {codigo: 27577, grupo: commodities, periodicidade: M, unidade: Índice, nome: Índice de Commodities - Brasil - Energia}

@@ -22,7 +22,10 @@ PRIMEIRO_ANO = 2012
 URL = "https://www.bcb.gov.br/pda/desig/planilha_{ano}.zip"
 
 VALORES = {"carteira_ativa": "carteira_ativa", "carteira_inadimplida_arrastada": "carteira_inadimplida",
-           "ativo_problematico": "ativo_problematico"}
+           "ativo_problematico": "ativo_problematico", "vencido_acima_de_15_dias": "vencido_acima_15d"}
+# Calculada linha a linha antes de agregar. O SCR.data não separa o atraso de 15-90 dias do maior que 90:
+# max(vencido - inadimplida arrastada, 0) é um piso para o atraso de 15 a 90 dias.
+DERIVADAS = ["vencido_15_90_piso"]
 TEXTOS = ["data_base", "uf", "sr", "cliente", "ocupacao", "cnae_secao", "porte", "modalidade"]
 CORTES = {
     "modalidade": (None, ["data_base", "segmento", "tipo_pessoa", "uf", "modalidade"]),
@@ -76,10 +79,11 @@ def ler_mes(arquivo) -> pd.DataFrame:
 
 
 def agregar(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    df = df.assign(vencido_15_90_piso=(df["vencido_acima_15d"] - df["carteira_inadimplida"]).clip(lower=0))
     out = {}
     for nome, (pessoa, chaves) in CORTES.items():
         d = df if pessoa is None else df[df["tipo_pessoa"] == pessoa]
-        out[nome] = d.groupby(chaves, as_index=False)[list(VALORES.values())].sum()
+        out[nome] = d.groupby(chaves, as_index=False)[[*VALORES.values(), *DERIVADAS]].sum()
     return out
 
 
@@ -110,12 +114,18 @@ def _desatualizado(ctx: Contexto, ano: int) -> bool:
     return not m["data_base"].endswith("12") and idade.days > 25
 
 
+def _sem_atraso(ctx: Contexto, ano: int) -> bool:
+    """Cache anterior às colunas de atraso: precisa ser refeito."""
+    return not ctx.offline and "colunas_atraso" not in ctx.manifesto(FONTE, f"modalidade_{ano}")
+
+
 def coletar(ctx: Contexto, anos: list[int] | None = None) -> list[str]:
     """Coleta o histórico inteiro; devolve a lista de falhas."""
     anos = anos or list(range(PRIMEIRO_ANO, date.today().year + 1))
     falhas = []
     for ano in anos:
-        if all(ctx.em_cache(FONTE, f"{c}_{ano}") for c in CORTES) and not _desatualizado(ctx, ano):
+        if (all(ctx.em_cache(FONTE, f"{c}_{ano}") for c in CORTES) and not _sem_atraso(ctx, ano)
+                and not _desatualizado(ctx, ano)):
             continue
         url = URL.format(ano=ano)
         tmp = Path(ctx.dir) / FONTE / "_tmp" / f"planilha_{ano}_{os.getpid()}.zip"  # nome por processo: coletas simultâneas
@@ -124,7 +134,7 @@ def coletar(ctx: Contexto, anos: list[int] | None = None) -> list[str]:
             cortes = agregar_zip(tmp)
             ultimo = str(cortes["modalidade"]["data_base"].max())[:7].replace("-", "")
             for nome, df in cortes.items():
-                ctx.salvar(df, FONTE, f"{nome}_{ano}", url, ultimo, sha256_bruto=sha)
+                ctx.salvar(df, FONTE, f"{nome}_{ano}", url, ultimo, sha256_bruto=sha, colunas_atraso=True)
             log.info("SCR.data %s ok (até %s)", ano, ultimo)
         except (ErroColeta, OSError, zipfile.BadZipFile, pa.ArrowException, KeyError) as exc:
             falhas.append(f"SCR.data {ano}: {exc}")

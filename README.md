@@ -53,12 +53,19 @@ O perímetro do perfil é a carteira **doméstica** (o exterior é excluído e i
 `*_conciliacao.csv` de cada perfil:
 
 - o IF.data **não publica estágios da Res. CMN 4.966**; o nível de risco AA–H só existe até 12/2024 e vem
-  com `data_base_rating` e `rating_defasado`. O relatório 16 traz ativos problemáticos, inadimplência e
-  carteiras C1–C5, que não substituem o AA–H;
+  com `data_base_rating` e `rating_defasado`;
+- o perfil traz uma **aproximação** dos estágios (`estagio_origem`), que o gerador respeita com tolerância de 1%
+  do saldo. Estágio 3 = ativos problemáticos (relatório 16) / carteira doméstica. Estágio 2 =
+  [max(vencido acima de 15 dias − inadimplida arrastada, 0) + (ativo problemático − inadimplida arrastada)] /
+  carteira ativa, do SCR.data por segmento e tipo de cliente. O SCR.data não separa o atraso de 15–90 dias (o
+  primeiro termo é um piso), e o segundo termo também está contido no estágio 3;
 - UF e parte das seções CNAE são repartidas com o SCR.data do segmento; "Micro" vai para ME;
 - garantia não existe no IF.data: vem das premissas do gerador;
-- a taxa de provisão exclui "outras operações com características de concessão de crédito", mas o
-  relatório Ativo não separa o exterior.
+- a provisão exclui "outras operações com características de concessão de crédito". O relatório Ativo não
+  separa o exterior: havendo exterior excluído, a provisão é multiplicada pela fração doméstica da carteira;
+- o IF.data não informa concentração: o gerador usa `pct_top10/50/100` (carteira total) e `pct_top20_pj`
+  (carteira PJ) do config (bloco `concentracao`), do perfil ou do default do segmento
+  (`prismo/base/dominios/concentracao_segmento.csv`), com tolerância de 2 pontos percentuais.
 
 Para uma rodada nova, copie `config/modelo.yaml` e preencha o CNPJ.
 
@@ -71,7 +78,8 @@ python -m prismo.coleta mercado --config config/exemplo.yaml
 | Saída em `dados/publicos/` | Conteúdo | Origem |
 | --- | --- | --- |
 | `kmv/` | EDF, DD, σ do ativo e marcas de qualidade por companhia e data; cadastro com CNPJ raiz, setor B3 e seção CNAE | repositório KMV |
-| `retornos/` | retornos mensais por companhia e índices por seção CNAE | COTAHIST guardado pelo KMV |
+| `cotahist_hist/` | preços diários do mercado à vista (lote padrão), um parquet por ano desde 2004 | anuais da B3 (o bruto é apagado) |
+| `retornos/` | retornos mensais por companhia, índices por seção CNAE e divergências da emenda | B3 até 2024, COTAHIST do KMV de 2025 em diante |
 | `anbima/` | ETTJ prefixada e IPCA, taxas e spreads de debêntures, CNPJ do emissor | ANBIMA e SND (públicos), mais o acumulado do KMV |
 | `macro_ext/` | séries externas que não estão no SGS | repositório DadosMercadoEstr |
 
@@ -85,8 +93,13 @@ Limitações:
 - EDF só existe nas rodadas diárias do KMV (poucas datas); o painel trimestral desde 2010 traz DD e σ, sem EDF;
 - o setor B3 vem da classificação lida do Fundamentus pelo KMV: companhia sem página lá fica sem seção CNAE e sem
   valor de mercado; o de-para está em `prismo/coleta/dominios/setor_b3_cnae.csv` (casos ambíguos marcados);
-- os índices são de retorno de preço (sem proventos), com histórico desde 2025 e peso pelo valor de mercado atual
-  levado para trás pelo preço;
+- os índices são de retorno de preço (sem proventos) e peso pelo valor de mercado atual levado para trás pelo
+  preço, sem emissões e recompras;
+- **viés de sobrevivência**: só entram as companhias do cadastro atual do KMV; quem saiu da bolsa não aparece;
+- o COTAHIST não traz fator de ajuste e o log de eventos do KMV só cobre 2025 em diante: salto com mudança do
+  número de distribuição (acima de 1,6x) ou acima de 4x é zerado e contado; bonificações pequenas passam;
+- no macro externo, o CDS 5 anos é a série principal de risco-país, mas é um proxy (spread de corporativos da
+  América Latina); o EMBI+ foi descontinuado em 07/2024;
 - os arquivos públicos da ANBIMA cobrem poucos dias: o histórico se acumula a cada coleta (a série longa exige
   cadastro no ANBIMA Data e não é usada);
 - o DadosMercadoEstr não tem séries de atividade ou juros de China e Europa nem commodities fora do SGS.

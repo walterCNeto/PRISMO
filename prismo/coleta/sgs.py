@@ -171,6 +171,9 @@ def coletar(ctx: Contexto) -> list[str]:
         res = list(ex.map(um, catalogo()))
     falhas += [f for _, f in res if f]
     df = pd.concat([d for d, _ in res if d is not None and len(d)], ignore_index=True)
+    if falhas and ctx.caminho(FONTE, "series").is_file():  # série que falhou agora mantém o que já havia
+        antes = ctx.ler(FONTE, "series")
+        df = pd.concat([df, antes[~antes.codigo.isin(df.codigo)]], ignore_index=True)
     ctx.salvar(df, FONTE, "series", URL, df["data"].max().strftime("%Y-%m-%d"),
                n_series=int(df["codigo"].nunique()), falhas=falhas)
     log.info("SGS: %d séries, %d falhas", df["codigo"].nunique(), len(falhas))

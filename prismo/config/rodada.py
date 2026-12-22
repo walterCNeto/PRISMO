@@ -6,7 +6,16 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class Concentracao(BaseModel):
+    """Override da concentração do perfil, em % (números das notas explicativas do banco)."""
+    model_config = ConfigDict(extra="forbid")
+    pct_top10: float | None = Field(default=None, gt=0, le=100)
+    pct_top50: float | None = Field(default=None, gt=0, le=100)
+    pct_top100: float | None = Field(default=None, gt=0, le=100)
+    pct_top20_pj: float | None = Field(default=None, gt=0, le=100)
 
 
 class RodadaConfig(BaseModel):
@@ -19,6 +28,7 @@ class RodadaConfig(BaseModel):
     niveis_confianca: list[float] = Field(default_factory=lambda: [0.99, 0.999])
     semente: int
     n_operacoes_hipoteticas: int = Field(default=20000, gt=0)
+    concentracao: Concentracao = Field(default_factory=Concentracao)
 
     @field_validator("cnpj_banco", mode="before")
     @classmethod
