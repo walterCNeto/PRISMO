@@ -8,7 +8,7 @@ Quantidades (uma observação por CNPJ e data):
   diante é multiplicada por 1000 se outra da mesma companhia (observação ou capital declarado no FRE daquele ano), a até 3 anos
   dela, for de 800 a 1250 vezes maior
   (antes disso houve grupamentos de lote de mil, que são legítimos).
-- onde a ON não negocia e vale uma fração da PN (GOL, Azul), a paridade de dominios/paridade_on_pn.csv divide o preço.
+- onde a ON não negocia e vale uma fração da PN (GOL, Azul), a paridade de dominios/correcoes_manuais/paridade_on_pn.csv divide o preço.
 
 Valor de mercado numa data de divulgação = ações ON x preço da ON + ações PN x preço da PN mais negociada. Classe sem
 negócio usa o preço da outra; companhia só com unit usa o preço da unit dividido pelas ações que a compõem (FCA). Para
@@ -26,12 +26,11 @@ errada na origem).
 from __future__ import annotations
 
 import re
-from importlib.resources import files
 
 import numpy as np
 import pandas as pd
 
-from prismo.coleta import cvm
+from prismo.coleta import correcoes, cvm
 from prismo.coleta.comum import Contexto
 
 DEFASAGEM_FRE = pd.Timedelta(days=60)
@@ -131,8 +130,7 @@ def _classe(ticker: str) -> str:
 
 def paridades() -> dict[str, tuple[pd.Timestamp, float]]:
     """cnpj_raiz -> (desde quando, quantas ON valem uma PN)."""
-    with files("prismo.coleta").joinpath("dominios/paridade_on_pn.csv").open(encoding="utf-8") as f:
-        d = pd.read_csv(f, dtype=str)
+    d = correcoes.ler("paridade_on_pn")
     return {x.cnpj_raiz: (pd.Timestamp(x.desde), float(x.on_por_pn)) for x in d.itertuples()}
 
 

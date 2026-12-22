@@ -1,0 +1,4 @@
+ticker,codigo_emissor_isin,cnpj,fonte,observacao
+BPAC3,BPAC,30306294000145,cadastro CVM,"BANCO BTG PACTUAL S/A (código CVM 22616); o FCA informa o código de negociação zerado"
+BPAC5,BPAC,30306294000145,cadastro CVM,"idem, PNA"
+BPAC11,BPAC,30306294000145,cadastro CVM,"idem, unit (1 ON e 2 PNA)"

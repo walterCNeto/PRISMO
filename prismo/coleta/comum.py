@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import time
+from email.utils import parsedate_to_datetime
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -66,6 +67,15 @@ class Cliente:
             return json.loads(r.content.decode("utf-8-sig"))
         except ValueError as exc:
             raise ErroColeta(f"resposta não-JSON em {url}: {r.text[:200]}") from exc
+
+    def modificado(self, url: str) -> datetime | None:
+        """Last-Modified do servidor; None se ele não informar ou a consulta falhar."""
+        try:
+            r = self._req("HEAD", url, allow_redirects=True)
+            valor = r.headers.get("Last-Modified") if r.status_code == 200 else None
+            return parsedate_to_datetime(valor) if valor else None
+        except (ErroColeta, ValueError, TypeError):
+            return None
 
     def baixar(self, url: str, destino: Path) -> str:
         """Baixa em streaming para `destino`; devolve o sha256."""

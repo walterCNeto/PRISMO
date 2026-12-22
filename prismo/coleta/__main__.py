@@ -8,7 +8,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from prismo.coleta import (anbima, cotahist_hist, cvm, eventos, focus, ifdata, inventario, kmv, ligacao, macro_ext,
+from prismo.coleta import (anbima, correcoes, cotahist_hist, cvm, eventos, fator_banco, focus, ifdata, inventario, kmv, ligacao, macro_ext,
                            perfil_ifdata, retornos, scrdata, sgs, snapshot)
 from prismo.coleta.comum import DIR_PUBLICOS, Contexto, ErroColeta
 from prismo.config import carregar_config
@@ -58,6 +58,7 @@ def _perfil(a) -> int:
     if not a.cnpj and cfg.estagios is not None:
         r.perfil = r.perfil.com_estagios_do_config(cfg)
         r.perfil.salvar(r.arquivo)
+    fator_banco.anexar_ao_perfil(_contexto(a), r.arquivo)
     imprimir(r)
     return 0
 
@@ -134,10 +135,10 @@ def _snapshot_cvm(ctx: Contexto, origem: Path) -> tuple[Path, list[str]]:
     """Snapshot do KMV já no cache, com a base de eventos atualizada; sem snapshot, copia tudo."""
     snap = Path(ctx.dir) / "snapshot_kmv"
     if not any(snap.glob("COTAHIST_*.parquet")):
-        return kmv.snapshot_kmv(ctx, origem), []
+        snap = kmv.snapshot_kmv(ctx, origem)
     if not ctx.offline:
         try:
-            snapshot.copiar(ctx, "kmv", origem, eventos.ARQUIVOS_KMV, eventos.ARQUIVOS_KMV)
+            snapshot.copiar(ctx, "kmv", origem, eventos.ARQUIVOS_KMV, eventos.OBRIGATORIOS_KMV)
         except ErroColeta as exc:
             return snap, [f"eventos do KMV não atualizados: {exc}"]
     return snap, []
@@ -198,6 +199,11 @@ def imprimir_eventos(r: dict) -> None:
           f"{r['descartados_kmv']} documentos do KMV descartados pelo texto")
     print(f"    com EDF antes do evento: {r['com_edf']}; com EDF um ano antes: {r['com_edf_12m']}, "
           f"mediana {100 * r['mediana_edf_12m']:.3f}%")
+    for rotulo, chave in (("fora da estimação do mapa DD->EDF", "fora_da_estimacao"),
+                          ("sem rotular observação do painel do mapa", "fora_sem_rotulo")):
+        x = r.get(chave) or {}
+        if x:
+            print(f"    {rotulo}: {sum(x.values())} (" + ", ".join(f"{k}={v}" for k, v in x.items()) + ")")
 
 
 def imprimir_cotahist(c: dict, m) -> None:
@@ -249,6 +255,13 @@ def _status(a) -> int:
         print(f"  datas-base: {', '.join(datas)}")
     for p in sorted((raiz / "perfis").glob("*.json")):
         print(f"perfil: {p.name}")
+    for linha in retornos.status_ano_corrente(Contexto(raiz, offline=True)):
+        print(linha)
+    print("correções manuais ativas:")
+    for nome, itens in correcoes.ativas().items():
+        print(f"  {nome}: {len(itens)}")
+        for x in itens:
+            print(f"    {x}")
     return 0
 
 

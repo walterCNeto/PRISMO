@@ -26,7 +26,7 @@ include = ["prismo*"]
 
 [tool.setuptools.package-data]
 "prismo.base" = ["layout.yaml", "dominios/*.csv", "templates/*.xlsx", "perfis_exemplo/*.json"]
-"prismo.coleta" = ["*.yaml", "dominios/*.csv"]
+"prismo.coleta" = ["*.yaml", "dominios/*.csv", "dominios/correcoes_manuais/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

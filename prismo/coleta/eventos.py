@@ -13,6 +13,7 @@ desta base. Pelo texto do assunto, saem documentos que não são o evento: na fa
 convolação ou autofalência, ou trata de pedido, suspensão, extinção, convocação, SPE ou tribunal estrangeiro; na
 recuperação extrajudicial, desistência, revogação, reforma ou encerramento. Os descartados vão para
 kmv_descartados.csv; os documentos sem assunto conhecido ficam.
+Depois de consolidar valem as correções manuais (dominios/correcoes_manuais/eventos.csv).
 
 Um evento reúne, no mesmo CNPJ e tipo, as datas a até 730 dias da primeira; vale a mais antiga. `conciliacao` diz se
 o evento aparece na CVM e no KMV, só na CVM ou só no KMV.
@@ -22,18 +23,20 @@ antes da data; `edf_12m` é a última até 12 meses antes, com no máximo 120 di
 """
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from prismo.coleta import cvm, sinais
+from prismo.coleta import correcoes, cvm, sinais
 from prismo.coleta.comum import Contexto, ErroColeta, log
 
 FONTE = "eventos"
 ARQUIVOS_KMV = ["saida/historico/defaults.csv", "saida/historico/eventos_credito.csv",
-                *sinais.ARQUIVOS_KMV]
+                "saida/historico/kmv_painel.parquet", "src/edf_calibragem.json", *sinais.ARQUIVOS_KMV]
+OBRIGATORIOS_KMV = ARQUIVOS_KMV[:2]
 INICIO_RELATORIO = 2004
 EPISODIO = pd.Timedelta(days=730)
 ANO_ANTES = pd.Timedelta(days=365)
@@ -158,6 +161,33 @@ def ligar_edf(eventos: pd.DataFrame, edf: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([eventos.reset_index(drop=True), pd.DataFrame(linhas)], axis=1)
 
 
+def marcar_estimacao(d: pd.DataFrame, snap: Path | None) -> pd.DataFrame:
+    """C2. Quais eventos entraram na estimação do mapa DD->EDF do KMV (amostra fora dela: `fora_da_estimacao`).
+
+    `no_mapa`: o evento está na base do KMV com data até a data de estimação do mapa. `rotulou_painel`: alguma
+    observação dos 12 meses anteriores, do mesmo CNPJ, está marcada como default no painel que estimou o mapa
+    (mais estrito: o painel termina antes da data de estimação e nem toda companhia tem observação).
+    """
+    d = d.copy()
+    meta = Path(snap or ".") / "edf_calibragem.json"
+    if snap is None or not meta.is_file():
+        return d
+    estimado = pd.to_datetime(json.loads(meta.read_text(encoding="utf-8")).get("data_estimacao"), errors="coerce")
+    if pd.isna(estimado):
+        return d
+    d["no_mapa"] = d.data_kmv.notna() & (d.data_kmv <= estimado)
+    d["fora_da_estimacao"] = ~d.no_mapa
+    painel = Path(snap) / "kmv_painel.parquet"
+    if painel.is_file():
+        p = pd.read_parquet(painel, columns=["cnpj", "data", "default_12m"])
+        p = p[p.default_12m.astype("boolean").fillna(False).astype(bool)]
+        datas = p.assign(c=cvm.raiz(p.cnpj), data=pd.to_datetime(p.data)).groupby("c").data.apply(list).to_dict()
+        d["rotulou_painel"] = [any(pd.Timedelta(0) < x.data - q <= ANO_ANTES for q in datas.get(x.cnpj_raiz, []))
+                               for x in d.itertuples()]
+    d.attrs["data_estimacao_mapa"] = f"{estimado:%Y-%m-%d}"
+    return d
+
+
 def resumo(d: pd.DataFrame, descartados: int = 0) -> dict:
     x = d[d.data.dt.year >= INICIO_RELATORIO]
     ambas = x[x.conciliacao == "ambas"]
@@ -168,6 +198,8 @@ def resumo(d: pd.DataFrame, descartados: int = 0) -> dict:
             "conciliacao": pd.crosstab(x.tipo, x.conciliacao, margins=True, margins_name="total"),
             "com_edf": int(x.edf_ultima.notna().sum()), "com_edf_12m": int(x.edf_12m.notna().sum()),
             "mediana_edf_12m": float(x.edf_12m.median()),
+            "fora_da_estimacao": x[x.fora_da_estimacao].tipo.value_counts().to_dict() if "fora_da_estimacao" in x else {},
+            "fora_sem_rotulo": x[~x.rotulou_painel].tipo.value_counts().to_dict() if "rotulou_painel" in x else {},
             "mediana_edf_12m_por_tipo": x.dropna(subset=["edf_12m"]).groupby("tipo").edf_12m.agg(["size", "median"])}
 
 
@@ -195,7 +227,7 @@ def coletar(ctx: Contexto, snap: Path | None) -> tuple[pd.DataFrame, list[str]]:
         avisos.append(str(exc))
     brutos = pd.concat([p for p in partes if len(p)], ignore_index=True)
     brutos = brutos[brutos.data.between("1950-01-01", pd.Timestamp.today())]
-    d = consolidar(brutos)
+    d = correcoes.aplicar_eventos(consolidar(brutos))
     nomes = cvm.companhias(cad)[["cnpj_raiz", "denom_social"]]
     d = d.merge(nomes, on="cnpj_raiz", how="left")
     try:
@@ -208,8 +240,11 @@ def coletar(ctx: Contexto, snap: Path | None) -> tuple[pd.DataFrame, list[str]]:
     d = ligar_edf(d, edf)
     if snap is not None:
         d = sinais.enriquecer(d, snap)
+    d = marcar_estimacao(d, snap)
+    estimado = d.attrs.pop("data_estimacao_mapa", None)
     data = f"{d.data.max():%Y-%m-%d}"
-    ctx.salvar(d, FONTE, "default", cvm.BASE, data)
+    ctx.salvar(d, FONTE, "default", cvm.BASE, data, data_estimacao_mapa=estimado,
+               correcoes_manuais=correcoes.ativas()["eventos"])
     destino = ctx.caminho(FONTE, "default").with_suffix(".csv")
     d.to_csv(destino, index=False, encoding="utf-8-sig", float_format="%.6f")
     ctx.salvar(descartados, FONTE, "kmv_descartados", Path(snap or ".").as_posix(), data)

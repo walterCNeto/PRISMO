@@ -15,6 +15,8 @@ reaproveitado por outro emissor é outro papel. Regras, na ordem (a coluna `regr
 6. `nome_aproximado`: semelhança igual ou acima do limite e um único CNPJ no topo. Todos os casos por semelhança,
    aceitos ou não, vão para a lista de revisão (CSV).
 
+Acima de todas, `manual`: as linhas de dominios/correcoes_manuais/ligacao_ticker_cnpj.csv.
+
 Semelhança: 1,00 = nomes iguais; 0,97 = iguais sem as palavras genéricas (participações, holding, banco, "de");
 0,96 = mesmas palavras em outra ordem; 0,95 = cada palavra do nome de pregão abrevia a correspondente do nome
 ("TELEMAR N L" x "TELEMAR NORTE LESTE"); 0,93 = o nome começa pelo nome de pregão (6 letras ou mais,
@@ -33,7 +35,7 @@ from difflib import SequenceMatcher
 
 import pandas as pd
 
-from prismo.coleta import cotahist_hist, cvm
+from prismo.coleta import correcoes, cotahist_hist, cvm
 from prismo.coleta.comum import Contexto, ErroColeta, log
 
 FONTE = "ligacao"
@@ -328,9 +330,14 @@ def coletar(ctx: Contexto, minimo: float = SEMELHANCA_MINIMA) -> tuple[pd.DataFr
     nomes = nomes_cvm(cad, fca, cvm.ler_anos(ctx, "fca_geral"), cvm.ler_anos(ctx, "capital_dfp"),
                       cvm.ler_anos(ctx, "capital_itr"))
     lig, rev = ligar(papeis(u), fca, cad, nomes, minimo, tickers_kmv(ctx))
+    lig = correcoes.aplicar_ligacao(lig)
+    if len(rev):
+        manuais = lig[lig.regra == "manual"][["ticker", "emissor"]]
+        rev = rev[~rev.set_index(["ticker", "emissor"]).index.isin(manuais.set_index(["ticker", "emissor"]).index)]
     cob = cobertura(u, lig)
     url, data = cvm.BASE, f"{u.date.max():%Y-%m-%d}"
-    ctx.salvar(lig, FONTE, "papeis", url, data, semelhanca_minima=minimo)
+    ctx.salvar(lig, FONTE, "papeis", url, data, semelhanca_minima=minimo,
+               correcoes_manuais=correcoes.ativas()["ligacao_ticker_cnpj"])
     ctx.salvar(cob, FONTE, "cobertura", url, data)
     destino = ctx.caminho(FONTE, "papeis").parent / "revisao_nomes.csv"
     rev.to_csv(destino, index=False, encoding="utf-8-sig")

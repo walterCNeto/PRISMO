@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from prismo.coleta import capital, cotahist_hist, cvm
+from prismo.coleta import capital, correcoes, cotahist_hist, cvm
 from prismo.coleta.comum import Contexto, ErroColeta, log
 
 SALTO_COM_DISTRIBUICAO = np.log(1.6)     # razão diária > 1,6x com mudança do nº de distribuição
@@ -275,6 +275,28 @@ def cobertura_acoes(m: pd.DataFrame) -> pd.DataFrame:
     return r.fillna(0.0).reset_index()
 
 
+def meses_extrapolados(m: pd.DataFrame) -> list[str]:
+    """Meses do último ano em que a maioria das companhias tem o peso extrapolado."""
+    d = m[m.mes.str[:4] == m.mes.max()[:4]]
+    p = d.vm_fonte.eq("extrapolado").groupby(d.mes).mean()
+    return sorted(p[p > 0.5].index)
+
+
+def status_ano_corrente(ctx: Contexto) -> list[str]:
+    """C3. Linhas do status sobre o valor de mercado extrapolado do último ano."""
+    try:
+        c, man = ctx.ler("retornos", "cobertura_acoes"), ctx.manifesto("retornos", "cobertura_acoes")
+    except (ErroColeta, FileNotFoundError):
+        return []
+    u = c.sort_values("ano").iloc[-1]
+    linhas = [f"valor de mercado de {int(u.ano)}: {u.extrapolado:.3f}% das companhias-mês extrapolado"]
+    if "ultima_composicao" in man:
+        linhas.append(f"  última composição do capital (ITR/DFP): {man['ultima_composicao']}; meses extrapolados: "
+                      f"{', '.join(man['meses_extrapolados']) or 'nenhum'}")
+    linhas.append("  `python -m prismo.coleta cvm` rebaixa o ITR/DFP quando o arquivo da CVM muda e refaz os pesos")
+    return linhas
+
+
 def resumo(m: pd.DataFrame, idx: pd.DataFrame, anos: tuple[int, ...] = (2008, 2015, 2020, 2026)) -> pd.DataFrame:
     """Por seção: companhias com retorno em cada ano de `anos`, primeiro mês com ao menos MINIMO_SETOR e meses
     completos de índice."""
@@ -324,7 +346,9 @@ def coletar(ctx: Contexto, snap: Path, cad: pd.DataFrame) -> tuple[pd.DataFrame,
         ctx.salvar(acoes, "retornos", "acoes_circulacao", cvm.BASE, f"{acoes.data.max():%Y-%m-%d}")
         ctx.salvar(amplo, "retornos", "cadastro_ampliado", cvm.BASE, m.mes.max())
         ctx.salvar(comparacao.reset_index(), "retornos", "comparacao_secoes", cvm.BASE, m.mes.max())
-        ctx.salvar(cobertura_acoes(m), "retornos", "cobertura_acoes", cvm.BASE, m.mes.max())
+        ctx.salvar(cobertura_acoes(m), "retornos", "cobertura_acoes", cvm.BASE, m.mes.max(),
+                   ultima_composicao=f"{acoes[acoes.fonte != 'fre'].data.max():%Y-%m-%d}",
+                   meses_extrapolados=meses_extrapolados(m), correcoes_manuais=correcoes.ativas())
     idx = indices(m)
     url = Path(snap).as_posix()
     conf = {"anos": sorted(int(a) for a in historico.date.dt.year.unique()) if len(historico) else [],

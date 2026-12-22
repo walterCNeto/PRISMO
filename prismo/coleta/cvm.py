@@ -97,6 +97,17 @@ def _vigente(ctx: Contexto, nome: str, ano: int, hoje: date) -> bool:
     return idade.days <= IDADE_MAXIMA_DIAS
 
 
+def _mudou(ctx: Contexto, tipo: str, ano: int, url: str, membros, hoje: date) -> bool:
+    """C3. ITR/DFP abertos: o arquivo do servidor é mais novo que o do cache (entrega nova antes dos 25 dias)."""
+    if ctx.offline or tipo not in ("itr", "dfp") or ano < hoje.year - 1:
+        return False
+    nome = next((n for n in membros if ctx.em_cache(FONTE, n)), None)
+    if nome is None:
+        return False
+    novo = ctx.rede(url).modificado(url)
+    return novo is not None and novo > datetime.fromisoformat(ctx.manifesto(FONTE, nome)["coletado_em"])
+
+
 def _marcador(ctx: Contexto, tipo: str, ano: int) -> Path:
     """Registra que o zip não traz a tabela (ex.: ITR/DFP sem composição do capital antes de 2020)."""
     return Path(ctx.dir) / FONTE / f"_sem_{tipo}_{ano}"
@@ -106,10 +117,10 @@ def coletar_zip(ctx: Contexto, tipo: str, ano: int, hoje: date | None = None) ->
     hoje = hoje or date.today()
     membros = _membros(tipo, ano)
     marcador = _marcador(ctx, tipo, ano)
-    if all(_vigente(ctx, n, ano, hoje) for n in membros) or (marcador.is_file() and ano < hoje.year - 1
-                                                              and not ctx.forcar):
-        return
     url = url_zip(tipo, ano)
+    if (all(_vigente(ctx, n, ano, hoje) for n in membros) and not _mudou(ctx, tipo, ano, url, membros, hoje)) or (
+            marcador.is_file() and ano < hoje.year - 1 and not ctx.forcar):
+        return
     tmp = Path(ctx.dir) / FONTE / "_tmp" / f"{tipo}_{ano}_{os.getpid()}.zip"
     try:
         sha = ctx.rede(url).baixar(url, tmp)
