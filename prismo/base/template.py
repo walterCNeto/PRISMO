@@ -77,7 +77,8 @@ def gerar_docs(caminho: Path = CAMINHO_DOCS) -> Path:
         "",
         "## Domínios em arquivo",
         "",
-        "- `prismo/base/dominios/modalidades.csv`: lista **simplificada** de modalidades (código, descrição, pessoa). A etapa de coleta deve substituí-la pela tabela oficial do SCR.",
+        "- `prismo/base/dominios/modalidades.csv`: domínio oficial de modalidades (os 16 valores do SCR.data/BCB, "
+        "usados como código), com `tipo_pessoa` permitido e o grupo correspondente no IF.data.",
         "- `prismo/base/dominios/garantias.csv`: tipos de garantia (inclui `SEM_GARANTIA`).",
         "- `prismo/base/dominios/cnae_secoes.csv`: mapeamento divisão CNAE → seção (usado nos perfis).",
         "",

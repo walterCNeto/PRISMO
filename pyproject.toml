@@ -15,6 +15,8 @@ dependencies = [
     "openpyxl",
     "pydantic>=2",
     "pytest",
+    "pyarrow",
+    "requests",
 ]
 
 [tool.setuptools.packages.find]
@@ -22,7 +24,10 @@ include = ["prismo*"]
 
 [tool.setuptools.package-data]
 "prismo.base" = ["layout.yaml", "dominios/*.csv", "templates/*.xlsx", "perfis_exemplo/*.json"]
+"prismo.coleta" = ["*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = ["rede: usa a rede (pulado por padrão; rode com -m rede)"]
+addopts = "-m 'not rede'"

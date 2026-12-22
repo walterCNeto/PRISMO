@@ -54,6 +54,9 @@ class PerfilBanco(BaseModel):
     uf: dict[str, float]
     faixa_prazo: dict[str, float]
     tipo_garantia: dict[str, float]
+    # Preenchidos pela coleta (informativos; o gerador não os usa)
+    indexador_ifdata: dict[str, float] = Field(default_factory=dict)
+    procedencia: dict[str, str] = Field(default_factory=dict, description="Fonte de cada abertura")
 
     @field_validator(*DIMENSOES)
     @classmethod
@@ -72,7 +75,7 @@ class PerfilBanco(BaseModel):
     @model_validator(mode="after")
     def _coerencia(self):
         pf = self.tipo_pessoa.get("PF", 0.0)
-        mod = pd.read_csv(layout.DIR_BASE / "dominios" / "modalidades.csv", dtype=str).set_index("codigo")["pessoa"]
+        mod = pd.read_csv(layout.DIR_BASE / "dominios" / "modalidades.csv", dtype=str).set_index("codigo")["tipo_pessoa"]
         pf_mod = sum(v for k, v in self.modalidade.items() if mod[k] == "PF")
         if abs(pf_mod - pf) > TOL_COERENCIA:
             raise ValueError(f"modalidade PF ({pf_mod:.3f}) inconsistente com tipo_pessoa PF ({pf:.3f})")

@@ -23,7 +23,7 @@ def _norm(d):
 
 def _construir(nome, seg, saldo, fator_prov, modalidade, rating, porte_pj, cnae, uf_pesos):
     modalidade = _norm(modalidade)
-    mod = layout.tabela_dominio("dominios/modalidades.csv").set_index("codigo")["pessoa"]
+    mod = layout.tabela_dominio("dominios/modalidades.csv").set_index("codigo")["tipo_pessoa"]
     pf = sum(v for k, v in modalidade.items() if mod[k] == "PF")
     garantia, prazo = {}, {}
     for cod, v in modalidade.items():
@@ -46,8 +46,7 @@ def _construir(nome, seg, saldo, fator_prov, modalidade, rating, porte_pj, cnae,
 def construir() -> dict[str, PerfilBanco]:
     s1 = _construir(
         "Banco S1 Fictício", "S1", 1.2e12, 1.30,
-        {"0101": .035, "0102": .005, "0103": .030, "0104": .050, "0105": .150, "0106": .060,
-         "0201": .260, "0202": .040, "0203": .060, "0204": .150, "0205": .040, "0206": .030, "0207": .070, "0208": .020},
+        {tb.PF_CARTAO: .035, tb.PF_OUTROS: .005, tb.PF_PESSOAL: .030, tb.PF_CONSIGNADO: .050, tb.PF_HABITACIONAL: .150, tb.PF_VEICULOS: .060, tb.PF_RURAL: .020, tb.PJ_GIRO: .240, tb.PJ_CONTA_GARANTIDA: .040, tb.PJ_RECEBIVEIS: .060, tb.PJ_INVESTIMENTO: .130, tb.PJ_HABITACIONAL: .040, tb.PJ_INFRA: .030, tb.PJ_COMEX: .070, tb.PJ_OUTROS: .020, tb.PJ_RURAL: .020},
         {"AA": .32, "A": .27, "B": .17, "C": .12, "D": .05, "E": .025, "F": .012, "G": .008, "H": .025},
         {"MEI": .005, "ME": .03, "EPP": .07, "MEDIA": .25, "GRANDE": .645},
         {"A": .07, "B": .04, "C": .25, "D": .06, "E": .01, "F": .06, "G": .15, "H": .09, "I": .01, "J": .04,
@@ -55,8 +54,7 @@ def construir() -> dict[str, PerfilBanco]:
         {"SP": .30, "RJ": .12, "MG": .09, "PR": .06, "RS": .06, "SC": .05, "DF": .06, "BA": .04, "GO": .03})
     s3 = _construir(
         "Banco S3 Fictício", "S3", 4.5e10, 1.35,
-        {"0101": .03, "0102": .01, "0103": .06, "0104": .08, "0105": .06, "0106": .08,
-         "0201": .35, "0202": .05, "0203": .09, "0204": .09, "0205": .02, "0206": .04, "0207": .03, "0208": .01},
+        {tb.PF_CARTAO: .03, tb.PF_OUTROS: .01, tb.PF_PESSOAL: .06, tb.PF_CONSIGNADO: .08, tb.PF_HABITACIONAL: .06, tb.PF_VEICULOS: .08, tb.PF_RURAL: .02, tb.PJ_GIRO: .33, tb.PJ_CONTA_GARANTIDA: .05, tb.PJ_RECEBIVEIS: .09, tb.PJ_INVESTIMENTO: .08, tb.PJ_HABITACIONAL: .02, tb.PJ_INFRA: .04, tb.PJ_COMEX: .03, tb.PJ_OUTROS: .01, tb.PJ_RURAL: .01},
         {"AA": .12, "A": .22, "B": .25, "C": .20, "D": .09, "E": .04, "F": .02, "G": .015, "H": .045},
         {"MEI": .02, "ME": .10, "EPP": .22, "MEDIA": .40, "GRANDE": .26},
         {"A": .12, "B": .01, "C": .18, "D": .02, "E": .01, "F": .07, "G": .20, "H": .10, "I": .02, "J": .03,
@@ -64,8 +62,7 @@ def construir() -> dict[str, PerfilBanco]:
         {"MG": .30, "SP": .15, "RJ": .06, "ES": .08, "GO": .07, "BA": .05, "DF": .04, "PR": .05, "RS": .04})
     s5 = _construir(
         "Banco S5 Fictício", "S5", 8.0e8, 1.45,
-        {"0101": .02, "0102": .01, "0103": .12, "0104": .30, "0105": .02, "0106": .10,
-         "0201": .26, "0202": .03, "0203": .08, "0204": .03, "0206": .02, "0208": .01},
+        {tb.PF_CARTAO: .02, tb.PF_OUTROS: .01, tb.PF_PESSOAL: .12, tb.PF_CONSIGNADO: .30, tb.PF_HABITACIONAL: .02, tb.PF_VEICULOS: .10, tb.PF_RURAL: .03, tb.PJ_GIRO: .24, tb.PJ_CONTA_GARANTIDA: .03, tb.PJ_RECEBIVEIS: .08, tb.PJ_INVESTIMENTO: .03, tb.PJ_INFRA: .02, tb.PJ_OUTROS: .01, tb.PJ_RURAL: .01},
         {"AA": .02, "A": .08, "B": .22, "C": .28, "D": .17, "E": .08, "F": .04, "G": .03, "H": .08},
         {"MEI": .12, "ME": .30, "EPP": .33, "MEDIA": .22, "GRANDE": .03},
         {"A": .15, "C": .12, "F": .06, "G": .25, "H": .06, "I": .05, "J": .02, "K": .02, "L": .02, "M": .06,

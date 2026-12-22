@@ -181,7 +181,7 @@ def validar(df: pd.DataFrame, config: RodadaConfig) -> RelatorioValidacao:
             reg("erro", "porte", "PJ exige porte diferente de PF", pj & (t["porte"] == "PF"))
             reg("erro", "porte", "PF exige porte = PF", pf & t["porte"].notna() & (t["porte"] != "PF"))
         if tem("modalidade_bcb"):
-            mod = layout.tabela_dominio("dominios/modalidades.csv").set_index("codigo")["pessoa"]
+            mod = layout.tabela_dominio("dominios/modalidades.csv").set_index("codigo")["tipo_pessoa"]
             pessoa_mod = t["modalidade_bcb"].map(mod)
             reg("alerta", "modalidade_bcb", "modalidade incompatível com tipo_pessoa",
                 pessoa_mod.notna() & t["tipo_pessoa"].notna() & (pessoa_mod != t["tipo_pessoa"]))

@@ -1,15 +1,17 @@
-codigo,descricao,pessoa
-0101,Cartão de crédito PF,PF
-0102,Cheque especial PF,PF
-0103,Crédito pessoal não consignado,PF
-0104,Crédito consignado,PF
-0105,Financiamento imobiliário PF,PF
-0106,Financiamento de veículos PF,PF
-0201,Capital de giro,PJ
-0202,Conta garantida / cheque especial PJ,PJ
-0203,Desconto de recebíveis,PJ
-0204,Financiamento de investimento,PJ
-0205,Financiamento imobiliário PJ,PJ
-0206,Financiamento de veículos e máquinas PJ,PJ
-0207,Comércio exterior,PJ
-0208,Cartão de crédito PJ,PJ
+codigo,descricao,tipo_pessoa,grupo_ifdata
+PF - Cartão de crédito,Cartão de crédito PF,PF,Cartão de Crédito
+PF - Empréstimo com consignação em folha,Empréstimo com consignação em folha PF,PF,Empréstimo com Consignação em Folha
+PF - Empréstimo sem consignação em folha,Empréstimo sem consignação em folha PF,PF,Empréstimo sem Consignação em Folha
+PF - Habitacional,Habitacional PF,PF,Habitação
+PF - Veículos,Veículos PF,PF,Veículos
+PF - Rural e agroindustrial,Rural e agroindustrial PF,PF,Rural e Agroindustrial
+PF - Outros créditos,Outros créditos PF,PF,Outros Créditos
+PJ - Capital de giro,Capital de giro PJ,PJ,Capital de Giro
+PJ - Cheque especial e conta garantida,Cheque especial e conta garantida PJ,PJ,Cheque Especial e Conta Garantida
+PJ - Operações com recebíveis,Operações com recebíveis PJ,PJ,Operações com Recebíveis
+PJ - Comércio exterior,Comércio exterior PJ,PJ,Comércio Exterior
+PJ - Investimento,Investimento PJ,PJ,Investimento
+PJ - Financiamento de infraestrutura/desenvolvimento/projeto e outros créditos,Financiamento de infraestrutura/desenvolvimento/projeto e outros créditos PJ,PJ,Financiamento de Infraestrutura/Desenvolvimento/Projeto e Outros Créditos
+PJ - Habitacional,Habitacional PJ,PJ,Habitacional
+PJ - Rural e agroindustrial,Rural e agroindustrial PJ,PJ,Rural e Agroindustrial
+PJ - Outros créditos,Outros créditos PJ,PJ,Outros Créditos

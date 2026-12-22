@@ -32,9 +32,10 @@ def test_coerencias_internas(nome, bases, perfis):
     assert frac["H"] > frac["D"] > frac["A"]
     assert (df.loc[df.rating_interno == "H", "dias_atraso"] > 90).all()
     assert (df.loc[df.dias_atraso > 90, "estagio_4966"] == 3).all()
-    from prismo.base._tabelas_gerador import PISO_PROVISAO
-    assert (df.provisao + 0.01 >= df.saldo_devedor * df.rating_interno.map(PISO_PROVISAO)).all()
-    mapa = {"0105": "IMOVEL", "0106": "VEICULO", "0205": "IMOVEL", "0104": "CONSIGNACAO"}
+    from prismo.base import _tabelas_gerador as tb
+    assert (df.provisao + 0.01 >= df.saldo_devedor * df.rating_interno.map(tb.PISO_PROVISAO)).all()
+    mapa = {tb.PF_HABITACIONAL: "IMOVEL", tb.PF_VEICULOS: "VEICULO", tb.PJ_HABITACIONAL: "IMOVEL",
+            tb.PF_CONSIGNADO: "CONSIGNACAO"}
     for mod, g in mapa.items():
         sub = df[df.modalidade_bcb == mod]
         assert (sub.tipo_garantia == g).all()

@@ -5,24 +5,26 @@
   "saldo_total": 1200000000000.0,
   "provisao_total": 86970000000.0,
   "tipo_pessoa": {
-    "PF": 0.33,
-    "PJ": 0.6699999999999999
+    "PF": 0.35,
+    "PJ": 0.65
   },
   "modalidade": {
-    "0101": 0.035,
-    "0102": 0.005,
-    "0103": 0.03,
-    "0104": 0.05,
-    "0105": 0.15,
-    "0106": 0.06,
-    "0201": 0.26,
-    "0202": 0.04,
-    "0203": 0.06,
-    "0204": 0.15,
-    "0205": 0.04,
-    "0206": 0.03,
-    "0207": 0.07,
-    "0208": 0.02
+    "PF - Cartão de crédito": 0.035,
+    "PF - Outros créditos": 0.005,
+    "PF - Empréstimo sem consignação em folha": 0.03,
+    "PF - Empréstimo com consignação em folha": 0.05,
+    "PF - Habitacional": 0.15,
+    "PF - Veículos": 0.06,
+    "PF - Rural e agroindustrial": 0.02,
+    "PJ - Capital de giro": 0.24,
+    "PJ - Cheque especial e conta garantida": 0.04,
+    "PJ - Operações com recebíveis": 0.06,
+    "PJ - Investimento": 0.13,
+    "PJ - Habitacional": 0.04,
+    "PJ - Financiamento de infraestrutura/desenvolvimento/projeto e outros créditos": 0.03,
+    "PJ - Comércio exterior": 0.07,
+    "PJ - Outros créditos": 0.02,
+    "PJ - Rural e agroindustrial": 0.02
   },
   "rating": {
     "AA": 0.32,
@@ -36,12 +38,12 @@
     "H": 0.025
   },
   "porte": {
-    "PF": 0.33,
-    "MEI": 0.00335,
-    "ME": 0.0201,
-    "EPP": 0.0469,
-    "MEDIA": 0.1675,
-    "GRANDE": 0.43215
+    "PF": 0.35,
+    "MEI": 0.00325,
+    "ME": 0.0195,
+    "EPP": 0.0455,
+    "MEDIA": 0.1625,
+    "GRANDE": 0.41925
   },
   "cnae_secao": {
     "A": 0.067961,
@@ -96,21 +98,23 @@
     "TO": 0.00453501814007256
   },
   "faixa_prazo": {
-    "ate_90d": 0.22075,
-    "91d_1a": 0.19325,
-    "1a_3a": 0.186,
-    "3a_5a": 0.1645,
-    "acima_5a": 0.2355
+    "ate_90d": 0.22175,
+    "91d_1a": 0.20025,
+    "1a_3a": 0.184,
+    "3a_5a": 0.1605,
+    "acima_5a": 0.2335
   },
   "tipo_garantia": {
-    "SEM_GARANTIA": 0.296,
+    "SEM_GARANTIA": 0.297,
     "CONSIGNACAO": 0.05,
-    "IMOVEL": 0.2125,
+    "IMOVEL": 0.2215,
     "VEICULO": 0.075,
-    "RECEBIVEIS": 0.113,
-    "AVAL": 0.117,
-    "APLICACAO_FINANCEIRA": 0.013,
-    "FGI": 0.0485,
-    "EQUIPAMENTO": 0.075
-  }
+    "EQUIPAMENTO": 0.079,
+    "AVAL": 0.112,
+    "RECEBIVEIS": 0.11,
+    "APLICACAO_FINANCEIRA": 0.012,
+    "FGI": 0.0435
+  },
+  "indexador_ifdata": {},
+  "procedencia": {}
 }

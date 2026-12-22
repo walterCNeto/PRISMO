@@ -5,22 +5,24 @@
   "saldo_total": 800000000.0,
   "provisao_total": 200680000.0,
   "tipo_pessoa": {
-    "PF": 0.57,
-    "PJ": 0.43000000000000005
+    "PF": 0.588236,
+    "PJ": 0.411764
   },
   "modalidade": {
-    "0101": 0.02,
-    "0102": 0.01,
-    "0103": 0.12,
-    "0104": 0.3,
-    "0105": 0.02,
-    "0106": 0.1,
-    "0201": 0.26,
-    "0202": 0.03,
-    "0203": 0.08,
-    "0204": 0.03,
-    "0206": 0.02,
-    "0208": 0.01
+    "PF - Cartão de crédito": 0.01960798039201961,
+    "PF - Outros créditos": 0.009803990196009804,
+    "PF - Empréstimo sem consignação em folha": 0.11764688235311765,
+    "PF - Empréstimo com consignação em folha": 0.29411770588229413,
+    "PF - Habitacional": 0.01960798039201961,
+    "PF - Veículos": 0.09803890196109805,
+    "PF - Rural e agroindustrial": 0.029411970588029416,
+    "PJ - Capital de giro": 0.2352937647062353,
+    "PJ - Cheque especial e conta garantida": 0.029411970588029416,
+    "PJ - Operações com recebíveis": 0.07843092156907844,
+    "PJ - Investimento": 0.029411970588029416,
+    "PJ - Financiamento de infraestrutura/desenvolvimento/projeto e outros créditos": 0.01960798039201961,
+    "PJ - Outros créditos": 0.009803990196009804,
+    "PJ - Rural e agroindustrial": 0.009803990196009804
   },
   "rating": {
     "AA": 0.02,
@@ -34,12 +36,12 @@
     "H": 0.08
   },
   "porte": {
-    "PF": 0.57,
-    "MEI": 0.0516,
-    "ME": 0.129,
-    "EPP": 0.1419,
-    "MEDIA": 0.0946,
-    "GRANDE": 0.0129
+    "PF": 0.588236,
+    "MEI": 0.049412,
+    "ME": 0.123529,
+    "EPP": 0.135882,
+    "MEDIA": 0.090588,
+    "GRANDE": 0.012353
   },
   "cnae_secao": {
     "A": 0.13761486238513762,
@@ -94,21 +96,23 @@
     "TO": 0.003968019840099201
   },
   "faixa_prazo": {
-    "ate_90d": 0.181,
-    "91d_1a": 0.1995,
-    "1a_3a": 0.2841,
-    "3a_5a": 0.2399,
-    "acima_5a": 0.0955
+    "ate_90d": 0.177941,
+    "91d_1a": 0.202451,
+    "1a_3a": 0.281961,
+    "3a_5a": 0.238627,
+    "acima_5a": 0.09902
   },
   "tipo_garantia": {
-    "SEM_GARANTIA": 0.304,
-    "CONSIGNACAO": 0.3,
-    "IMOVEL": 0.0245,
-    "VEICULO": 0.11,
-    "RECEBIVEIS": 0.119,
-    "AVAL": 0.077,
-    "APLICACAO_FINANCEIRA": 0.013,
-    "FGI": 0.0305,
-    "EQUIPAMENTO": 0.022
-  }
+    "SEM_GARANTIA": 0.3009803980392039,
+    "CONSIGNACAO": 0.2941174117651764,
+    "IMOVEL": 0.03578492843014314,
+    "VEICULO": 0.10784278431443135,
+    "EQUIPAMENTO": 0.03333393333213334,
+    "AVAL": 0.07450985098029804,
+    "RECEBIVEIS": 0.1137247725504549,
+    "APLICACAO_FINANCEIRA": 0.011764976470047058,
+    "FGI": 0.027940944118111762
+  },
+  "indexador_ifdata": {},
+  "procedencia": {}
 }

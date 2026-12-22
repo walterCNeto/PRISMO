@@ -152,7 +152,7 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
     for pes in ("PF", "PJ"):
         m = pessoa_op == pes
         if m.any():
-            sh = {k: v for k, v in perfil.modalidade.items() if mod_info.loc[k, "pessoa"] == pes}
+            sh = {k: v for k, v in perfil.modalidade.items() if mod_info.loc[k, "tipo_pessoa"] == pes}
             modalidade[m] = _amostrar(rng, sh, int(m.sum()))
     garantia = np.empty(N, dtype=object)
     faixa = np.empty(N, dtype=object)

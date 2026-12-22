@@ -1,6 +1,9 @@
 # Dados internos reais NUNCA entram no repositório
 dados/internos/*
 !dados/internos/.gitkeep
+# Cache das coletas públicas
+dados/publicos/*
+!dados/publicos/.gitkeep
 # Bases hipotéticas geradas
 dados/hipoteticos/*
 !dados/hipoteticos/.gitkeep
