@@ -270,3 +270,14 @@ def test_config_da_lgd_tem_faixas_coerentes():
             assert f[1] <= f[0] <= f[2]
     u = L._sortear([.3, .2, .6], np.linspace(0, 1, 5001))
     assert u.min() == pytest.approx(.2) and u.max() == pytest.approx(.6) and u.mean() == pytest.approx(1.1 / 3, abs=1e-3)
+
+
+# ------------------------------------------------------------------ CCF
+def test_ccf_entre_0_e_1_e_crescente():
+    from prismo.calibragem import ccf
+    r = np.array([.1, 1, 2, 5, 20, 1e4])
+    for c0 in (0., .1, .4, 1.):
+        X = np.array([ccf.ccf(c0, .9, s, r, .3, [0., .5, 1.]) for s in (1, 2, 3)])
+        assert (X >= c0 - 1e-12).all() and (X <= 1).all() and (np.diff(X, axis=0) >= -1e-12).all() and (np.diff(X, axis=1) >= -1e-12).all()
+        assert X[0, 0] == X[0, 1] == pytest.approx(c0) and X[2, 0] == pytest.approx(max(c0, .9))
+    assert np.allclose(ccf.ead([100., 0.], [50., 10.], .4), [120., 4.])

@@ -100,6 +100,19 @@ class Lgd(_Bloco):
     meses_evento_debenture: int = 36
 
 
+class ProdutoCcf(_Bloco):
+    ancora: float
+    dispositivo: str
+    modalidades: list[str] = []
+
+
+class Ccf(_Bloco):
+    produtos: dict[str, ProdutoCcf] = {}
+    maximo: list[float] = [0.90, 0.75, 1.0]         # [central, mínimo, máximo]
+    kappa: list[float] = [0.30, 0.10, 0.60]
+    peso_estagio2: list[float] = [0.50, 0.30, 0.70]
+
+
 class CalibragemConfig(_Bloco):
     data_base: date
     semente: int = 42
@@ -111,6 +124,7 @@ class CalibragemConfig(_Bloco):
     correlacao_pj: CorrelacaoPJ = CorrelacaoPJ()
     correlacao_filme: CorrelacaoFilme = CorrelacaoFilme()
     lgd: Lgd = Lgd()
+    ccf: Ccf = Ccf()
 
 
 def carregar(caminho: str | Path) -> CalibragemConfig:

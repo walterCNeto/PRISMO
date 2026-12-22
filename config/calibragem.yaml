@@ -68,6 +68,19 @@ lgd:                           # premissas: [central, mínimo, máximo]; não h�
   mes_default: 24              # segundo ano do cenário: as defasagens dos satélites chegam a 12 meses
   simulacoes: 4000
   meses_evento_debenture: 36
+ccf:                           # âncoras da Res. BCB 229, art. 21; o resto é premissa [central, mínimo, máximo]
+  produtos:
+    Cartão de crédito PF: {ancora: 0.10, dispositivo: "§ 2º", modalidades: [PF - Cartão de crédito]}
+    Cheque especial e rotativo PF: {ancora: 0.10, dispositivo: "§ 2º", modalidades: [PF - Outros créditos]}
+    Conta garantida PJ: {ancora: 0.10, dispositivo: "§ 2º", modalidades: [PJ - Cheque especial e conta garantida]}
+    Cartão e rotativo PJ: {ancora: 0.10, dispositivo: "§ 2º", modalidades: [PJ - Outros créditos]}
+    Carta de crédito comercial até 1 ano: {ancora: 0.20, dispositivo: "§ 3º", modalidades: [PJ - Comércio exterior]}
+    Limite comprometido não cancelável: {ancora: 0.40, dispositivo: "§ 4º", modalidades: [PJ - Capital de giro, PJ - Investimento]}
+    Garantia de desempenho e licitação: {ancora: 0.50, dispositivo: "§ 5º"}
+    Garantia financeira prestada: {ancora: 1.0, dispositivo: "§ 6º"}
+  maximo: [0.90, 0.75, 1.0]    # no default
+  kappa: [0.30, 0.10, 0.60]    # sensibilidade ao log(PD atual / PD da concessão)
+  peso_estagio2: [0.50, 0.30, 0.70]
 regimes:
   inicio: 2004-01
   variaveis_indice: [atividade, desemprego_d12, cambio]
