@@ -25,6 +25,35 @@ def ler_base(caminho: str | Path) -> pd.DataFrame:
     return pd.read_excel(p, dtype=tipos) if p.suffix.lower() == ".xlsx" else pd.read_csv(p, dtype=tipos, encoding="utf-8-sig")
 
 
+def ler_escala(base: str | Path, escala: str | Path | None = None) -> pd.DataFrame | None:
+    """A escala dada ou, sem ela, <base>_escala_rating.csv ao lado da base."""
+    lado = Path(base).with_name(Path(base).stem + "_escala_rating.csv")
+    esc = Path(escala) if escala else (lado if lado.exists() else None)
+    t = escala_rating.carregar(esc) if esc else None
+    if t is not None and (p := escala_rating.problemas(t)):
+        raise ValueError(f"escala_rating inválida: {p}")
+    return t
+
+
+def _banco(cfg: RodadaConfig, cnpj: str | None) -> dict:
+    if not cnpj:
+        return {}
+    p = json.loads((DIR_PUBLICOS / "perfis" / f"{cnpj}_{cfg.data_base.isoformat()}.json").read_text(encoding="utf-8"))
+    return {"cnpj_banco": cnpj, "nome_banco": p["nome"], "segmento": p["segmento"]}
+
+
+def carregar_rodada(config: str, base: str, cnpj: str | None = None) -> tuple[RodadaConfig, pd.DataFrame, pd.DataFrame | None, Path]:
+    """(config com o banco trocado, base, escala, pasta de saída)."""
+    cfg = carregar_config(config)
+    cfg = RodadaConfig(**(cfg.model_dump() | _banco(cfg, cnpj)))
+    return cfg, ler_base(base), ler_escala(base), RAIZ / "saida" / "motor" / f"{cfg.cnpj_banco}_{cfg.data_base.isoformat()}"
+
+
+def curvas(pub: Path = DIR_PUBLICOS) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(spread por nível e prazo, prefixada)."""
+    return pd.read_parquet(Path(pub) / "spreads" / "curva.parquet"), pd.read_parquet(Path(pub) / "anbima" / "ettj_vertices.parquet")
+
+
 def capital_do_banco(cnpj: str, data_base, pub: Path = DIR_PUBLICOS) -> dict[str, float]:
     arq = Path(pub) / "capital" / f"{cnpj}.parquet"
     if not arq.exists():
@@ -41,7 +70,7 @@ def rodar(cfg: RodadaConfig, base: pd.DataFrame, escala: pd.DataFrame | None = N
     if conj.data_base != cfg.data_base:
         raise ValueError(f"data-base do conjunto ({conj.data_base}) diferente da rodada ({cfg.data_base})")
     mc, pub = cfg.motor, DIR_PUBLICOS
-    curva, ettj = pd.read_parquet(pub / "spreads" / "curva.parquet"), pd.read_parquet(pub / "anbima" / "ettj_vertices.parquet")
+    curva, ettj = curvas()
     ngfs = pd.read_parquet(pub / "climatico" / "choques_secao.parquet") if cenario and cenario.startswith("ngfs_") else None
     visoes = visoes or (["mercado", "interna"] if escala is not None else ["mercado"])
     pasta = saida or RAIZ / "saida" / "motor" / f"{cfg.cnpj_banco}_{cfg.data_base.isoformat()}"
@@ -92,16 +121,10 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     cfg = carregar_config(a.config)
     troca = {k: v for k, v in (("evolucao_carteira", a.evolucao), ("horizonte_anos", a.horizonte)) if v is not None}
-    if a.cnpj:
-        p = json.loads((DIR_PUBLICOS / "perfis" / f"{a.cnpj}_{cfg.data_base.isoformat()}.json").read_text(encoding="utf-8"))
-        troca |= {"cnpj_banco": a.cnpj, "nome_banco": p["nome"], "segmento": p["segmento"]}
+    troca |= _banco(cfg, a.cnpj)
     motor = cfg.motor.model_dump() | {k: v for k, v in (("modo", a.modo), ("cenarios", a.cenarios), ("sensibilidade", a.sensibilidade)) if v is not None}
     cfg = RodadaConfig(**(cfg.model_dump() | troca | {"motor": motor}))
-    lado = Path(a.base).with_name(Path(a.base).stem + "_escala_rating.csv")
-    esc = Path(a.escala) if a.escala else (lado if lado.exists() else None)
-    escala = escala_rating.carregar(esc) if esc else None
-    if escala is not None and (p := escala_rating.problemas(escala)):
-        raise ValueError(f"escala_rating inválida: {p}")
+    escala = ler_escala(a.base, a.escala)
     m = rodar(cfg, ler_base(a.base), escala, a.cenario, [a.visao] if a.visao else None)
     x = m[m.horizonte_anos.isin([1, cfg.horizonte_anos])]
     print(x[["rodada", "horizonte_anos", "perda", "nivel", "perda_esperada", "var", "es", "capital", "capital_pct_pr"]].to_string(index=False, float_format="{:,.3f}".format))

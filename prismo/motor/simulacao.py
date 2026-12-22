@@ -298,7 +298,7 @@ def simular(cart: Carteira, cen: Cenarios, conj: ConjuntoParametros, mc: MotorCo
     grande[np.argsort(-(o.saldo + o.limite).to_numpy(), kind="stable")[: int(round(mc.fracao_sorteada * len(o)))]] = 1
     ix = np.column_stack([o.g, o.cart, o.k, o.nivel, o.pool, o.estagio, o.dias_atraso // 30, f_op, pes, (o.tipo_garantia != SEM).astype(int), grande]).astype(np.int64)
     # correlação do grupo na migração: média das operações vivas, com peso do saldo
-    r_g = pd.Series(rho * o.saldo).groupby(o.g).sum() / o.saldo.groupby(o.g).sum()
+    r_g = (pd.Series(rho * o.saldo).groupby(o.g).sum() / o.saldo.groupby(o.g).sum()).reindex(range(len(cart.grupos)), fill_value=0.0)
     f_g = cart.grupos.setor.map(fs).to_numpy(float)
     sqZ = np.column_stack([np.sqrt(r_g), 1 / np.sqrt(1 - r_g), f_g])
     cel_g = cart.grupos.celula.map(sat.pos).to_numpy(int)
