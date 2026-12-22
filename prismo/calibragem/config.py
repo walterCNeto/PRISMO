@@ -77,6 +77,11 @@ class CorrelacaoPJ(_Bloco):
     antecipacao_maxima: int = 6    # o mercado antecipa o macro: variações futuras de até n meses
 
 
+class CorrelacaoFilme(_Bloco):
+    piso_pd: float = 0.0003        # PD anual mínima no probit
+    simulacoes: int = 500          # trajetórias da checagem macro + residual = total
+
+
 class CalibragemConfig(_Bloco):
     data_base: date
     semente: int = 42
@@ -86,6 +91,7 @@ class CalibragemConfig(_Bloco):
     satelites: Satelites = Satelites()
     regimes: Regimes = Regimes()
     correlacao_pj: CorrelacaoPJ = CorrelacaoPJ()
+    correlacao_filme: CorrelacaoFilme = CorrelacaoFilme()
 
 
 def carregar(caminho: str | Path) -> CalibragemConfig:

@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from prismo.calibragem import (cenarios, conjunto, correlacao_pj, escala, fator_especifico, macro, pd_mercado, quebra, regimes,
+from prismo.calibragem import (cenarios, conjunto, correlacao_filme, correlacao_pj, escala, fator_especifico, macro, pd_mercado, quebra, regimes,
                                relatorio, satelites, taxas_default, visao)
 from prismo.calibragem.config import CalibragemConfig, carregar
 from prismo.coleta import focus, ifdata
@@ -110,6 +110,7 @@ def calibrar(cfg: CalibragemConfig, ctx: Contexto | None = None, raiz: Path | No
     foc = focus.vigentes(ctx.ler("focus", "expectativas_anuais"), cfg.data_base.isoformat())
     reg = regimes.calibrar(cfg.regimes, m, conj, foc, macro._mensal(sgs, macro.CAMBIO, pd.Timestamp(cfg.data_base)), apoio)
     correlacao_pj.calibrar(ctx, cfg.correlacao_pj, m, reg, conj)
+    correlacao_filme.calibrar(cfg.correlacao_filme, est, m, reg, conj)
     cenarios.calibrar(ctx, cfg.regimes, reg, sgs, conj)
     fator_especifico.registrar(ctx, conj)
     _insumos(ctx, conj)

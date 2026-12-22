@@ -180,3 +180,61 @@ def test_pesos_por_regime_separam_correlacoes():
 def test_faixa_de_basileia():
     from prismo.calibragem.correlacao_pj import faixa_basileia
     assert np.allclose(faixa_basileia([0., 1.]), [.24, .12]) and (np.diff(faixa_basileia([.001, .01, .1])) < 0).all()
+
+
+# ------------------------------------------------------------------ correlação pelo filme
+def _filme(rho, pd_, anos, rng, n=1):
+    """x mensal de Vasicek cuja janela de 12 meses se sobrepõe: média móvel de 12 choques."""
+    e = rng.standard_normal((n, 12 * anos + 11))
+    y = np.apply_along_axis(lambda v: np.convolve(v, np.ones(12), "valid"), 1, e) / np.sqrt(12)
+    from scipy.stats import norm
+    return (norm.ppf(pd_) + np.sqrt(rho) * y) / np.sqrt(1 - rho)
+
+
+def test_vasicek_mle_recupera_parametros_e_cobre():
+    from prismo.calibragem import correlacao_filme as cf
+    rng = np.random.default_rng(11)
+    longo = cf.vasicek_mle(_filme(.08, .03, 600, rng)[0])
+    assert longo["rho"] == pytest.approx(.08, abs=.012) and longo["pd_longo_prazo"] == pytest.approx(.03, rel=.08)
+    curtos = [cf.vasicek_mle(x) for x in _filme(.08, .03, 15, rng, 300)]
+    assert np.mean([r["ic_inf"] <= .08 <= r["ic_sup"] for r in curtos]) > .88
+    assert all(r["ic_inf"] <= r["rho"] <= r["ic_sup"] and 3 <= r["n_ef"] <= 15 for r in curtos)
+
+
+def test_macro_mais_residual_reproduz_a_total(estimado):
+    """Macro simulado pelo satélite + fator residual tem de devolver a correlação total usada para gerar os dados."""
+    from prismo.calibragem import correlacao_filme as cf
+    m, e = estimado
+    rng = np.random.default_rng(12)
+    coefs = pd.DataFrame([{"celula": "PF|X", "variavel": v, "defasagem": d, "coeficiente": b, "serie_macro": v, "origem": "próprio"}
+                          for v, d, b in (("constante", 0, -5.), ("desemprego", 3, .12))])
+    p = satelites.prever_pd(coefs, m, "PF|X").dropna()
+    u = np.zeros(len(p))
+    for t in range(1, len(u)):
+        u[t] = .9 * u[t - 1] + rng.normal(0, .06 * np.sqrt(1 - .81))
+    from scipy.stats import norm
+    from prismo.calibragem.estat import pd_anual, pd_mensal
+    est = pd.DataFrame({"celula": "PF|X", "mes": p.index, "pd_mensal": pd_mensal(norm.cdf(norm.ppf(pd_anual(p.to_numpy())) + u))})
+    X, P = cf.residuos(est, coefs, m, 3e-4)
+    assert np.allclose((X - P)["PF|X"], u, atol=1e-6)
+    reg = {"var": e["var"], "modelo": e["m"], "pontes": regimes.pontes_spread(m)}
+    sim = cf.simular_celulas(reg, m, coefs, X - P, 3e-4, 400, 1)["PF|X"]
+    # cada trajetória faz o papel dos dados: o intervalo do MLE tem de cobrir a correlação total do modelo
+    macro_, total = sim
+    alvo = (macro_.var() + (X - P)["PF|X"].var(ddof=0)) / (1 + macro_.var() + (X - P)["PF|X"].var(ddof=0))
+    mles = [cf.vasicek_mle(x) for x in total[:200]]
+    assert np.mean([r["ic_inf"] <= np.median(cf.rho_de_trajetorias(total)) <= r["ic_sup"] for r in mles]) > .85
+    assert total.var() / (1 + total.var()) == pytest.approx(alvo, rel=.1)
+    assert np.median(cf.rho_de_trajetorias(macro_)) < np.median(cf.rho_de_trajetorias(total))
+
+
+def test_correlacao_entre_celulas_encolhida_e_positiva():
+    from prismo.calibragem import correlacao_filme as cf
+    rng = np.random.default_rng(13)
+    f = rng.standard_normal(170)
+    u = pd.DataFrame({f"{p}|{i}": .6 * f + .8 * rng.standard_normal(170) for p in ("PF", "PJ") for i in range(6)})
+    C, R, b = cf.correlacao_entre_celulas(u)
+    assert np.linalg.eigvalsh(C).min() > 0 and np.allclose(np.diag(C), 1) and np.allclose(C, C.T)
+    assert b.correlacao_media.between(.2, .5).all() and b.intensidade.between(0, 1).all()
+    fora = ~np.eye(12, dtype=bool)
+    assert C.to_numpy()[fora].std() < R.to_numpy()[fora].std()

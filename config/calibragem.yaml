@@ -45,6 +45,9 @@ correlacao_pj:
   reamostragens: 60
   bloco_meses: 12
   antecipacao_maxima: 6        # meses em que o retorno pode antecipar o macro
+correlacao_filme:
+  piso_pd: 0.0003              # PD anual mínima no probit
+  simulacoes: 500              # checagem: macro simulado + fator residual = correlação total
 regimes:
   inicio: 2004-01
   variaveis_indice: [atividade, desemprego_d12, cambio]
