@@ -34,6 +34,17 @@ satelites:
     "2014-12": ["2015-01", "2016-12"]
     "2019-12": ["2020-01", "2021-12"]
   meses_por_variavel: 15       # no teste condicional: uma variável a cada 15 meses de treino
+correlacao_pj:
+  inicio: "2004-02"
+  min_meses: 36                # por companhia
+  min_pregoes: 10              # no mês
+  corte_mad: 6                 # retornos aparados em mediana ± 6 MAD da companhia
+  min_companhias: 5            # média mensal da seção para ter fator próprio
+  meses_encolhimento: 120      # peso 1/2 com min_companhias x 120 companhias-mês
+  min_meses_regime: 12
+  reamostragens: 60
+  bloco_meses: 12
+  antecipacao_maxima: 6        # meses em que o retorno pode antecipar o macro
 regimes:
   inicio: 2004-01
   variaveis_indice: [atividade, desemprego_d12, cambio]

@@ -14,7 +14,7 @@ from prismo.base.escala_rating import tabela_escala_prismo  # noqa: E402
 from prismo.base.gerador import gerar_base, gravar_base  # noqa: E402
 from prismo.base.perfil import comparar  # noqa: E402
 from prismo.base.validador import validar  # noqa: E402
-from prismo.coleta import ifdata, perfil_ifdata  # noqa: E402
+from prismo.coleta import fator_banco, ifdata, perfil_ifdata  # noqa: E402
 from prismo.coleta.__main__ import imprimir  # noqa: E402
 from prismo.coleta.comum import Contexto  # noqa: E402
 from prismo.config import RodadaConfig  # noqa: E402
@@ -30,6 +30,7 @@ def main(argv: list[str]) -> int:
     reprovadas = 0
     for cnpj in cnpjs:
         r = perfil_ifdata.construir(cnpj, ultima, ctx)
+        fator_banco.anexar_ao_perfil(ctx, Path(ctx.dir) / "perfis" / f"{cnpj}_{r.data_base.isoformat()}.json")
         cfg = RodadaConfig(cnpj_banco=cnpj, nome_banco=r.perfil.nome, segmento=r.perfil.segmento,
                            data_base=r.data_base, horizonte_anos=3, evolucao_carteira="constante", semente=42)
         df = gerar_base(r.perfil, cfg)

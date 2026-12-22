@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from prismo.calibragem import (cenarios, conjunto, escala, fator_especifico, macro, pd_mercado, quebra, regimes,
+from prismo.calibragem import (cenarios, conjunto, correlacao_pj, escala, fator_especifico, macro, pd_mercado, quebra, regimes,
                                relatorio, satelites, taxas_default, visao)
 from prismo.calibragem.config import CalibragemConfig, carregar
 from prismo.coleta import focus, ifdata
@@ -82,6 +82,8 @@ def _insumos(ctx: Contexto, conj: conjunto.ConjuntoParametros) -> None:
                            ("macro_ext", "macro_ext/series.parquet", db), ("kmv/edf_historico", "kmv/edf_historico.parquet", db),
                            ("kmv/cadastro", "kmv/cadastro.parquet", "cadastro atual"),
                            ("kmv/painel", "snapshot_kmv/kmv_painel.parquet", db),
+                           ("kmv/escores", "snapshot_kmv/escores_painel.parquet", db),
+                           ("retornos", "retornos/companhias_mensal.parquet", db),
                            ("kmv/mapa_edf", f"snapshot_kmv/{pd_mercado.ARQ_CALIBRAGEM}", "2025-09-30")):
         conj.insumo(nome, pub / arq, ref)
     for arq in sorted((pub / ifdata.FONTE).glob("valores_*.parquet")):
@@ -107,6 +109,7 @@ def calibrar(cfg: CalibragemConfig, ctx: Contexto | None = None, raiz: Path | No
     apoio = x.groupby(pd.PeriodIndex(pd.to_datetime(x.date), freq="M"))[col].mean()
     foc = focus.vigentes(ctx.ler("focus", "expectativas_anuais"), cfg.data_base.isoformat())
     reg = regimes.calibrar(cfg.regimes, m, conj, foc, macro._mensal(sgs, macro.CAMBIO, pd.Timestamp(cfg.data_base)), apoio)
+    correlacao_pj.calibrar(ctx, cfg.correlacao_pj, m, reg, conj)
     cenarios.calibrar(ctx, cfg.regimes, reg, sgs, conj)
     fator_especifico.registrar(ctx, conj)
     _insumos(ctx, conj)

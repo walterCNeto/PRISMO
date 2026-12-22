@@ -131,3 +131,52 @@ def test_cenario_completo_e_a_esperanca_condicional(estimado):
     assert Z[2, k] == pytest.approx(mu[k] + w @ (Y[2, fixas] - mu[fixas]), abs=1e-6)
     assert dp[2, k] == pytest.approx(np.sqrt(S[k, k] - w @ S[fixas, k]), rel=1e-4)
     assert np.allclose(np.delete(Z.ravel(), 2 * 8 + k), np.delete(Y.ravel(), 2 * 8 + k))
+
+
+# ------------------------------------------------------------------ correlação de ativos PJ
+def _painel_fatores(rng, T=400, por_secao=(25, 25, 25), beta=.5, gama=(.4, .2, 0.), falta=.3):
+    F, z, s = rng.standard_normal(T), [], []
+    for k, (n, g) in enumerate(zip(por_secao, gama)):
+        G = rng.standard_normal(T)
+        b = np.clip(rng.normal(beta, .05, n), 0, .8)
+        z.append(F[:, None] * b + G[:, None] * g + rng.standard_normal((T, n)) * np.sqrt(1 - b ** 2 - g ** 2))
+        s += [k] * n
+    Z = np.hstack(z)
+    for i in range(Z.shape[1]):  # entrada e saída de companhias: ausência em bloco
+        a = int(rng.integers(0, int(T * falta) + 1))
+        Z[:a, i] = np.nan
+    return Z, np.array(s), F
+
+
+def test_modelo_de_fatores_recupera_cargas_e_correlacao():
+    from prismo.calibragem import correlacao_pj as cp
+    Z, s, F = _painel_fatores(np.random.default_rng(1))
+    m = cp.ajustar_fatores(cp.padronizar(Z, np.ones(len(Z))), s)
+    assert m.beta.mean() == pytest.approx(.5, abs=.04) and abs(np.corrcoef(m.fatores[:, 0], F)[0, 1]) > .9
+    t = cp.correlacoes(m, np.array(list("ABC"))[s], ["A", "B", "C"], np.isfinite(Z).sum(axis=0), 1.0).set_index("secao")
+    assert t.rho["A"] == pytest.approx(.25 + .16, abs=.05) and t.rho["B"] == pytest.approx(.25 + .04, abs=.05)
+    assert t.rho["C"] == pytest.approx(.25, abs=.05)
+
+
+def test_secao_pequena_encolhe_para_o_agregado():
+    from prismo.calibragem import correlacao_pj as cp
+    Z, s, _ = _painel_fatores(np.random.default_rng(2), por_secao=(25, 25, 2), gama=(.4, .4, .4))
+    m = cp.ajustar_fatores(cp.padronizar(Z, np.ones(len(Z))), np.where(s == 2, -1, s))
+    t = cp.correlacoes(m, np.array(list("ABI"))[s], ["A", "B"], np.isfinite(Z).sum(axis=0), 2000.).set_index("secao")
+    assert not t.fator_proprio["I"] and t.peso_proprio["I"] < .4 < .7 < t.peso_proprio["A"]
+    assert abs(t.rho["I"] - t.rho["agregado"]) <= abs(t.rho_bruto["I"] - t.rho["agregado"]) + 1e-12
+
+
+def test_pesos_por_regime_separam_correlacoes():
+    from prismo.calibragem import correlacao_pj as cp
+    rng = np.random.default_rng(3)
+    a, s, _ = _painel_fatores(rng, 300, beta=.3, gama=(0., 0., 0.), falta=0.)
+    b, _, _ = _painel_fatores(rng, 300, beta=.7, gama=(0., 0., 0.), falta=0.)
+    Z, w = np.vstack([a, b]), np.repeat([0., 1.], 300)
+    rho = [np.mean(cp.ajustar_fatores(cp.padronizar(Z, p), s, p).beta) ** 2 for p in (1 - w, w)]
+    assert rho[0] == pytest.approx(.09, abs=.03) and rho[1] == pytest.approx(.49, abs=.06)
+
+
+def test_faixa_de_basileia():
+    from prismo.calibragem.correlacao_pj import faixa_basileia
+    assert np.allclose(faixa_basileia([0., 1.]), [.24, .12]) and (np.diff(faixa_basileia([.001, .01, .1])) < 0).all()

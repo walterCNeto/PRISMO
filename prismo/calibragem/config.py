@@ -64,6 +64,19 @@ class Regimes(_Bloco):
     regime_cenario: dict[str, str] = {"base": "normal", "estresse": "crise"}
 
 
+class CorrelacaoPJ(_Bloco):
+    inicio: str = "2004-02"
+    min_meses: int = 36            # por companhia
+    min_pregoes: int = 10          # no mês
+    corte_mad: float = 6.0         # retornos aparados em mediana ± corte x MAD da companhia
+    min_companhias: float = 5      # média mensal da seção para ter fator próprio
+    meses_encolhimento: float = 120  # peso 1/2 com min_companhias x meses_encolhimento companhias-mês
+    min_meses_regime: float = 12   # meses efetivos por companhia na estimação por regime
+    reamostragens: int = 60
+    bloco_meses: int = 12
+    antecipacao_maxima: int = 6    # o mercado antecipa o macro: variações futuras de até n meses
+
+
 class CalibragemConfig(_Bloco):
     data_base: date
     semente: int = 42
@@ -72,6 +85,7 @@ class CalibragemConfig(_Bloco):
     quebra: Quebra = Quebra()
     satelites: Satelites = Satelites()
     regimes: Regimes = Regimes()
+    correlacao_pj: CorrelacaoPJ = CorrelacaoPJ()
 
 
 def carregar(caminho: str | Path) -> CalibragemConfig:
