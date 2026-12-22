@@ -1,4 +1,4 @@
-"""CLI: python -m prismo.coleta {bcb,perfil,mercado,cvm,inventario,status}"""
+"""CLI: python -m prismo.coleta {bcb,perfil,mercado,cvm,inventario,reaproveitamento,status}"""
 from __future__ import annotations
 
 import argparse
@@ -9,7 +9,7 @@ from datetime import date
 from pathlib import Path
 
 from prismo.coleta import (anbima, correcoes, cotahist_hist, cvm, eventos, fator_banco, focus, ifdata, inventario, kmv, ligacao, macro_ext,
-                           perfil_ifdata, retornos, scrdata, sgs, snapshot)
+                           perfil_ifdata, reaproveitamento, retornos, scrdata, sgs, snapshot)
 from prismo.coleta.comum import DIR_PUBLICOS, Contexto, ErroColeta
 from prismo.config import carregar_config
 
@@ -240,6 +240,16 @@ def _inventario(a) -> int:
     return 0
 
 
+def _reaproveitamento(a) -> int:
+    cfg = carregar_config(a.config)
+    feitos, erros = reaproveitamento.executar(_contexto(a), cfg.cnpj_banco, a.ate)
+    for nome, texto in feitos.items():
+        print(f"{nome}: {texto}")
+    for e in erros:
+        print(f"FALHA: {e}")
+    return 1 if erros else 0
+
+
 def _status(a) -> int:
     raiz = Path(a.dir)
     manifestos = sorted(raiz.rglob("*.manifest.json"))
@@ -301,6 +311,10 @@ def main(argv=None) -> int:
     i.add_argument("--irmas", help="pasta que contém os repositórios (padrão: a pasta mãe do PRISMO)")
     i.add_argument("--saida", help="pasta de destino (padrão: docs/)")
     i.set_defaults(f=_inventario)
+    r = sub.add_parser("reaproveitamento", parents=[comum], help="itens B1–B6: dados dos projetos irmãos")
+    r.add_argument("--config", required=True)
+    r.add_argument("--ate", type=int, help="último trimestre (YYYYMM) de capital e fator")
+    r.set_defaults(f=_reaproveitamento)
     s = sub.add_parser("status", parents=[comum], help="lista o cache e as datas-base")
     s.set_defaults(f=_status)
     a = ap.parse_args(argv)

@@ -20,7 +20,15 @@ DIR_KMV = Path(os.environ.get("PRISMO_KMV_DIR") or RAIZ.parent / "KMV")
 DIR_DADOS_MERCADO = Path(os.environ.get("PRISMO_DADOS_MERCADO_DIR") or RAIZ.parent / "DadosMercadoEstr")
 
 # Arquivos de outros repos lidos pelo reaproveitamento (usado também pelo inventário)
-PADROES_REAPROVEITAMENTO: dict[str, list[str]] = {}
+DIR_RISCOS_CLIMATICOS = Path(os.environ.get("PRISMO_CLIMA_DIR") or RAIZ.parent / "RiscosClimaticos")
+PADROES_REAPROVEITAMENTO: dict[str, list[str]] = {
+    "KMV": ["src/escala_mestra.csv", "saida/historico/curvas_credito_2*.parquet",
+            "saida/historico/debentures_spread_2*.csv", "saida/historico/defaults.csv",
+            "saida/historico/escores_painel.parquet", "saida/historico/sinal_emissor_2*.csv",
+            "saida/historico/default_snd_sem_ipe_2*.csv"],
+    "DadosMercadoEstr": ["cenarios/output/cenarios_2*.csv"],
+    "RiscosClimaticos": ["*/CLIMACRED_IIASA_*.xlsx"],
+}
 
 
 def verificar_janela(agora: datetime | None = None) -> None:

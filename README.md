@@ -167,3 +167,13 @@ As regras estão no início de `ligacao.py`, `capital.py` e `eventos.py`. Limita
   painel: a validação não é fora da amostra.
 
 A validação separa **erros** (bloqueiam) de **alertas** (não bloqueiam); cada achado traz campo, regra, nº de linhas e exemplos de `id_operacao`.
+
+## Reaproveitamento dos projetos irmãos
+
+```
+python -m prismo.coleta inventario                                    # docs/inventario_dados.{md,csv}
+python -m prismo.coleta reaproveitamento --config config/exemplo.yaml  # spread, capital, fator, cenários, NGFS, sinais
+```
+
+Ver [docs/reaproveitamento.md](docs/reaproveitamento.md). Correções manuais em
+`prismo/coleta/dominios/correcoes_manuais/`.
