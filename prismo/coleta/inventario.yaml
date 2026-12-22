@@ -1,0 +1,327 @@
+# Regras do inventário de dados das pastas irmãs (python -m prismo.coleta inventario).
+# repos: pastas de risco/dados inventariadas arquivo a arquivo. classe: publico | simulado | interno.
+# regras: a PRIMEIRA cujo `padrao` (expressão regular sobre o caminho relativo ao repo, com "/") casar vale.
+#   Campos: fonte, frequencia, classe, uso, prioridade (alta|media|baixa|nenhuma), porque (obrigatório na alta).
+# nao_abrir: pastas (relativas à pasta mãe) com possível dado de cliente ou interno de instituição: o conteúdo
+#   não é lido e os nomes dos arquivos não são gravados.
+nao_abrir:
+  - Adicionais
+  - 99 - Tese Mestrado
+  - MktSafra
+
+repos:
+  KMV:
+    classe: publico
+    regras:
+      - padrao: 'carteira_sintetica|provisao/.*(simulad|parametros)|(^|/)tests?/'
+        classe: simulado
+        uso: não usar
+        prioridade: nenhuma
+      - padrao: '^saida/historico/(curvas_credito_.*\.parquet|debentures_spread_.*\.csv)$'
+        fonte: modelo KMV sobre ANBIMA/SND/CVM/B3
+        frequencia: diária (rodadas)
+        uso: 'B1: curva de spread por nível PRISMO; spread de mercado por emissor para conferência'
+        prioridade: alta
+        porque: única fonte local de spread de crédito por emissor e prazo, com o prêmio de risco e a parcela não creditícia já estimados; base da perda econômica do motor
+      - padrao: '^saida/historico/migracao_edf_.*\.csv$|^src/escala_mestra\.csv$|^src/aplicacoes/(spread_qp_vigente\.json|calibragem_spread\.json|lgd\.csv)$'
+        fonte: estimação KMV (painel 2010+)
+        frequencia: reestimação eventual
+        uso: 'B1: matriz de migração, escala mestra, parâmetros P->Q do spread e LGD por espécie'
+        prioridade: alta
+        porque: sem a matriz e os parâmetros P->Q não há estrutura a termo de spread consistente com a PD de cada nível
+      - padrao: '^saida/historico/(sinal_emissor_.*|escores_.*)\.(csv|parquet)$'
+        fonte: KMV (escores contábeis ITR/DFP; resíduo de spread)
+        frequencia: diária (rodadas); painel trimestral
+        uso: 'B6: sinais de alerta e Z-score antes do evento, na base de eventos'
+        prioridade: alta
+        porque: acrescentam à base de eventos da 2d o balanço (Z-score) e o preço de mercado do crédito, que ela não tem
+      - padrao: '^saida/historico/(defaults|eventos_credito|default_snd_sem_ipe.*)\.csv$'
+        fonte: CVM IPE e SND
+        frequencia: diária
+        uso: 'B6: eventos de RJ/falência (já usados na 2d) e sinais de default sem fato relevante'
+        prioridade: alta
+        porque: eventos que ancoram a validação fora da amostra da 3b
+      - padrao: '^(src/)?edf_calibragem\.json$|^saida/historico/edf_calibragem\.json$'
+        fonte: estimação KMV
+        frequencia: reestimação eventual
+        uso: 'mapa DD->EDF (calibragem) e C2 (data de estimação do mapa)'
+        prioridade: alta
+        porque: define quais eventos entraram na estimação do mapa
+      - padrao: '^saida/historico/anbima_(debentures|ettj)\.parquet$|^saida/historico/snd_cadastro\.parquet$'
+        fonte: ANBIMA e SND
+        frequencia: diária
+        uso: curva prefixada e IPCA e CNPJ dos emissores (já acumulados pelo PRISMO)
+        prioridade: alta
+        porque: insumo do spread observado; o histórico público da ANBIMA é curto
+      - padrao: '^saida/historico/(anbima_cri_cra|anbima_titulos_publicos|anbima_vna|marcacao_.*|negocios_b3.*|liquidez_.*|cadastro_cri_cra|snd_eventos|fluxos_instrumentos|instrumentos)'
+        fonte: ANBIMA, B3, SND
+        frequencia: diária
+        uso: spread de CRI/CRA e negócios, para uma curva mais ampla; marcação de referência
+        prioridade: media
+      - padrao: 'recuperacoes_default\.csv$'
+        fonte: registro do KMV (PU pós-default)
+        frequencia: eventual
+        uso: LGD de mercado (próxima sessão)
+        prioridade: media
+      - padrao: '^saida/historico/(kmv_painel.*|resultado_2.*)\.(parquet|csv)$|^saida/historico/kmv_mensal\.parquet$'
+        fonte: Merton/KMV (ITR/DFP e B3)
+        frequencia: trimestral e diária
+        uso: EDF, DD e sigma do ativo (já usados)
+        prioridade: alta
+        porque: base da PD de mercado já usada na calibragem
+      - padrao: '^work/(empresas|tickers|fundamentus)\.csv$|^data/cotahist/(raw/.*\.parquet|eventos\.csv)$|^src/precos/depara_tickers\.csv$|^src/aplicacoes/emissores_override\.csv$'
+        fonte: B3, CVM, Fundamentus
+        frequencia: diária
+        uso: preços e cadastro (já usados)
+        prioridade: media
+      - padrao: '^(work|raw)/|^data/cotahist/series/'
+        fonte: cache intermediário do KMV
+        uso: nenhum (o PRISMO lê as saídas ou a fonte original)
+        prioridade: nenhuma
+      - padrao: '^saida/'
+        fonte: diagnósticos e relatórios do KMV
+        frequencia: diária
+        uso: conferência (backtest, consistência, diagnósticos)
+        prioridade: baixa
+  MoveAPPBanco:
+    classe: publico
+    regras:
+      - padrao: 'sintetic|simulad|(^|/)tests?/'
+        classe: simulado
+        uso: não usar
+        prioridade: nenhuma
+      - padrao: '.*'
+        fonte: cópia estática do KMV
+        uso: nenhum (duplicata do KMV)
+        prioridade: nenhuma
+  MoveAPPBanco_v2:
+    classe: publico
+    regras:
+      - padrao: 'sintetic|simulad|(^|/)tests?/'
+        classe: simulado
+        uso: não usar
+        prioridade: nenhuma
+      - padrao: '.*'
+        fonte: cópia estática do KMV
+        uso: nenhum (duplicata do KMV)
+        prioridade: nenhuma
+  DadosBancoSafra:
+    classe: publico
+    regras:
+      - padrao: 'silver/bcb_ifdata/|exports/capital\.xlsx$'
+        fonte: BCB IF.data (relatório 5, capital)
+        frequencia: trimestral
+        uso: 'B2: capital (PR, Nível 1, CP, RWA, Basileia); a lógica vai para o PRISMO e a coleta é na fonte'
+        prioridade: alta
+        porque: sem o capital não se expressa VaR e ES em % do capital do banco
+      - padrao: 'silver/(bcb_ifdata_cadastro|bcb_cosif|bcb_taxas_juros|bcb_reclamacoes|bcb_sgs|cvm_dfp|cvm_itr|cvm_fre)/'
+        fonte: BCB e CVM
+        frequencia: mensal/trimestral
+        uso: balancetes, taxas e demonstrações para benchmarks futuros (PRISMO coleta IF.data e SGS na fonte)
+        prioridade: baixa
+      - padrao: 'silver/(susep|cvm_fundos|bcb_estban|bcb_tarifas|bcb_unicad|cvm_ofertas|cvm_ipe|cvm_cad)'
+        fonte: BCB, CVM, SUSEP
+        uso: fora do escopo do risco de crédito do PRISMO
+        prioridade: nenhuma
+      - padrao: 'bronze/|logs/|gold/|snapshot|manual/|exports/'
+        fonte: cache bruto e camadas derivadas do repo
+        uso: nenhum (usar a fonte original)
+        prioridade: nenhuma
+  DadosMercadoEstr:
+    classe: publico
+    regras:
+      - padrao: '^cenarios/output/cenarios_.*\.csv$|^cenarios/output/cenarios_.*\.xlsx$'
+        fonte: cenários ICAAP (Focus + satélites + episódio)
+        frequencia: por rodada (anual 2027-2029)
+        uso: 'B4: trajetórias determinísticas mensais base e estresse nas variáveis do simulador'
+        prioridade: alta
+        porque: cenário ICAAP pronto, na linguagem macro do banco, para o estresse do motor
+      - padrao: '^cenarios/output/satelites\.csv$'
+        fonte: satélites dos cenários ICAAP
+        uso: documentação das equações dos cenários
+        prioridade: baixa
+      - padrao: '^data/export/(vix|sp500|ust10|fed_funds|eurusd|embi_br|cds_5a|pib_eua)\.parquet$'
+        fonte: FRED e outras (externas, fora do SGS)
+        frequencia: diária/mensal
+        uso: macro externo (já usado)
+        prioridade: media
+      - padrao: '^data/export/'
+        fonte: SGS, Focus, IBGE (catálogo do repo)
+        frequencia: diária/mensal/trimestral
+        uso: nenhum novo (o PRISMO coleta do SGS e do Focus na fonte)
+        prioridade: baixa
+      - padrao: '.*'
+        uso: nenhum
+        prioridade: nenhuma
+  RiscosClimaticos:
+    classe: publico
+    regras:
+      - padrao: 'CLIMACRED_IIASA.*\.xlsx$'
+        fonte: NGFS short-term scenarios v1.1 (CLIMACRED, IIASA)
+        frequencia: anual 2022-2030
+        uso: 'B5: choque de PD por seção CNAE, cenário e ano'
+        prioridade: alta
+        porque: único choque climático setorial com série para o Brasil
+      - padrao: '(EIRIN|GEME3|direct_impacts).*\.xlsx$'
+        fonte: NGFS short-term (modelos macro e danos físicos)
+        uso: macro dos cenários climáticos (fora do escopo atual)
+        prioridade: baixa
+      - padrao: 'carteira_hipotetica|CarteiraHipotetica'
+        classe: simulado
+        uso: não usar
+        prioridade: nenhuma
+      - padrao: 'Atlas.*\.xlsx$|BD_Atlas|modelo_risco_fisico'
+        fonte: Atlas de Desastres (S2ID)
+        uso: risco físico por município (fora do escopo atual)
+        prioridade: baixa
+      - padrao: '.*'
+        uso: nenhum
+        prioridade: nenhuma
+  ClimaCred:
+    classe: publico
+    regras:
+      - padrao: '^data/ngfs/CLIMACRED.*\.xlsx$'
+        fonte: NGFS short-term scenarios v1.1 (CLIMACRED, IIASA)
+        frequencia: anual 2022-2030
+        uso: 'B5: cópia idêntica da base NGFS'
+        prioridade: alta
+        porque: cópia da base NGFS; alternativa se RiscosClimaticos não existir
+      - padrao: '^data/cnae20_classes_isic4\.csv$'
+        fonte: IBGE CONCLA (CNAE 2.0 x ISIC 4)
+        uso: 'B5: de-para CNAE -> setor CLIMACRED -> seção'
+        prioridade: alta
+        porque: necessário para levar o choque do setor CLIMACRED à seção CNAE
+      - padrao: '.*'
+        classe: simulado
+        uso: não usar (carteira e DPD de exemplo)
+        prioridade: nenhuma
+  CreditLens:
+    classe: simulado
+    regras:
+      - padrao: '.*'
+        uso: não usar (carteiras e templates de teste)
+        prioridade: nenhuma
+  CollectionScore:
+    classe: simulado
+    regras:
+      - padrao: '.*'
+        uso: não usar (base simulada)
+        prioridade: nenhuma
+  CredPipe:
+    classe: simulado
+    regras:
+      - padrao: '.*'
+        uso: não usar (base simulada)
+        prioridade: nenhuma
+  gestorasim:
+    classe: simulado
+    regras:
+      - padrao: '.*'
+        uso: não usar (dados simulados e de demonstração)
+        prioridade: nenhuma
+  BooX:
+    classe: simulado
+    regras:
+      - padrao: '.*'
+        uso: não usar (banco modelo fictício)
+        prioridade: nenhuma
+  ALM:
+    classe: simulado
+    regras:
+      - padrao: '.*'
+        uso: não usar (balanços hipotéticos)
+        prioridade: nenhuma
+  ChassiRO-completo:
+    classe: simulado
+    regras:
+      - padrao: '.*'
+        uso: não usar (demonstração)
+        prioridade: nenhuma
+  oprisk_internal_model:
+    classe: simulado
+    regras:
+      - padrao: '.*'
+        uso: não usar (perdas operacionais sintéticas)
+        prioridade: nenhuma
+  FidcPDD:
+    classe: simulado
+    regras:
+      - padrao: '.*'
+        uso: não usar (exemplos)
+        prioridade: nenhuma
+  ORSA:
+    classe: simulado
+    regras:
+      - padrao: '.*'
+        uso: não usar (seguradora, dados de exemplo)
+        prioridade: nenhuma
+  IVA:
+    classe: publico
+    regras:
+      - padrao: 'vendor/|tests/|cenarios/'
+        classe: simulado
+        uso: não usar (dependências, testes e cenários hipotéticos)
+        prioridade: nenhuma
+      - padrao: '^dados/(ifdata|cosif)/'
+        fonte: BCB IF.data e COSIF
+        frequencia: trimestral
+        uso: nenhum novo (o PRISMO coleta IF.data na fonte)
+        prioridade: baixa
+      - padrao: '.*'
+        fonte: apuração tributária (IVA)
+        uso: fora do escopo
+        prioridade: nenhuma
+  PoliticaMonetariaALR:
+    classe: publico
+    regras:
+      - padrao: '.*'
+        fonte: BCB SGS e Focus (cache)
+        uso: nenhum novo (o PRISMO coleta na fonte)
+        prioridade: nenhuma
+  ReclamaçõesBacen:
+    classe: publico
+    regras:
+      - padrao: '.*'
+        fonte: BCB ranking de reclamações
+        frequencia: trimestral
+        uso: indicador de conduta, fora do risco de crédito
+        prioridade: nenhuma
+  Dados_Bacen:
+    classe: publico
+    regras:
+      - padrao: '.*'
+        fonte: BCB (ICC e concessões)
+        frequencia: mensal
+        uso: nenhum novo (disponível no SGS)
+        prioridade: baixa
+  ControlesInternos:
+    classe: publico
+    regras:
+      - padrao: '.*'
+        uso: fora do escopo
+        prioridade: nenhuma
+  RelatEstabFinanceira:
+    classe: publico
+    regras:
+      - padrao: '.*'
+        fonte: BCB (Relatório de Estabilidade Financeira)
+        uso: referência de comparação (benchmarks)
+        prioridade: baixa
+  PricingMarkov:
+    classe: simulado
+    regras:
+      - padrao: '.*'
+        uso: não usar (saídas de exemplo)
+        prioridade: nenhuma
+  Osint:
+    classe: simulado
+    regras:
+      - padrao: '.*'
+        uso: não usar (amostras de PLD)
+        prioridade: nenhuma
+  BankSimulator:
+    classe: simulado
+    regras:
+      - padrao: '.*'
+        uso: não usar (simulador de banco)
+        prioridade: nenhuma

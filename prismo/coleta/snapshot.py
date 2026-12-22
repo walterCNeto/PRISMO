@@ -19,6 +19,9 @@ IDADE_MINIMA_S = 120                 # arquivo modificado há menos que isso pod
 DIR_KMV = Path(os.environ.get("PRISMO_KMV_DIR") or RAIZ.parent / "KMV")
 DIR_DADOS_MERCADO = Path(os.environ.get("PRISMO_DADOS_MERCADO_DIR") or RAIZ.parent / "DadosMercadoEstr")
 
+# Arquivos de outros repos lidos pelo reaproveitamento (usado também pelo inventário)
+PADROES_REAPROVEITAMENTO: dict[str, list[str]] = {}
+
 
 def verificar_janela(agora: datetime | None = None) -> None:
     agora = agora or datetime.now()

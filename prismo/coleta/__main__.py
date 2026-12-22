@@ -1,4 +1,4 @@
-"""CLI: python -m prismo.coleta {bcb,perfil,mercado,cvm,status}"""
+"""CLI: python -m prismo.coleta {bcb,perfil,mercado,cvm,inventario,status}"""
 from __future__ import annotations
 
 import argparse
@@ -8,8 +8,8 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from prismo.coleta import (anbima, cotahist_hist, cvm, eventos, focus, ifdata, kmv, ligacao, macro_ext, perfil_ifdata,
-                           retornos, scrdata, sgs, snapshot)
+from prismo.coleta import (anbima, cotahist_hist, cvm, eventos, focus, ifdata, inventario, kmv, ligacao, macro_ext,
+                           perfil_ifdata, retornos, scrdata, sgs, snapshot)
 from prismo.coleta.comum import DIR_PUBLICOS, Contexto, ErroColeta
 from prismo.config import carregar_config
 
@@ -221,6 +221,19 @@ def imprimir_kmv(r: dict, c: dict) -> None:
     print(f"    sem valor de mercado: {c['sem_valor_mercado']} companhias ({c['nao_mapeadas_sem_valor']} delas não mapeadas)")
 
 
+def _inventario(a) -> int:
+    try:
+        d, outras = inventario.inventariar(Path(a.irmas) if a.irmas else None)
+    except ErroColeta as exc:
+        print(f"ERRO: {exc}")
+        return 1
+    md, csv = inventario.gravar(d, outras, Path(a.saida) if a.saida else None)
+    print(f"Inventário: {len(d)} arquivos em {d.repo.nunique()} repositórios; {len(outras)} outras pastas só contadas")
+    _tabela(inventario.resumo_por_repo(d))
+    print(f"  gravado em {md} e {csv}")
+    return 0
+
+
 def _status(a) -> int:
     raiz = Path(a.dir)
     manifestos = sorted(raiz.rglob("*.manifest.json"))
@@ -271,6 +284,10 @@ def main(argv=None) -> int:
     v.add_argument("--semelhanca-minima", type=float, default=ligacao.SEMELHANCA_MINIMA,
                    help="limite para ligar papel a companhia por nome aproximado")
     v.set_defaults(f=_cvm)
+    i = sub.add_parser("inventario", help="inventaria os arquivos de dados das pastas irmãs (somente leitura)")
+    i.add_argument("--irmas", help="pasta que contém os repositórios (padrão: a pasta mãe do PRISMO)")
+    i.add_argument("--saida", help="pasta de destino (padrão: docs/)")
+    i.set_defaults(f=_inventario)
     s = sub.add_parser("status", parents=[comum], help="lista o cache e as datas-base")
     s.set_defaults(f=_status)
     a = ap.parse_args(argv)
