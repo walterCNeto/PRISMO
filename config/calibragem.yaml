@@ -81,6 +81,9 @@ ccf:                           # âncoras da Res. BCB 229, art. 21; o resto é p
   maximo: [0.90, 0.75, 1.0]    # no default
   kappa: [0.30, 0.10, 0.60]    # sensibilidade ao log(PD atual / PD da concessão)
   peso_estagio2: [0.50, 0.30, 0.70]
+validacao:
+  reamostragens: 1000
+  meses_evento: 36             # companhia fora da população depois de um evento
 regimes:
   inicio: 2004-01
   variaveis_indice: [atividade, desemprego_d12, cambio]

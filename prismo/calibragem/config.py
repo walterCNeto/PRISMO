@@ -113,6 +113,11 @@ class Ccf(_Bloco):
     peso_estagio2: list[float] = [0.50, 0.30, 0.70]
 
 
+class Validacao(_Bloco):
+    reamostragens: int = 1000
+    meses_evento: int = 36         # companhia fora da população depois de um evento
+
+
 class CalibragemConfig(_Bloco):
     data_base: date
     semente: int = 42
@@ -125,6 +130,7 @@ class CalibragemConfig(_Bloco):
     correlacao_filme: CorrelacaoFilme = CorrelacaoFilme()
     lgd: Lgd = Lgd()
     ccf: Ccf = Ccf()
+    validacao: Validacao = Validacao()
 
 
 def carregar(caminho: str | Path) -> CalibragemConfig:

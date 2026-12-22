@@ -281,3 +281,49 @@ def test_ccf_entre_0_e_1_e_crescente():
         assert (X >= c0 - 1e-12).all() and (X <= 1).all() and (np.diff(X, axis=0) >= -1e-12).all() and (np.diff(X, axis=1) >= -1e-12).all()
         assert X[0, 0] == X[0, 1] == pytest.approx(c0) and X[2, 0] == pytest.approx(max(c0, .9))
     assert np.allclose(ccf.ead([100., 0.], [50., 10.], .4), [120., 4.])
+
+
+# ------------------------------------------------------------------ validação da EDF
+def test_auc_e_roc():
+    from prismo.calibragem import validacao as v
+    y = np.array([0, 0, 1, 1])
+    assert v.auc([1, 2, 3, 4], y) == 1 and v.auc([4, 3, 2, 1], y) == 0 and v.auc([1, 1, 1, 1], y) == .5
+    rng = np.random.default_rng(0)
+    e, y = np.round(rng.normal(size=400), 1), rng.random(400) < .2
+    r = v.curva_roc(e, y)
+    assert np.trapz(r.verdadeiro_positivo, r.falso_positivo) == pytest.approx(v.auc(e, y))
+
+
+def test_hosmer_lemeshow_aceita_calibrado_e_rejeita_o_dobro():
+    from prismo.calibragem import validacao as v
+    rng = np.random.default_rng(1)
+    p = rng.uniform(.005, .1, 4000)
+    y, g = rng.random(4000) < p, np.digitize(p, [.02, .04, .06, .08])
+    assert v.hosmer_lemeshow(p, y, g, 0, 2000)["p_valor"] > .05 > v.hosmer_lemeshow(p / 2, y, g, 0, 2000)["p_valor"]
+    assert v.clopper_pearson(0, 10)[0] == 0 and v.clopper_pearson(10, 10)[1] == 1
+
+
+def test_amostra_estrita_separa_eventos_da_estimacao():
+    from prismo.calibragem import validacao as v
+    datas = pd.to_datetime(["2015-12-31", "2016-12-31", "2017-12-31", "2026-06-30"])
+    edf = pd.DataFrame([{"data": d, "cnpj_raiz": c, "edf": .02} for d in datas for c in "abc"])
+    ev = pd.DataFrame({"cnpj_raiz": ["a", "b"], "data": ["2016-05-01", "2017-05-01"], "rotulou_painel": [True, False]})
+    d = v.montar(edf, ev, "2026-09-30").set_index(["cnpj_raiz", "ano"])
+    assert d.contaminada["a", 2016] and not d.default_estrito["a", 2016]
+    assert d.default_estrito["b", 2017] and not d.default["b", 2016]
+    assert ("a", 2017) not in d.index and ("b", 2018) not in d.index and ("c", 2018) in d.index  # em default: fora da população
+
+
+# ------------------------------------------------------------------ reprodutibilidade
+def test_modulos_novos_sao_reprodutiveis_pela_semente(estimado):
+    from prismo.calibragem import correlacao_pj as cp, lgd as L, validacao as v
+    m, e = estimado
+    reg = {"var": e["var"], "modelo": e["m"]}
+    a, b, c = (L.trajetorias(reg, m, "crise", 30, 20, s) for s in (1, 1, 2))
+    assert np.array_equal(a, b) and not np.array_equal(a, c)
+    Z, s, _ = _painel_fatores(np.random.default_rng(4), 120, (8, 8, 8))
+    arg = (Z, np.array(list("ABC"))[s], ["A", "B", "C"], [np.ones(120)], 100., [(np.full(24, .5), np.full(24, .3))], [20], 12)
+    x, y, w = (cp._reamostrar(*arg, k)[0] for k in (1, 1, 2))
+    assert x.equals(y) and not x.equals(w)
+    esc, d = np.random.default_rng(0).normal(size=(60, 1)), np.arange(60) % 10 == 0
+    assert np.array_equal(v.reamostrar_auc(esc, d, np.arange(60) // 3, 20, 5), v.reamostrar_auc(esc, d, np.arange(60) // 3, 20, 5))
