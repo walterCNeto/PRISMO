@@ -238,3 +238,35 @@ def test_correlacao_entre_celulas_encolhida_e_positiva():
     assert b.correlacao_media.between(.2, .5).all() and b.intensidade.between(0, 1).all()
     fora = ~np.eye(12, dtype=bool)
     assert C.to_numpy()[fora].std() < R.to_numpy()[fora].std()
+
+
+# ------------------------------------------------------------------ LGD
+def test_lgd_entre_0_e_1_e_monotona():
+    from prismo.calibragem import lgd as L
+    rng = np.random.default_rng(5)
+    a = dict(cobertura=rng.uniform(0, 3, 3000), custo=rng.uniform(0, .3, 3000), fator_desconto=1 + rng.uniform(0, 1.5, 3000),
+             indice=rng.uniform(.4, 1.6, 3000), depreciacao=rng.uniform(0, .3, 3000), meses_default=24, residual=.5, lgd_sem=.6)
+    X = np.array([L.lgd(haircut=h, **a) for h in np.linspace(0, 1, 21)])
+    assert (X >= 0).all() and (X <= 1).all() and (np.diff(X, axis=0) >= -1e-12).all() and X[-1].mean() > X[0].mean()
+    assert (np.diff([L.lgd(c, .3, .05, 1.2) for c in np.linspace(0, 3, 30)]) <= 1e-12).all()
+    assert L.lgd(1., 0., 0., 1.) == 0 and L.lgd(0., .3, 0., 1.2) == 1
+    assert L.lgd(.5, .2, .06, 1.2) == pytest.approx(1 - .4 / 1.2 + .06 / 1.2)
+
+
+def test_frye_jacobs_preserva_o_par_base_e_sobe_com_a_pd():
+    from prismo.calibragem.lgd import frye_jacobs
+    assert frye_jacobs(.45, .04, .04) == pytest.approx(.45)
+    assert (np.diff(frye_jacobs(.45, .04, np.array([.02, .04, .08, .2]))) > 0).all()
+
+
+def test_config_da_lgd_tem_faixas_coerentes():
+    from prismo.calibragem.config import carregar
+    from prismo.calibragem import lgd as L
+    from prismo.coleta.comum import RAIZ
+    c = carregar(RAIZ / "config" / "calibragem.yaml").lgd
+    assert set(c.garantias) == set(L.REFERENCIA) == set(L.tg.VALOR_GARANTIA) and c.sem_garantia["Grande"][0] == .45
+    for g in c.garantias.values():
+        for f in (g.haircut, g.custo, g.workout, g.depreciacao):
+            assert f[1] <= f[0] <= f[2]
+    u = L._sortear([.3, .2, .6], np.linspace(0, 1, 5001))
+    assert u.min() == pytest.approx(.2) and u.max() == pytest.approx(.6) and u.mean() == pytest.approx(1.1 / 3, abs=1e-3)

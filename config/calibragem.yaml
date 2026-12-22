@@ -48,6 +48,26 @@ correlacao_pj:
 correlacao_filme:
   piso_pd: 0.0003              # PD anual mínima no probit
   simulacoes: 500              # checagem: macro simulado + fator residual = correlação total
+lgd:                           # premissas: [central, mínimo, máximo]; não há dado público de recuperação por operação
+  garantias:
+    IMOVEL: {haircut: [0.30, 0.20, 0.40], custo: [0.07, 0.04, 0.10], workout: [18, 12, 30], residual: 0.0}
+    VEICULO: {haircut: [0.25, 0.15, 0.35], custo: [0.08, 0.05, 0.12], workout: [8, 4, 14], depreciacao: [0.12, 0.08, 0.18], residual: 0.5}
+    EQUIPAMENTO: {haircut: [0.45, 0.30, 0.60], custo: [0.10, 0.05, 0.15], workout: [14, 8, 24], depreciacao: [0.12, 0.08, 0.18], residual: 0.5}
+    RECEBIVEIS: {haircut: [0.40, 0.20, 0.60], custo: [0.03, 0.01, 0.05], workout: [5, 3, 10], residual: 0.5}
+    APLICACAO_FINANCEIRA: {haircut: [0.02, 0.0, 0.05], custo: [0.005, 0.0, 0.01], workout: [1, 0, 3], residual: 1.0}
+    FGI: {haircut: [0.15, 0.05, 0.30], custo: [0.02, 0.01, 0.04], workout: [9, 4, 14], residual: 0.5}
+    AVAL: {haircut: [0.60, 0.45, 0.75], custo: [0.05, 0.03, 0.08], workout: [24, 12, 36], residual: 0.5}
+    CONSIGNACAO: {haircut: [0.45, 0.30, 0.60], custo: [0.02, 0.01, 0.04], workout: [24, 12, 36], residual: 0.0}
+  sem_garantia:                # LGD a valor presente; Grande = IRB-F
+    PF: [0.75, 0.60, 0.90]
+    Micro: [0.70, 0.55, 0.85]
+    Pequeno: [0.65, 0.50, 0.80]
+    Médio: [0.55, 0.40, 0.70]
+    Grande: [0.45, 0.30, 0.60]
+  premio_desconto: [0.03, 0.0, 0.06]   # sobre a Selic nominal da trajetória
+  mes_default: 24              # segundo ano do cenário: as defasagens dos satélites chegam a 12 meses
+  simulacoes: 4000
+  meses_evento_debenture: 36
 regimes:
   inicio: 2004-01
   variaveis_indice: [atividade, desemprego_d12, cambio]

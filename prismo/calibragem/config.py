@@ -82,6 +82,24 @@ class CorrelacaoFilme(_Bloco):
     simulacoes: int = 500          # trajetórias da checagem macro + residual = total
 
 
+class Garantia(_Bloco):
+    """Cada faixa é [central, mínimo, máximo]."""
+    haircut: list[float]
+    custo: list[float]             # fração do EAD
+    workout: list[float]           # meses
+    depreciacao: list[float] = [0.0, 0.0, 0.0]  # ao ano
+    residual: float = 0.0          # fração da recuperação sem garantia obtida sobre a parte descoberta
+
+
+class Lgd(_Bloco):
+    garantias: dict[str, Garantia] = {}
+    sem_garantia: dict[str, list[float]] = {}
+    premio_desconto: list[float] = [0.03, 0.0, 0.06]
+    mes_default: int = 24
+    simulacoes: int = 4000
+    meses_evento_debenture: int = 36
+
+
 class CalibragemConfig(_Bloco):
     data_base: date
     semente: int = 42
@@ -92,6 +110,7 @@ class CalibragemConfig(_Bloco):
     regimes: Regimes = Regimes()
     correlacao_pj: CorrelacaoPJ = CorrelacaoPJ()
     correlacao_filme: CorrelacaoFilme = CorrelacaoFilme()
+    lgd: Lgd = Lgd()
 
 
 def carregar(caminho: str | Path) -> CalibragemConfig:
