@@ -1,0 +1,33 @@
+# Layout único da base interna PRISMO (fonte única de verdade).
+# Valores monetários em BRL (equivalente). Taxas e probabilidades em decimal (0.250 = 25%).
+# Datas em ISO (AAAA-MM-DD). Vazio = ausente.
+versao: "1.0"
+campos:
+  - {nome: id_operacao, tipo: str, obrigatorio: true, regra: "Único na base", descricao: "Identificador da operação de crédito"}
+  - {nome: id_cliente, tipo: str, obrigatorio: true, regra: "", descricao: "Identificador do cliente (devedor)"}
+  - {nome: id_grupo_economico, tipo: str, obrigatorio: true, regra: "Igual a id_cliente quando o cliente não pertence a grupo", descricao: "Identificador do grupo econômico do cliente"}
+  - {nome: tipo_pessoa, tipo: str, obrigatorio: true, dominio: [PF, PJ], regra: "", descricao: "Tipo de pessoa do devedor"}
+  - {nome: cnpj_raiz, tipo: str, obrigatorio: false, padrao: '^\d{8}$', regra: "Somente PJ; 8 dígitos", descricao: "Raiz do CNPJ do devedor (permite cruzamento com dados públicos)"}
+  - {nome: ticker, tipo: str, obrigatorio: false, padrao: '^[A-Z]{4}\d{1,2}$', regra: "Somente PJ listada", descricao: "Ticker do devedor ou controlador, se listado em bolsa"}
+  - {nome: cnae, tipo: str, obrigatorio: false, condicional: PJ, padrao: '^\d{7}$', regra: "Obrigatório para PJ; 7 dígitos", descricao: "Código CNAE da atividade principal"}
+  - {nome: porte, tipo: str, obrigatorio: true, dominio: [PF, MEI, ME, EPP, MEDIA, GRANDE], regra: "PF exige porte = PF; PJ exige porte diferente de PF", descricao: "Porte do devedor"}
+  - {nome: uf, tipo: str, obrigatorio: true, dominio: [AC, AL, AM, AP, BA, CE, DF, ES, GO, MA, MG, MS, MT, PA, PB, PE, PI, PR, RJ, RN, RO, RR, RS, SC, SE, SP, TO], regra: "", descricao: "UF do devedor"}
+  - {nome: modalidade_bcb, tipo: str, obrigatorio: true, dominio_arquivo: dominios/modalidades.csv, coluna_dominio: codigo, regra: "Código de modalidade (lista em dominios/modalidades.csv)", descricao: "Modalidade de crédito conforme SCR/BCB"}
+  - {nome: produto, tipo: str, obrigatorio: true, regra: "", descricao: "Nome do produto na instituição"}
+  - {nome: data_concessao, tipo: date, obrigatorio: true, regra: "<= data_base", descricao: "Data de concessão/contratação"}
+  - {nome: data_vencimento, tipo: date, obrigatorio: true, regra: "> data_base (salvo atraso) e > data_concessao", descricao: "Data de vencimento final"}
+  - {nome: saldo_devedor, tipo: float, obrigatorio: true, regra: "> 0", descricao: "Saldo devedor na data-base (exposição contábil)"}
+  - {nome: limite_disponivel, tipo: float, obrigatorio: false, min: 0, regra: ">= 0; vazio equivale a 0", descricao: "Limite contratado ainda não utilizado (rotativos)"}
+  - {nome: taxa_aa, tipo: float, obrigatorio: true, min: 0, regra: ">= 0, decimal ao ano", descricao: "Taxa efetiva anual da operação"}
+  - {nome: indexador, tipo: str, obrigatorio: true, dominio: [PRE, CDI, IPCA, TR, USD, OUTRO], regra: "", descricao: "Indexador da operação"}
+  - {nome: tipo_amortizacao, tipo: str, obrigatorio: true, dominio: [PRICE, SAC, BULLET, ROTATIVO], regra: "", descricao: "Sistema de amortização"}
+  - {nome: rating_interno, tipo: str, obrigatorio: true, dominio: [AA, A, B, C, D, E, F, G, H], regra: "Escala Res. CMN 2.682 (AA..H)", descricao: "Rating interno do cliente/operação"}
+  - {nome: pd_interna, tipo: float, obrigatorio: false, min: 0, max: 1, regra: "Entre 0 e 1", descricao: "Probabilidade de default anual do modelo interno"}
+  - {nome: dias_atraso, tipo: int, obrigatorio: true, min: 0, regra: ">= 0; > 90 implica estagio_4966 = 3", descricao: "Dias de atraso na data-base"}
+  - {nome: estagio_4966, tipo: int, obrigatorio: true, dominio: [1, 2, 3], regra: "", descricao: "Estágio de risco conforme Res. CMN 4.966"}
+  - {nome: provisao, tipo: float, obrigatorio: true, min: 0, regra: "Entre 0 e saldo_devedor", descricao: "Provisão (perda esperada) constituída"}
+  - {nome: tipo_garantia, tipo: str, obrigatorio: true, dominio_arquivo: dominios/garantias.csv, coluna_dominio: codigo, regra: "SEM_GARANTIA quando não houver", descricao: "Tipo da principal garantia"}
+  - {nome: valor_garantia, tipo: float, obrigatorio: true, min: 0, regra: "> 0 se tipo_garantia diferente de SEM_GARANTIA; 0 caso contrário", descricao: "Valor da garantia (avaliação mais recente)"}
+  - {nome: data_avaliacao_garantia, tipo: date, obrigatorio: false, condicional: "garantia real", regra: "Alerta se > 24 meses antes da data-base", descricao: "Data da última avaliação da garantia"}
+  - {nome: lgd_interna, tipo: float, obrigatorio: false, min: 0, max: 1, regra: "Entre 0 e 1", descricao: "Perda dado o default do modelo interno"}
+  - {nome: moeda, tipo: str, obrigatorio: true, dominio: [BRL, USD, EUR], regra: "Moeda de denominação; valores sempre em BRL equivalente", descricao: "Moeda de denominação da operação"}

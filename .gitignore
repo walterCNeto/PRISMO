@@ -1,0 +1,21 @@
+# Dados internos reais NUNCA entram no repositório
+dados/internos/*
+!dados/internos/.gitkeep
+# Bases hipotéticas geradas
+dados/hipoteticos/*
+!dados/hipoteticos/.gitkeep
+# Saídas de rodada
+saida/*
+!saida/.gitkeep
+
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+.venv/
+build/
+dist/
+
+# Excel fora do template oficial
+*.xlsx
+!prismo/base/templates/*.xlsx

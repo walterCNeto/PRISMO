@@ -1,0 +1,10 @@
+codigo,descricao,classe
+SEM_GARANTIA,Sem garantia,SEM
+IMOVEL,Imóvel (hipoteca / alienação fiduciária),REAL
+VEICULO,Veículo (alienação fiduciária),REAL
+EQUIPAMENTO,Máquinas e equipamentos,REAL
+RECEBIVEIS,Recebíveis / duplicatas,REAL
+APLICACAO_FINANCEIRA,Aplicação financeira / depósito,REAL
+CONSIGNACAO,Desconto em folha (consignação),REAL
+AVAL,Aval / fiança,FIDEJUSSORIA
+FGI,Fundo garantidor (FGI/FGO/similar),FIDEJUSSORIA

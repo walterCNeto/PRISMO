@@ -1,0 +1,43 @@
+"""Configuração de uma rodada PRISMO."""
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from pydantic import BaseModel, Field, field_validator
+
+
+class RodadaConfig(BaseModel):
+    cnpj_banco: str = Field(description="Raiz do CNPJ (8 dígitos)")
+    nome_banco: str
+    segmento: Literal["S1", "S2", "S3", "S4", "S5"]
+    data_base: date
+    horizonte_anos: int = Field(ge=1, le=5)
+    evolucao_carteira: Literal["constante", "runoff"]
+    niveis_confianca: list[float] = Field(default_factory=lambda: [0.99, 0.999])
+    semente: int
+    n_operacoes_hipoteticas: int = Field(default=20000, gt=0)
+
+    @field_validator("cnpj_banco", mode="before")
+    @classmethod
+    def _cnpj(cls, v):
+        # YAML lê 00000000 sem aspas como inteiro: recompõe zeros à esquerda.
+        if isinstance(v, int) and not isinstance(v, bool):
+            v = str(v).zfill(8)
+        if not isinstance(v, str) or len(v) != 8 or not v.isdigit():
+            raise ValueError("cnpj_banco deve ter exatamente 8 dígitos (raiz do CNPJ)")
+        return v
+
+    @field_validator("niveis_confianca")
+    @classmethod
+    def _niveis(cls, v):
+        if not v or any(not (0 < x < 1) for x in v):
+            raise ValueError("niveis_confianca deve conter valores em (0, 1)")
+        return v
+
+
+def carregar_config(caminho: str | Path) -> RodadaConfig:
+    with open(caminho, encoding="utf-8") as f:
+        return RodadaConfig(**yaml.safe_load(f))

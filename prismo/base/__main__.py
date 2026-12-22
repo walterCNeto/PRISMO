@@ -1,0 +1,77 @@
+"""CLI: python -m prismo.base {gerar,validar,template}"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from prismo.base import template
+from prismo.config import carregar_config
+
+
+def _gerar(a) -> int:
+    from prismo.base.gerador import gerar_base
+    from prismo.base.perfil import PerfilBanco, comparar
+    from prismo.base.validador import validar
+
+    cfg = carregar_config(a.config)
+    perfil = PerfilBanco.carregar(a.perfil)
+    df = gerar_base(perfil, cfg)
+    saida = Path(a.saida)
+    saida.mkdir(parents=True, exist_ok=True)
+    destino = saida / f"base_hipotetica_{Path(a.perfil).stem}_{cfg.data_base.isoformat()}.csv"
+    df.to_csv(destino, index=False, encoding="utf-8")
+    comp = comparar(df, perfil, cfg.data_base)
+    rel = validar(df, cfg)
+    print(f"Base hipotética gravada em {destino} ({len(df)} operações; saldo total {df.saldo_devedor.sum():.3f})")
+    print(f"Desvio relativo máximo das marginais: {comp.desvio_rel.max():.3f}")
+    print(f"Top-20 PJ / saldo PJ: {df.attrs['top20_pj']:.3f}")
+    for av in df.attrs["avisos"]:
+        print(f"AVISO: {av}")
+    print(rel.resumo())
+    return 0 if rel.ok else 1
+
+
+def _validar(a) -> int:
+    from prismo.base.validador import carregar_base, validar
+
+    cfg = carregar_config(a.config)
+    arq = Path(a.arquivo)
+    rel = validar(carregar_base(arq), cfg)
+    print(rel.resumo())
+    for ach in rel.erros + rel.alertas:
+        print(f"  [{ach.severidade}] {ach.campo}: {ach.regra} — {ach.n_linhas} linhas; ex.: {', '.join(ach.exemplos)}")
+    base = Path(a.saida) / f"validacao_{arq.stem}"
+    print(f"Relatórios: {rel.exportar_csv(base.with_suffix('.csv'))} | {rel.exportar_xlsx(base.with_suffix('.xlsx'))}")
+    return 0 if rel.ok else 1
+
+
+def _template(_a) -> int:
+    print(f"Template: {template.gerar_template()}")
+    print(f"Documentação: {template.gerar_docs()}")
+    return 0
+
+
+def main(argv=None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser(prog="python -m prismo.base", description="PRISMO — base interna")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    g = sub.add_parser("gerar", help="gera base hipotética a partir de um perfil")
+    g.add_argument("--config", required=True)
+    g.add_argument("--perfil", required=True)
+    g.add_argument("--saida", default="dados/hipoteticos/")
+    g.set_defaults(f=_gerar)
+    v = sub.add_parser("validar", help="valida uma base (csv|xlsx) contra o layout")
+    v.add_argument("--config", required=True)
+    v.add_argument("--arquivo", required=True)
+    v.add_argument("--saida", default="saida/")
+    v.set_defaults(f=_validar)
+    t = sub.add_parser("template", help="regenera template Excel e docs/layout.md")
+    t.set_defaults(f=_template)
+    a = ap.parse_args(argv)
+    return a.f(a)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

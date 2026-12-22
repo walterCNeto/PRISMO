@@ -1,0 +1,10 @@
+# Exemplo de configuração de rodada PRISMO
+cnpj_banco: "00000000"        # raiz do CNPJ (8 dígitos) — fictício
+nome_banco: "Banco Fictício S.A."
+segmento: S3                  # S1..S5
+data_base: 2025-12-31
+horizonte_anos: 3             # 1 a 5
+evolucao_carteira: constante  # constante | runoff
+niveis_confianca: [0.99, 0.999]
+semente: 42
+n_operacoes_hipoteticas: 20000
