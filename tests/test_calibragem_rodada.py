@@ -60,7 +60,7 @@ def test_cobertura_condicional_atinge_o_alvo(conj):
     c = conj.tabelas["fator_residual_cobertura"]
     assert (c.depois >= .95).all() and (c.antes < c.depois).all() and set(c.janela) == {"2015-2016", "2020-2021"}
     m = conj.tabelas["correlacao_motor"]
-    assert m.rho_condicional.between(0, 1, inclusive="neither").all() and (m[m.porte == "Grande"].rho_condicional >= m[m.porte == "Grande"].rho_condicional_antes - .05).all()
+    assert m.rho_condicional.between(0, 1, inclusive="neither").all() and (m.rho_condicional >= m.rho_condicional_antes - 1e-9).all()
     q = conj.tabelas["quebra_2025"]
     assert np.allclose(q.correcao_logit, q.salto_local_logit) and "satelites_coeficientes_salto_estimado" in conj.tabelas
 
@@ -73,6 +73,15 @@ def test_aceite_da_lgd_de_recessao(conj):
     assert (d.lgd_crise > d.lgd_base).all() and (d.lgd_icaap > d.lgd_base).all() and (t.lgd_crise >= t.lgd_base).all()
     assert t[["lgd_base", "lgd_crise", "lgd_icaap"]].stack().between(0, 1).all()
     assert conj.tabelas["lgd_checagem_debentures"].dentro_do_intervalo_base.all()
+
+
+@tem_conjunto
+def test_sensibilidades_obrigatorias(conj):
+    """Parte 4 da 3c."""
+    s = conj.tabelas["sensibilidade_correlacao_pf"].set_index("celula")
+    assert s.rho_basileia["PF|Habitacional"] == .15 and s.rho_basileia["PF|Cartão de crédito"] == .04 and s.rho_basileia.between(.03, .16).all()
+    assert set(conj.tabelas["variantes_resumo"].variante) == {"credito", "nivel", "d12", "d12_spread", "3var", "todas_d12", "todas_nivel"}
+    assert (conj.parametros.modulo == "sensibilidades").sum() == len(s)
 
 
 @tem_conjunto

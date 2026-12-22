@@ -173,7 +173,7 @@ def fig_regimes(t):
     a.plot(x, d.indice, color=PRETO, lw=1.5)
     crise = (d[f"prob_{nomes[-1]}"] > 0.5).to_numpy()
     a.fill_between(x, 0, 1, where=crise, step="mid", color=CLARO, alpha=0.7, lw=0, transform=a.get_xaxis_transform())
-    a.set_title("Índice de estresse macro (faixa cinza: regime de crise)")
+    a.set_title("Índice de estresse de crédito (faixa cinza: pior regime)")
     for n, est in zip(nomes, ((CINZA, ":"), (CINZA, "--"), (PRETO, "-"))[-len(nomes):]):
         b.plot(x, d[f"prob_{n}"], color=est[0], ls=est[1], lw=1.5, label=n)
     b.set_title("Probabilidade suavizada de cada regime")
@@ -246,7 +246,7 @@ def tab(df: pd.DataFrame) -> str:
 
 
 def resumo(conj: ConjuntoParametros) -> str:
-    from prismo.calibragem import relatorio_s3b as s3b
+    from prismo.calibragem import relatorio_s3b as s3b, relatorio_s3c as s3c
     t = conj.tabelas
     r, ag = t["pd_celula"].set_index("celula"), t["agrupamentos"]
     cel = r[~r.index.str.endswith("|TOTAL")]
@@ -283,26 +283,27 @@ def resumo(conj: ConjuntoParametros) -> str:
          "- Variáveis mais escolhidas: " + ", ".join(f"{k} ({v})" for k, v in variaveis_escolhidas(t).items()) + ".",
          f"- Limite do método: em {int((ac.reqm_fora > ac.reqm_ultimo).sum())} das {len(ac)} aceitas, repetir o último valor erra "
          "menos que o satélite nos 6 meses seguintes. Os satélites servem para cenários, não para previsão de curto prazo.",
-         "", "## Regimes", "",
+         "", "## Regimes", "", *s3c.resumo_regimes(t),
          tab(tr.rename(columns={"de": "De", "duracao_meses": "Duração média (meses)"})), "",
          "- Meses em crise: " + "; ".join(f"{a} a {b}" for a, b in t["regimes_episodios"].itertuples(index=False)) + ".",
          "- Conferência: " + "; ".join(f"{c.crise} {'identificada' if c.identificada else 'NÃO identificada'} "
                                        f"({p(c.fracao_meses_em_crise)} dos meses)" for c in crises.itertuples()) + ".",
          "- Cobertura do intervalo de 90% a 12 meses (dentro da amostra): "
          + ", ".join(f"{c.variavel} {p(c.cobertura_90)}" for c in cob.itertuples()) + ".",
-         "", *s3b.resumo_dependencia(t), *s3b.resumo_perda(t), *s3b.resumo_validacao(t), "## Premissas normativas (Res. CMN 4.966 e Res. BCB 352)", "", *[f"- {x}" for x in NORMATIVAS],
+         "", *s3b.resumo_dependencia(t), *s3c.resumo_residual(t), *s3b.resumo_perda(t), *s3b.resumo_validacao(t),
+         *s3c.resumo_final(t), "## Premissas normativas (Res. CMN 4.966 e Res. BCB 352)", "", *[f"- {x}" for x in NORMATIVAS],
          "", "## Premissas da calibragem", "", *[f"- {x}" for x in conj.premissas], ""]
     return "\n".join(P)
 
 
 def gerar(conj: ConjuntoParametros, macro: pd.DataFrame, raiz: Path | None = None) -> Path:
-    from prismo.calibragem import relatorio_s3b as s3b  # usa este módulo
+    from prismo.calibragem import relatorio_s3b as s3b, relatorio_s3c as s3c  # usam este módulo
     pasta = Path(raiz or RAIZ / "saida" / "calibragem") / conj.data_base.isoformat()
     (pasta / "tabelas").mkdir(parents=True, exist_ok=True)
     (pasta / "figuras").mkdir(exist_ok=True)
     t = conj.tabelas
     conj.parametros.to_csv(pasta / "tabelas" / "parametros.csv", index=False, encoding="utf-8-sig")
-    for nome in [*NA_PASTA, *s3b.TABELAS]:
+    for nome in [*NA_PASTA, *s3b.TABELAS, *s3c.TABELAS]:
         if nome in t:
             t[nome].to_csv(pasta / "tabelas" / f"{nome}.csv", index=False, encoding="utf-8-sig")
     with plt.rc_context(ESTILO):
@@ -310,7 +311,7 @@ def gerar(conj: ConjuntoParametros, macro: pd.DataFrame, raiz: Path | None = Non
                         "escala": lambda: fig_escala(t), "pd_estagio": lambda: fig_estagio(t),
                         "satelites": lambda: fig_satelites(t, macro), "regimes": lambda: fig_regimes(t),
                         "leque": lambda: fig_leque(t, macro), "estrutura_termo": lambda: fig_termo(t),
-                        **{k: (lambda g=g: g(t)) for k, g in s3b.FIGURAS.items()}}.items():
+                        **{k: (lambda g=g: g(t)) for k, g in {**s3b.FIGURAS, **s3c.FIGURAS}.items()}}.items():
             fig = f()
             fig.savefig(pasta / "figuras" / f"{nome}.png", facecolor="white")
             plt.close(fig)

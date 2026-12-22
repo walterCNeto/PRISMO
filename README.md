@@ -2,7 +2,7 @@
 
 Motor de VaR de crédito (PF e PJ, horizonte de 1 a 5 anos) calibrado apenas com dados públicos de mercado, aplicável a bancos dos segmentos S1–S5. O banco fornece uma base interna em layout fixo e o PRISMO gera um relatório em PDF.
 
-**Estado atual (S3b):** configuração, layout, validador, gerador de base hipotética, coleta (inclusive CVM, companhias canceladas e eventos de default), perfil real do banco e calibragem de PD, escala, satélites macro, regimes, correlações, LGD e CCF, com validação da EDF. O motor ainda não existe.
+**Estado atual (S3c):** configuração, layout, validador, gerador de base hipotética, coleta (inclusive CVM, companhias canceladas e eventos de default), perfil real do banco e calibragem de PD, escala, satélites macro, regimes, correlações, LGD e CCF, com validação da EDF. Os regimes são orientados a crédito, o fator residual é calibrado pela cobertura dos testes condicionais e a LGD tem versão de recessão. O motor ainda não existe.
 
 > **Aviso:** dados internos reais **nunca** entram no repositório (`dados/internos/` é ignorada pelo git). Bases geradas pelo PRISMO são **hipotéticas** e não representam nenhum banco real; os perfis em `prismo/base/perfis_exemplo/` são fictícios.
 
@@ -86,7 +86,7 @@ As premissas de enquadramento estão em `prismo/base/provisao_regulatoria.py` (`
 ## Calibragem
 
 ```bash
-python -m prismo.calibragem rodar --config config/calibragem.yaml              # conjunto de parâmetros + relatório (~2 min)
+python -m prismo.calibragem rodar --config config/calibragem.yaml              # conjunto de parâmetros + relatório (~3 min)
 python -m prismo.calibragem rodar --config config/calibragem.yaml --publicar   # e grava a escala usada pelo gerador
 python -m prismo.calibragem comparar --base <base>.csv --escala <escala_rating>.csv --data-base 2026-09-30
 ```
@@ -95,9 +95,9 @@ O conjunto versionado fica em `dados/publicos/calibragem/<data_base>/` (parâmet
 premissas e manifesto com hashes); o relatório, em `saida/calibragem/<data_base>/` (`resumo.md`, `tabelas/`, `figuras/`).
 Tudo sai do cache de `prismo.coleta`; as premissas numéricas estão em `config/calibragem.yaml`.
 
-Para o motor: `correlacao_motor` (ρ total, parte macro e ρ condicional por célula), `correlacao_celulas`, `variantes_*` (seis índices de
-estresse, lidos por `regimes.carregar_variante`), `cenarios_icaap`, `lgd.lgd`, `ccf.ccf` e `fator_banco`. As versões sem a correção da
-quebra de 2025 têm o sufixo `_sem_correcao`.
+Para o motor: `correlacao_motor` (ρ total, parte macro e ρ condicional por célula), `correlacao_celulas`, `variantes_*` (índice de crédito, padrão, e seis
+de sensibilidade, lidos por `regimes.carregar_variante`), `cenarios_icaap`, `lgd.lgd`, `ccf.ccf` e `fator_banco`. A quebra de
+2025 é corrigida pelo salto local; as versões `_salto_estimado` e `_sem_correcao` são sensibilidade, assim como `sensibilidade_correlacao_pf`.
 
 | Módulo | Conteúdo |
 | --- | --- |
@@ -105,6 +105,7 @@ quebra de 2025 têm o sufixo `_sem_correcao`.
 | `pd_mercado.py` | EDF direta e derivada das listadas, marcas de qualidade e estrutura a termo de 1 a 5 anos |
 | `escala.py`, `visao.py` | escala de 20 níveis + default, leitura do AA–H histórico, PD por estágio, PD de mercado x PD do banco |
 | `macro.py`, `satelites.py` | variáveis macro mensais e modelos logit(PD) por célula |
+| `indice_credito.py`, `fator_residual.py`, `sensibilidades.py` | índice de estresse de crédito, risco residual pela cobertura condicional e sensibilidades obrigatórias |
 | `regimes.py` | índice de estresse, Markov switching, VAR por regime e simulador com âncora no Focus |
 
 Depois de publicar uma escala nova, regenere as bases hipotéticas (`scripts/prova_real.py`).

@@ -82,7 +82,7 @@ def fig_correlacao_pj(t):
 
 
 def fig_correlacao_filme(t):
-    d = t["correlacao_filme"]
+    d = t["correlacao_filme_antes"]
     pf = d[(d.tipo_pessoa == "PF") & (d.celula != "PF|TOTAL")].sort_values("rho_total")
     pj = d[(d.tipo_pessoa == "PJ") & ~d.celula.str.endswith(("TOTAL", "Grande"))].sort_values("rho_total")
     f, eixos = plt.subplots(2, 1, figsize=(7, 10.5), height_ratios=[len(pj), len(pf) + 2], constrained_layout=True)
@@ -107,13 +107,14 @@ def fig_lgd(t):
     ax.hlines(d.index, d.ic_inf_base, d.ic_sup_base, color=R.CLARO, lw=4)
     ax.plot(d.lgd_base, d.index, "o", mfc="white", mec=R.PRETO, ms=6, label="Base (barra: faixa das premissas)")
     ax.plot(d.lgd_crise, d.index, "D", color=R.PRETO, ms=4, label="Crise")
+    ax.plot(d.lgd_icaap, d.index, "x", color=R.CINZA, ms=6, label="ICAAP")
     ax.plot(d.piso_mes_0, d.index, "|", color=R.CINZA, ms=13, mew=1.8, label="Piso da Res. BCB 352 no 91º dia")
     ax.set_yticks(d.index, _rotulo_lgd(d))
     R._pct(ax, "x")
     ax.set_xlim(0, 1)
     ax.grid(axis="y", visible=False)
     ax.set_title("LGD por tipo de garantia")
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.08), ncol=3, fontsize=8.5)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.45, -0.08), ncol=2, fontsize=8.5)
     return f
 
 
@@ -181,12 +182,12 @@ def resumo_correcoes(t) -> list[str]:
     ic = t["cenarios_icaap"].pivot(index="mes", columns="cenario", values="icbr")
     fb = t["fator_banco"].sort_values(["cnpj", "saldo"], ascending=[True, False]).groupby("cnpj").head(3)
     c = t["teste_condicional_resumo"]
-    out = ["## Quebra de 2025", "", f"- {len(s)} células com quebra significativa; salto médio de {n(s.delta_logit.mean())} no logit e "
-           f"{n(s.salto_pp.mean())} p.p. na PD anual; {int((s.delta_logit > 0).sum())} com alta. Séries e satélites sem a correção ficam nas "
-           "tabelas `_sem_correcao`.",
-           f"- Nas janelas falsas antes de 2025 a indicadora sozinha rejeita em {R.p(q.placebo_rejeicoes.mean())} dos casos; o salto local (3 meses "
-           f"antes e depois) médio dessas células é {n(s.salto_local_logit.mean())}: parte do efeito é piora gradual, não degrau contábil.", "",
-           _tab(s, {"celula": "Célula", "delta_logit": "Salto (logit)", "erro_padrao": "Erro-padrão", "salto_local_logit": "Salto local (logit)",
+    out = ["## Quebra de 2025", "", f"- {len(s)} células com quebra significativa; correção padrão pelo salto local, em média {n(s.correcao_logit.mean())} "
+           f"no logit e {n(s.salto_pp.mean())} p.p. na PD anual. O salto estimado, {n(s.delta_logit.mean())} no logit e {n(s.salto_pp_estimado.mean())} p.p., é a "
+           "sensibilidade (tabelas `_salto_estimado`); a versão sem correção está em `_sem_correcao`.",
+           f"- Nas janelas falsas antes de 2025 a indicadora sozinha rejeita em {R.p(q.placebo_rejeicoes.mean())} dos casos; a diferença entre "
+           "os dois saltos é piora gradual, que fica na série.", "",
+           _tab(s, {"celula": "Célula", "correcao_logit": "Salto local (logit)", "ep_correcao": "Erro-padrão", "delta_logit": "Salto estimado (logit)",
                     "pd_anual_sem_correcao": "PD sem correção", "pd_anual_corrigida": "PD corrigida", "salto_pp": "Salto (p.p.)"}), "",
            "## Teste condicional dos satélites", "",
            "Projeção com o macro realizado; erro = prevista menos realizada, em p.p. da PD anual.", "",
@@ -211,7 +212,7 @@ def resumo_dependencia(t) -> list[str]:
     sec = d[d.secao != "agregado"]
     fora = sec[~sec.dentro_da_faixa]
     ac = t["correlacao_pj_acoplamento"].drop_duplicates("fator").set_index("fator").r2
-    f = t["correlacao_filme"]
+    f = t["correlacao_filme_antes"]
     f = f[~f.celula.str.endswith("|TOTAL")]
     return ["## Correlação de ativos PJ (listadas)", "",
             f"- Agregado {n(ag.rho)} (erro-padrão {n(ag.ep_geral)}); crise {n(ag.rho_crise)}, fora da crise {n(ag.rho_fora_da_crise)}; diferença "
@@ -222,30 +223,31 @@ def resumo_dependencia(t) -> list[str]:
             _tab(d, {"secao": "Seção", "companhias": "Companhias", "peso_proprio": "Peso próprio", "rho": "Geral", "ep_geral": "Erro-padrão",
                      "rho_crise": "Crise", "rho_fora_da_crise": "Fora da crise", "rho_macro": "Parte macro", "rho_residual": "Parte residual",
                      "rho_basileia": "Basileia na PD média"}), "",
-            "## Correlação pelo filme", "",
+            "## Correlação pelo filme", "", "Partição dentro da amostra, antes do ajuste pela cobertura condicional:", "",
             f"- A soma macro + residual simulada cai no intervalo da total em {int(f.reproduz.sum())} de {len(f)} células; os intervalos são largos "
             f"(em média {n(f.n_ef.mean())} anos efetivos). Fora: {', '.join(f[~f.reproduz].celula) or 'nenhuma'}.",
-            "- Médias ponderadas pela carteira; o motor usa a condicional (residual dado o macro).", "",
+            "- Médias ponderadas pela carteira; o motor usa a condicional da seção seguinte.", "",
             _tab(t["correlacao_filme_resumo"], {"tipo_pessoa": "Pessoa", "porte": "Porte", "celulas": "Células", "rho_total": "Total", "rho_macro": "Macro",
-                                                "rho_residual": "Residual", "rho_condicional": "Condicional (motor)", "rho_simulado": "Total simulada",
+                                                "rho_residual": "Residual", "rho_condicional": "Condicional", "rho_simulado": "Total simulada",
                                                 "rho_total_mediana": "Total, mediana"}), "",
-            "Correlação entre células (resíduos dos satélites):", "",
+            "Correlação entre células, depois do ajuste:", "",
             _tab(b, {"bloco": "Bloco", "correlacao_media": "Média", "erro_padrao": "Erro-padrão", "intensidade": "Encolhimento", "minima": "Mínima",
                      "maxima": "Máxima"}), ""]
 
 
 def resumo_perda(t) -> list[str]:
     n, l = R.n, t["lgd"].assign(tipo=lambda x: _rotulo_lgd(x))
-    caem = l[l.dif_crise < -5e-4].tipo
     out = ["## LGD por tipo de garantia", "",
-           f"- Crise = estresse do ICAAP. O efeito médio da crise é pequeno ({n(100 * l.dif_crise.mean())} p.p.)"
-           + (f" e a LGD cai em {', '.join(caem)}: a garantia é corrigida pela inflação, que sobe no estresse." if len(caem) else "."),
+           f"- Crise = pior regime de crédito até o default. A LGD sobe em média {n(100 * l.dif_crise.mean())} p.p. na crise e {n(100 * l.dif_icaap.mean())} p.p. no "
+           "estresse do ICAAP; garantias em valores reais.",
            "- Abaixo do piso da Res. BCB 352 no 91º dia: " + (", ".join(l[~l.lgd_acima_do_piso].tipo) or "nenhuma") + ".", "",
            _tab(l, {"tipo": "Garantia", "carteira_352": "Carteira", "piso_mes_0": "Piso no 91º dia", "lgd_base": "Base", "ic_inf_base": "IC inf.",
-                    "ic_sup_base": "IC sup.", "lgd_crise": "Crise", "lgd_regime_crise": "Regime de crise do VAR", "lgd_2015-16": "Macro de 2015-16"}), ""]
+                    "ic_sup_base": "IC sup.", "lgd_crise": "Crise", "ic_inf_crise": "Crise, IC inf.", "ic_sup_crise": "Crise, IC sup.", "lgd_icaap": "ICAAP", "lgd_2015-16": "Macro de 2015-16"}), ""]
     if "lgd_debentures" in t:
         d = t["lgd_debentures"]
-        out += [f"Checagem de mercado (preços posteriores à data-base): 1 - preço/par após o evento, mediana {n(d.lgd_mercado.median())}.", "",
+        g = t["lgd_checagem_debentures"].iloc[0]
+        out += [f"Sem garantia PJ Grande: base {n(g.lgd_base)}, crise {n(g.lgd_crise)}, ICAAP {n(g.lgd_icaap)}; a mediana das debêntures "
+                f"{'fica dentro' if g.dentro_do_intervalo_base else 'fica FORA'} do intervalo da base.", "", f"Checagem de mercado (preços posteriores à data-base): 1 - preço/par após o evento, mediana {n(d.lgd_mercado.median())}.", "",
                 _tab(d, {"emissor": "Emissor", "tipo": "Evento", "data_evento": "Data", "preco": "Preço (% do par)", "lgd_mercado": "LGD implícita"}), ""]
     return out + ["## CCF por produto", "",
                   _tab(t["ccf"], {"produto": "Produto", "ancora": "Âncora", "dispositivo": "Dispositivo", "estagio1": "Estágio 1", "estagio1_pd_x5":

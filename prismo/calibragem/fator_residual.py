@@ -8,6 +8,7 @@ A variância residual da 3b vinha do ajuste dentro da amostra e cobria pouco des
    (um ano por observação independente).
 3. σ_c = k_p · s_c encolhido, com k_p o menor múltiplo (>= 1) que faz a cobertura média das células do tipo p chegar ao alvo em cada
    uma das duas janelas. O intervalo é Φ(x̂ ± 1,96·σ), o do motor: macro realizado mais fator residual. ρ dado o macro = σ²/(1+σ²).
+   σ_c nunca fica abaixo do desvio dentro da amostra.
 4. Entre células: correlação não centrada dos erros (o viés comum conta), encolhida para a média do bloco.
 
 A PD do satélite é a mediana condicional, como na 3b. Com σ maior, a média Φ(x̂·√(1-ρ)) se afasta da mediana e a perda esperada sobe;
@@ -113,13 +114,14 @@ def calibrar(cfg: FatorResidual, conj: ConjuntoParametros) -> pd.DataFrame:
     rms = np.sqrt((e.erro ** 2).groupby(e.celula).mean())
     antes = np.sqrt(f.rho_condicional / (1 - f.rho_condicional))
     celulas = [c for c in f.index if not c.endswith("|TOTAL")]
-    sig, kp, lp, quadros = {}, {}, {}, []
+    sig, kp, lp, base, quadros = {}, {}, {}, {}, []
     for p in ("PF", "PJ"):
         i = [c for c in rms.index if c.startswith(p)]
         s, lp[p] = encolher(rms[i], anos)
+        base[p] = s
         kp[p] = multiplicador(e[e.pessoa == p], s, cfg.cobertura)
         sig |= (s * kp[p]).to_dict() | {c: kp[p] * float(np.exp(np.log(s).mean())) for c in celulas if c.startswith(p) and c not in rms.index}
-    sig = pd.Series(sig)[celulas]
+    sig = np.maximum(pd.Series(sig)[celulas], antes[celulas])  # o ajuste nunca reduz o risco residual
     pdc = t["pd_celula"].set_index("celula")
     pd_ref = pdc.pd_12m.reindex(celulas)
     for c in celulas:
@@ -135,7 +137,7 @@ def calibrar(cfg: FatorResidual, conj: ConjuntoParametros) -> pd.DataFrame:
     r = pd.DataFrame(quadros)
     for p in ("PF", "PJ"):
         conj.parametro(M, "multiplicador_cobertura", p, kp[p], int((e.pessoa == p).sum()), f"menor k com cobertura média >= {cfg.cobertura:.3f} nas "
-                       "duas janelas; intervalo por alvo 0,900 e 0,990", ic=_faixa_k(e[e.pessoa == p], r.set_index("celula").sigma / kp[p], kp[p]))
+                       "duas janelas; intervalo por alvo 0,900 e 0,990", ic=_faixa_k(e[e.pessoa == p], base[p], kp[p]))
         conj.parametro(M, "intensidade_encolhimento", p, lp[p], len(rms), "variância amostral do log do desvio sobre a observada", ic=(0.0, 1.0))
     C, blocos = correlacao_erros(e, celulas, anos)
     for b in blocos.itertuples():
@@ -168,7 +170,7 @@ def calibrar(cfg: FatorResidual, conj: ConjuntoParametros) -> pd.DataFrame:
                      "correlacao_filme": novo, "correlacao_celulas": longa, "correlacao_celulas_blocos": blocos, "correlacao_motor": motor,
                      "fator_residual": r, "fator_residual_resumo": pd.DataFrame(res), "fator_residual_cobertura": cob}
     conj.premissa("Fator residual: o erro de previsão dos satélites em crise (2015-16 e 2020-21, viés incluído) entra como risco sistêmico. A "
-                  f"variância de cada célula é ajustada até a cobertura média de {cfg.cobertura:.3f} nas duas janelas, com encolhimento no tipo de pessoa; a "
+                  f"variância de cada célula é ajustada até a cobertura média de {cfg.cobertura:.3f} nas duas janelas, com encolhimento no tipo de pessoa e piso no valor anterior; a "
                   "cobertura é atingida por construção e não é teste independente.")
     conj.premissa("Fator residual: parte do erro de 2015-16 vem do treino curto (34 meses até 12/2014), que os satélites atuais não têm; a "
                   "correlação residual é conservadora.")

@@ -154,3 +154,19 @@ def test_indices_de_garantia_sao_reais():
     a, b = (L.indices(np.broadcast_to([2., i, 0.], (1, 24, 3)), v, ponte) for i in (3., 12.))
     assert all(np.allclose(a[k], b[k]) for k in a)      # inflação maior não valoriza a garantia
     assert a["imovel"][0, 11] == pytest.approx(.02)
+
+
+# ------------------------------------------------------------------ Parte 4
+def test_correlacao_de_varejo_de_basileia():
+    from prismo.calibragem.sensibilidades import demais_varejo
+    v = demais_varejo(np.array([0., .01, .05, .2, 1.]))
+    assert v[0] == pytest.approx(.16) and v[-1] == pytest.approx(.03) and (np.diff(v) < 0).all()
+
+
+def test_modulos_da_3c_sao_reprodutiveis():
+    m = _macro(np.random.default_rng(5))
+    co = _coefs(("PF|a", "constante", 0, -4.), ("PF|a", "desemprego", 1, .2), ("PF|a", "atividade", 0, -.2))
+    pdc = pd.DataFrame({"celula": ["PF|a"], "carteira": [1.]})
+    y, _ = ic.indice(m, co, pdc, "2004-01", 129600)
+    a, b = (regimes.ajustar_markov(y, 2, 42, buscas=5) for _ in range(2))
+    assert np.array_equal(a.suavizadas, b.suavizadas) and a.bic == b.bic
