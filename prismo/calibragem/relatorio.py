@@ -105,7 +105,7 @@ def fig_escala(t):
     b.vlines(y, m.ic_inf.clip(lower=1e-3), m.ic_sup, color=CLARO, lw=4)
     b.plot(y, m.pd_implicita, "o", color=PRETO, ms=5)
     for i, r in enumerate(m.itertuples()):
-        b.annotate(r.nivel, (i, r.pd_implicita), xytext=(0, 9 if i < len(m) - 1 else -14), textcoords="offset points",
+        b.annotate(r.nivel, (i, r.pd_implicita), xytext=(0, 9 if r.nivel != "D" else -14), textcoords="offset points",
                    ha="center", fontsize=8.5)
     b.set_xticks(y, m.aah)
     b.set_title("AA–H histórico: PD implícita e nível")
@@ -246,6 +246,7 @@ def tab(df: pd.DataFrame) -> str:
 
 
 def resumo(conj: ConjuntoParametros) -> str:
+    from prismo.calibragem import relatorio_s3b as s3b
     t = conj.tabelas
     r, ag = t["pd_celula"].set_index("celula"), t["agrupamentos"]
     cel = r[~r.index.str.endswith("|TOTAL")]
@@ -277,7 +278,7 @@ def resumo(conj: ConjuntoParametros) -> str:
          f"- Fator de ancoragem PJ agregado: {n(fa.estimativa)} (IC 95%: {n(fa.ic_inf)} a {n(fa.ic_sup)}), com "
          f"{int(fa.n_obs)} células Grande ancoradas.", "", tab(por), "", "Agrupamentos:", "",
          tab(comp[["celula", "secoes", "motivo"]].rename(columns={"celula": "Célula", "secoes": "Seções", "motivo": "Motivo"})),
-         "", "## Escala", "", tab(esc), "", tab(aah), "", "## Satélites", "",
+         "", "## Escala", "", tab(esc), "", tab(aah), "", *s3b.resumo_correcoes(t), "## Satélites", "",
          f"- {len(ac)} de {len(d)} células com modelo próprio; {len(d) - len(ac)} herdam o agregado.",
          "- Variáveis mais escolhidas: " + ", ".join(f"{k} ({v})" for k, v in variaveis_escolhidas(t).items()) + ".",
          f"- Limite do método: em {int((ac.reqm_fora > ac.reqm_ultimo).sum())} das {len(ac)} aceitas, repetir o último valor erra "
@@ -289,25 +290,27 @@ def resumo(conj: ConjuntoParametros) -> str:
                                        f"({p(c.fracao_meses_em_crise)} dos meses)" for c in crises.itertuples()) + ".",
          "- Cobertura do intervalo de 90% a 12 meses (dentro da amostra): "
          + ", ".join(f"{c.variavel} {p(c.cobertura_90)}" for c in cob.itertuples()) + ".",
-         "", "## Premissas normativas (Res. CMN 4.966 e Res. BCB 352)", "", *[f"- {x}" for x in NORMATIVAS],
+         "", *s3b.resumo_dependencia(t), *s3b.resumo_perda(t), *s3b.resumo_validacao(t), "## Premissas normativas (Res. CMN 4.966 e Res. BCB 352)", "", *[f"- {x}" for x in NORMATIVAS],
          "", "## Premissas da calibragem", "", *[f"- {x}" for x in conj.premissas], ""]
     return "\n".join(P)
 
 
 def gerar(conj: ConjuntoParametros, macro: pd.DataFrame, raiz: Path | None = None) -> Path:
+    from prismo.calibragem import relatorio_s3b as s3b  # usa este módulo
     pasta = Path(raiz or RAIZ / "saida" / "calibragem") / conj.data_base.isoformat()
     (pasta / "tabelas").mkdir(parents=True, exist_ok=True)
     (pasta / "figuras").mkdir(exist_ok=True)
     t = conj.tabelas
     conj.parametros.to_csv(pasta / "tabelas" / "parametros.csv", index=False, encoding="utf-8-sig")
-    for nome in NA_PASTA:
+    for nome in [*NA_PASTA, *s3b.TABELAS]:
         if nome in t:
             t[nome].to_csv(pasta / "tabelas" / f"{nome}.csv", index=False, encoding="utf-8-sig")
     with plt.rc_context(ESTILO):
         for nome, f in {"pd_celulas": lambda: fig_pd_celulas(t), "pd_tempo": lambda: fig_pd_tempo(t),
                         "escala": lambda: fig_escala(t), "pd_estagio": lambda: fig_estagio(t),
                         "satelites": lambda: fig_satelites(t, macro), "regimes": lambda: fig_regimes(t),
-                        "leque": lambda: fig_leque(t, macro), "estrutura_termo": lambda: fig_termo(t)}.items():
+                        "leque": lambda: fig_leque(t, macro), "estrutura_termo": lambda: fig_termo(t),
+                        **{k: (lambda g=g: g(t)) for k, g in s3b.FIGURAS.items()}}.items():
             fig = f()
             fig.savefig(pasta / "figuras" / f"{nome}.png", facecolor="white")
             plt.close(fig)

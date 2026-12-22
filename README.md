@@ -2,7 +2,7 @@
 
 Motor de VaR de crédito (PF e PJ, horizonte de 1 a 5 anos) calibrado apenas com dados públicos de mercado, aplicável a bancos dos segmentos S1–S5. O banco fornece uma base interna em layout fixo e o PRISMO gera um relatório em PDF.
 
-**Estado atual (S3a + S2d):** configuração, layout, validador, gerador de base hipotética, coleta (inclusive CVM, companhias canceladas e eventos de default), perfil real do banco e calibragem de PD, escala, satélites macro e regimes. Correlações, LGD, CCF e motor ainda não existem.
+**Estado atual (S3b):** configuração, layout, validador, gerador de base hipotética, coleta (inclusive CVM, companhias canceladas e eventos de default), perfil real do banco e calibragem de PD, escala, satélites macro, regimes, correlações, LGD e CCF, com validação da EDF. O motor ainda não existe.
 
 > **Aviso:** dados internos reais **nunca** entram no repositório (`dados/internos/` é ignorada pelo git). Bases geradas pelo PRISMO são **hipotéticas** e não representam nenhum banco real; os perfis em `prismo/base/perfis_exemplo/` são fictícios.
 
@@ -86,7 +86,7 @@ As premissas de enquadramento estão em `prismo/base/provisao_regulatoria.py` (`
 ## Calibragem
 
 ```bash
-python -m prismo.calibragem rodar --config config/calibragem.yaml              # conjunto de parâmetros + relatório (~30 s)
+python -m prismo.calibragem rodar --config config/calibragem.yaml              # conjunto de parâmetros + relatório (~2 min)
 python -m prismo.calibragem rodar --config config/calibragem.yaml --publicar   # e grava a escala usada pelo gerador
 python -m prismo.calibragem comparar --base <base>.csv --escala <escala_rating>.csv --data-base 2026-09-30
 ```
@@ -94,6 +94,10 @@ python -m prismo.calibragem comparar --base <base>.csv --escala <escala_rating>.
 O conjunto versionado fica em `dados/publicos/calibragem/<data_base>/` (parâmetros com erro-padrão ou intervalo, tabelas,
 premissas e manifesto com hashes); o relatório, em `saida/calibragem/<data_base>/` (`resumo.md`, `tabelas/`, `figuras/`).
 Tudo sai do cache de `prismo.coleta`; as premissas numéricas estão em `config/calibragem.yaml`.
+
+Para o motor: `correlacao_motor` (ρ total, parte macro e ρ condicional por célula), `correlacao_celulas`, `variantes_*` (seis índices de
+estresse, lidos por `regimes.carregar_variante`), `cenarios_icaap`, `lgd.lgd`, `ccf.ccf` e `fator_banco`. As versões sem a correção da
+quebra de 2025 têm o sufixo `_sem_correcao`.
 
 | Módulo | Conteúdo |
 | --- | --- |
