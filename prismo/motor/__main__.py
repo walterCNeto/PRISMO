@@ -1,0 +1,112 @@
+"""CLI do motor: python -m prismo.motor rodar --config config/exemplo.yaml --base <arquivo> [--cenario ...] [--modo exato|condicional]"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from prismo.base import escala_rating
+from prismo.calibragem import conjunto
+from prismo.coleta.comum import DIR_PUBLICOS, RAIZ
+from prismo.config import RodadaConfig, carregar_config
+from prismo.motor import perdas, preparacao, relatorio, simulacao
+from prismo.motor.config import MotorConfig
+
+CAPITAL = {"pr": "pr", "capital_principal": "capital_principal", "rwa_credito": "rwa_credito"}
+
+
+def ler_base(caminho: str | Path) -> pd.DataFrame:
+    p, tipos = Path(caminho), {"cnpj_raiz": str, "cnae": str, "rating_interno": str}
+    return pd.read_excel(p, dtype=tipos) if p.suffix.lower() == ".xlsx" else pd.read_csv(p, dtype=tipos, encoding="utf-8-sig")
+
+
+def capital_do_banco(cnpj: str, data_base, pub: Path = DIR_PUBLICOS) -> dict[str, float]:
+    arq = Path(pub) / "capital" / f"{cnpj}.parquet"
+    if not arq.exists():
+        return {k: np.nan for k in CAPITAL}
+    d = pd.read_parquet(arq)
+    d = d[pd.to_datetime(d.data_base) == pd.Timestamp(data_base)]
+    return {k: float(d[c].iloc[-1]) if len(d) else np.nan for k, c in CAPITAL.items()}
+
+
+def rodar(cfg: RodadaConfig, base: pd.DataFrame, escala: pd.DataFrame | None = None, cenario: str | None = None, visoes: list[str] | None = None,
+          conj: conjunto.ConjuntoParametros | None = None, saida: Path | None = None) -> pd.DataFrame:
+    """Prepara, simula, mede e grava em saida/motor/<cnpj>_<data_base>/. Devolve as medidas."""
+    conj = conj or conjunto.carregar(cfg.data_base)
+    if conj.data_base != cfg.data_base:
+        raise ValueError(f"data-base do conjunto ({conj.data_base}) diferente da rodada ({cfg.data_base})")
+    mc, pub = cfg.motor, DIR_PUBLICOS
+    curva, ettj = pd.read_parquet(pub / "spreads" / "curva.parquet"), pd.read_parquet(pub / "anbima" / "ettj_vertices.parquet")
+    ngfs = pd.read_parquet(pub / "climatico" / "choques_secao.parquet") if cenario and cenario.startswith("ngfs_") else None
+    visoes = visoes or (["mercado", "interna"] if escala is not None else ["mercado"])
+    pasta = saida or RAIZ / "saida" / "motor" / f"{cfg.cnpj_banco}_{cfg.data_base.isoformat()}"
+    pasta.mkdir(parents=True, exist_ok=True)
+    cen = simulacao.gerar_cenarios(conj, mc, cfg.horizonte_anos, cfg.semente, cenario, ngfs)
+    cap, partes = capital_do_banco(cfg.cnpj_banco, cfg.data_base), []
+    for v in visoes:
+        t0 = time.perf_counter()
+        cart = preparacao.preparar(base, conj, cfg.cnpj_banco, cfg.segmento, cfg.data_base, cfg.horizonte_anos, mc, v, escala, curva, ettj)
+        r = simulacao.simular(cart, cen, conj, mc, cfg.evolucao_carteira == "constante", cfg.semente)
+        dist = perdas.distribuicao(r, cfg.semente)
+        seg = time.perf_counter() - t0
+        nome = "_".join([cen.nome, cfg.evolucao_carteira, v] + ([mc.modo] if mc.modo != "condicional" else [])
+                        + ([mc.sensibilidade] if mc.sensibilidade != "padrao" else []))
+        m = perdas.tabela_medidas(dist, cfg.niveis_confianca, cap)
+        m.insert(0, "rodada", nome)
+        dist.to_parquet(pasta / f"distribuicao_{nome}.parquet", index=False)
+        m.to_csv(pasta / f"medidas_{nome}.csv", index=False, encoding="utf-8-sig")
+        info = {"rodada": nome, "cnpj": cfg.cnpj_banco, "banco": cfg.nome_banco, "segmento": cfg.segmento, "data_base": cfg.data_base.isoformat(),
+                "cenario": cen.nome, "evolucao": cfg.evolucao_carteira, "visao": v, "horizonte_anos": cfg.horizonte_anos, "semente": cfg.semente,
+                "conjunto": conj.manifesto.get("versao", ""), "segundos": round(seg, 3), "operacoes": len(base), "capital": cap,
+                "provisao_inicial_modelo": r.provisao_inicial, "motor": mc.model_dump(), "resumo_carteira": relatorio.resumo_carteira(cart),
+                "minima_perda_default": float(r.saida[:, :, perdas.POS["min_perda"]].min()),
+                "minima_folga_piso": float(r.saida[:, :, perdas.POS["min_folga_piso"]].min()), "premissas_cenario": cen.premissas}
+        (pasta / f"rodada_{nome}.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
+        cart.ops.to_parquet(pasta / f"carteira_{v}.parquet", index=False)
+        partes.append(m)
+        print(f"{cfg.nome_banco} | {nome}: {seg:.3f} s")
+    relatorio.gravar(pasta, conj, mc)
+    return pd.concat(partes, ignore_index=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser(prog="prismo.motor")
+    r = ap.add_subparsers(dest="acao", required=True).add_parser("rodar", help="simula as perdas da carteira e grava as distribuições e medidas")
+    r.add_argument("--config", required=True)
+    r.add_argument("--base", required=True, help="base da carteira no layout (csv ou xlsx)")
+    r.add_argument("--escala", help="escala_rating do banco; sem ela, procura <base>_escala_rating.csv ao lado da base")
+    r.add_argument("--cenario", help="icaap_base, icaap_estresse ou ngfs_<nome>; sem ele, macro estocástico")
+    r.add_argument("--modo", choices=["condicional", "exato"])
+    r.add_argument("--visao", choices=["mercado", "interna"], help="sem ela, roda as duas quando há escala")
+    r.add_argument("--evolucao", choices=["constante", "runoff"])
+    r.add_argument("--horizonte", type=int)
+    r.add_argument("--cenarios", type=int)
+    r.add_argument("--sensibilidade", choices=list(MotorConfig.model_fields["sensibilidade"].annotation.__args__))
+    r.add_argument("--cnpj", help="substitui o banco do config (nome e segmento vêm do perfil no cache)")
+    a = ap.parse_args(argv)
+    cfg = carregar_config(a.config)
+    troca = {k: v for k, v in (("evolucao_carteira", a.evolucao), ("horizonte_anos", a.horizonte)) if v is not None}
+    if a.cnpj:
+        p = json.loads((DIR_PUBLICOS / "perfis" / f"{a.cnpj}_{cfg.data_base.isoformat()}.json").read_text(encoding="utf-8"))
+        troca |= {"cnpj_banco": a.cnpj, "nome_banco": p["nome"], "segmento": p["segmento"]}
+    motor = cfg.motor.model_dump() | {k: v for k, v in (("modo", a.modo), ("cenarios", a.cenarios), ("sensibilidade", a.sensibilidade)) if v is not None}
+    cfg = RodadaConfig(**(cfg.model_dump() | troca | {"motor": motor}))
+    lado = Path(a.base).with_name(Path(a.base).stem + "_escala_rating.csv")
+    esc = Path(a.escala) if a.escala else (lado if lado.exists() else None)
+    escala = escala_rating.carregar(esc) if esc else None
+    if escala is not None and (p := escala_rating.problemas(escala)):
+        raise ValueError(f"escala_rating inválida: {p}")
+    m = rodar(cfg, ler_base(a.base), escala, a.cenario, [a.visao] if a.visao else None)
+    x = m[m.horizonte_anos.isin([1, cfg.horizonte_anos])]
+    print(x[["rodada", "horizonte_anos", "perda", "nivel", "perda_esperada", "var", "es", "capital", "capital_pct_pr"]].to_string(index=False, float_format="{:,.3f}".format))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

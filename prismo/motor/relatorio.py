@@ -1,0 +1,91 @@
+"""Resumo da pasta de saída do motor: medidas de todas as rodadas gravadas nela e premissas. O relatório final do projeto não é este."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from prismo.base.provisao_regulatoria import PREMISSAS as NORMATIVAS
+from prismo.calibragem.conjunto import ConjuntoParametros
+from prismo.motor.config import MotorConfig
+from prismo.motor.preparacao import Carteira
+
+
+def premissas(conj: ConjuntoParametros, mc: MotorConfig) -> list[str]:
+    n = lambda x: f"{x:.3f}".replace(".", ",")  # noqa: E731
+    return [
+        "PD da célula: média condicional ao macro, pelo satélite. Na data-base parte da PD observada da célula; a diferença para o satélite decai com a persistência do "
+        "resíduo (φ da calibragem).",
+        "Fator do banco: multiplica a PD anual da célula (limitada a " + n(mc.pd_maxima) + ") e fica constante no horizonte.",
+        "Visão de mercado: a escala do banco só ordena o risco dentro da célula; a PD média da célula na carteira é a de mercado vezes o fator do banco. Visão interna: "
+        "a PD é a do rating; o macro e o fator residual são os mesmos.",
+        "Fatores residuais: um por seção (PJ) e por modalidade (PF), constantes dentro de cada ano de horizonte e independentes entre anos. Portes da mesma seção "
+        "compartilham o fator. A correlação entre setores é a média das correlações entre as células, com peso da carteira do sistema.",
+        "Hazard mensal constante dentro do ano, igual a 1 - (1 - PD condicional)^(1/12).",
+        "Defaults independentes entre operações, dados os fatores: operações do mesmo cliente ou grupo econômico não são ligadas. Subestima a cauda por concentração.",
+        "Migração: a matriz G1–G7 do KMV não está no cache do PRISMO. A usada foi estimada com o painel de EDF do KMV que está no cache, direto em P01–P20, alisada entre "
+        "níveis vizinhos" + (" e sem a reversão à média (PD esperada preservada por nível)" if mc.migracao_neutra else "") + ". Vem de companhias listadas e é aplicada a toda a carteira.",
+        "Migração: condicionada ao fator residual do setor e à variação da PD macro da célula no ano. A migração move o estágio e o preço, e não a PD do ano seguinte, que segue "
+        "a célula com deslocamento constante.",
+        f"Estágio 2: PD de 12 meses pelo menos {n(mc.razao_pd_estagio2)} vezes a da origem, ou queda de {mc.queda_niveis_estagio2} níveis ou mais. A origem é a data-base, porque a base não traz o "
+        "rating da concessão; quem já está em estágio 2 não volta.",
+        "LGD: premissas centrais da calibragem com o macro do mês; o congestionamento e a venda forçada seguem o regime do mês e a taxa de default agregada do sistema na "
+        "trajetória, com os fatores residuais.",
+        "EAD: saldo programado mais CCF vezes limite, pelo estágio no início do ano e pela piora da PD. Limite de modalidade sem produto na calibragem: CCF de "
+        + n(mc.ccf_ancora_sem_produto) + ".",
+        "Amortização: BULLET e ROTATIVO pagam o principal no vencimento; a taxa_aa é a taxa nominal total, sem correção do saldo por indexador ou câmbio.",
+        "Desconto das perdas: Selic real e IPCA da trajetória.",
+        "Preço dos sobreviventes: fluxos contratuais remanescentes, prefixada da ANBIMA e spread total por nível e prazo, nas primeiras datas do cache (dezembro de 2026, "
+        "depois da data-base). Spreads de debêntures aplicados a toda a carteira.",
+        "Carteira constante: cada operação repõe com o mesmo tipo de contrato o que amortizou, venceu ou entrou em default; a PD é a média da célula e modalidade no ano, os "
+        "níveis de origem são os da base e a idade no fim do ano é de até um ano. O estoque em estágio 3 não é reposto.",
+        "Estágio 3 na data-base: default na data-base, com LGD do primeiro mês; o piso contábil avança com os meses de atraso até a recuperação. O complemento de provisão não é "
+        "negativo.",
+        "Provisão dos estágios 1 e 2: pelo modelo na data-base e no horizonte, para a diferença entre o modelo e a provisão do banco não virar perda. A de vida inteira usa a PD de "
+        "12 meses constante e a exposição descontada à taxa efetiva.",
+        f"Baixa a prejuízo: no fim da recuperação ou {mc.meses_baixa} meses após o default, o que vier antes. O piso já é de 100% aos 21 meses, então a data da baixa muda a composição, não a "
+        f"perda. Recuperação sem garantia em {mc.workout_sem_garantia} meses.",
+        "Perda contábil não inclui receita de juros nem margem.",
+        f"Modo condicional: as {n(100 * mc.fracao_sorteada)}% maiores operações são sorteadas; no restante, soma exata dos valores esperados condicionais e variância "
+        "idiossincrática pela normal.",
+        "Cenários NGFS: só a PJ recebe choque.",
+    ]
+
+
+def resumo_carteira(c: Carteira) -> dict:
+    o = c.ops
+    v = o[o.estagio < 3]
+    return {"saldo": float(o.saldo.sum()), "saldo_estagio3": float(o.saldo[o.estagio == 3].sum()), "limite": float(o.limite.sum()), "provisao": float(o.provisao.sum()),
+            "pd_media_inicial": float(np.average(v.pd_inicial, weights=v.saldo)),
+            **{f"pd_media_{p}": float(np.average(g.pd_inicial, weights=g.saldo)) for p, g in v.groupby("tipo_pessoa")}}
+
+
+def tab(d: pd.DataFrame) -> str:
+    f = lambda x: "–" if x is None or (isinstance(x, float) and not np.isfinite(x)) else f"{x:,.3f}".replace(",", "_").replace(".", ",").replace("_", ".") if isinstance(x, float) else str(x)  # noqa: E731
+    return "\n".join(["| " + " | ".join(d.columns) + " |", "|" + "---|" * len(d.columns), *("| " + " | ".join(f(x) for x in r) + " |" for r in d.itertuples(index=False))])
+
+
+def gravar(pasta: Path, conj: ConjuntoParametros, mc: MotorConfig) -> Path:
+    """Reescreve resumo.md e premissas.json com todas as rodadas da pasta."""
+    pasta = Path(pasta)
+    infos = [json.loads(a.read_text(encoding="utf-8")) for a in sorted(pasta.glob("rodada_*.json"))]
+    prem = premissas(conj, mc)
+    (pasta / "premissas.json").write_text(json.dumps(prem, ensure_ascii=False, indent=1), encoding="utf-8")
+    i0 = infos[0]
+    out = [f"# Motor PRISMO: {i0['banco']}, data-base {i0['data_base']}", "", f"Segmento {i0['segmento']}, {i0['operacoes']} operações. Base hipotética quando gerada pelo PRISMO.", "",
+           "R$ milhões; capital = VaR − perda esperada.", ""]
+    for i in infos:
+        m = pd.read_csv(pasta / f"medidas_{i['rodada']}.csv", encoding="utf-8-sig")
+        t = pd.DataFrame({"Anos": m.horizonte_anos, "Perda": m.perda, "Nível": m.nivel})
+        for k, r in (("perda_esperada", "Esperada"), ("var", "VaR"), ("var_ic_inf", "VaR, IC inf."), ("var_ic_sup", "VaR, IC sup."), ("es", "ES"), ("capital", "Capital")):
+            t[r] = m[k] / 1e6
+        for k, r in (("pr", "PR"), ("capital_principal", "capital principal"), ("rwa_credito", "RWA de crédito")):
+            t[f"Capital, % {r}"] = m[f"capital_pct_{k}"].astype(float)
+        c = i["resumo_carteira"]
+        out += [f"## {i['rodada']}", "", f"- {i['motor']['cenarios']} cenários, modo {i['motor']['modo']}, conjunto {i['conjunto']}, {i['segundos']:.3f} s.".replace(".", ","),
+                f"- Saldo R$ {c['saldo'] / 1e6:,.3f} mi, estágio 3 R$ {c['saldo_estagio3'] / 1e6:,.3f} mi; PD média inicial {c['pd_media_inicial']:.3f}.", "", tab(t), ""]
+    out += ["## Premissas do motor", "", *[f"- {p}" for p in prem], "", "## Premissas normativas", "", *[f"- {p}" for p in NORMATIVAS], ""]
+    (pasta / "resumo.md").write_text("\n".join(out), encoding="utf-8")
+    return pasta / "resumo.md"
