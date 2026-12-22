@@ -1,0 +1,81 @@
+setor_b3,subsetor_b3,secao_cnae,ambiguo,observacao
+Agropecuária,Agricultura,A,sim,"parte das companhias também industrializa (C)"
+Alimentos Processados,Alimentos Diversos,C,nao,
+Alimentos Processados,Açucar e Alcool,C,sim,"há cultivo de cana próprio (A)"
+Alimentos Processados,Carnes e Derivados,C,nao,
+Automóveis e Motocicletas,Automóveis e Motocicletas,C,sim,"há concessionárias (G)"
+Bebidas,Cervejas e Refrigerantes,C,nao,
+Computadores e Equipamentos,Computadores e Equipamentos,C,sim,"há distribuição (G) e serviços de TI (J)"
+Comércio,Eletrodomésticos,G,nao,
+Comércio,Material de Transporte,G,nao,
+Comércio,Produtos Diversos,G,nao,
+Comércio,"Tecidos, Vestuário e Calçados",G,sim,"varejistas com confecção própria (C)"
+Comércio e Distribuição,Alimentos,G,nao,
+Comércio e Distribuição,Medicamentos e Outros Produtos,G,nao,
+Construção Civil,Incorporações,F,sim,"incorporação é F (41.10); há quem a classifique em L"
+Construção e Engenharia,Construção Pesada,F,nao,
+Construção e Engenharia,Engenharia Consultiva,M,nao,
+Construção e Engenharia,Produtos para Construção,C,nao,
+Diversos,Aluguel de carros,N,nao,
+Diversos,Programas de Fidelização,N,sim,"também classificável em M (publicidade e marketing)"
+Diversos,Serviços Educacionais,P,nao,
+Energia Elétrica,Energia Elétrica,D,nao,
+Equipamentos,Equipamentos,C,sim,"subsetor genérico"
+Exploração de Imóveis,Exploração de Imóveis,L,nao,
+Exploração de Imóveis,Intermediação Imobiliária,L,nao,
+Gás,Gás,D,nao,
+Holdings Diversificadas,Holdings Diversificadas,K,sim,"a atividade econômica está nas controladas"
+Hoteis e Restaurantes,Hotelaria,I,nao,
+Hoteis e Restaurantes,Restaurante e Similares,I,nao,
+Intermediários Financeiros,Bancos,K,nao,
+Intermediários Financeiros,Soc. Crédito e Financiamento,K,nao,
+Madeira e Papel,Madeira,C,sim,"há silvicultura própria (A)"
+Madeira e Papel,Papel e Celulose,C,sim,"há silvicultura própria (A)"
+Materiais Diversos,Materiais Diversos,C,sim,"subsetor genérico"
+Material de Transporte,Material Aeronáutico e de Defesa,C,nao,
+Material de Transporte,Material Rodoviário,C,nao,
+Medicamentos e Outros Produtos,Medicamentos e Outros Produtos,C,sim,"há distribuição e varejo (G)"
+Mineração,Minerais Metálicos,B,nao,
+Máquinas e Equipamentos,Armas e Munições,C,nao,
+Máquinas e Equipamentos,"Motores, Compressores e Outros",C,nao,
+Máquinas e Equipamentos,Máq. e Equip. Construção e Agrícolas,C,nao,
+Máquinas e Equipamentos,Máq. e Equip. Industriais,C,nao,
+Outros,Outros,S,sim,"sem atividade identificável"
+"Petróleo, Gás e Biocombustíveis",Equipamentos e Serviços,B,sim,"apoio à extração (B) ou fabricação e engenharia (C, F)"
+"Petróleo, Gás e Biocombustíveis","Exploração, Refino e Distribuição",B,sim,"integradas: extração (B), refino (C) e distribuição (G)"
+Previdência e Seguros,Corretoras de Seguros,K,nao,
+Previdência e Seguros,Seguradoras,K,nao,
+Produtos de Uso Pessoal e de Limpeza,Produtos de Limpeza,C,nao,
+Produtos de Uso Pessoal e de Limpeza,Produtos de Uso Pessoal,C,sim,"há venda direta e varejo (G)"
+Programas e Serviços,Programas e Serviços,J,nao,
+Químicos,Fertilizantes e Defensivos,C,nao,
+Químicos,Petroquímicos,C,nao,
+Químicos,Químicos Diversos,C,nao,
+Saúde,"Serv.Méd.Hospit. Análises e Diagnósticos",Q,nao,
+"Serv.Méd.Hospit. Análises e Diagnósticos","Serv.Méd.Hospit. Análises e Diagnósticos",Q,nao,
+Serviços Diversos,Serviços Diversos,N,sim,"subsetor genérico"
+Serviços Financeiros Diversos,Gestão de Recursos e Investimentos,K,nao,
+Serviços Financeiros Diversos,Serviços Financeiros Diversos,K,nao,
+Siderurgia e Metalurgia,Artefatos de Cobre,C,nao,
+Siderurgia e Metalurgia,Artefatos de Ferro e Aço,C,nao,
+Siderurgia e Metalurgia,Siderurgia,C,nao,
+"Tecidos, Vestuário e Calçados",Acessórios,C,nao,
+"Tecidos, Vestuário e Calçados",Calçados,C,nao,
+"Tecidos, Vestuário e Calçados",Fios e Tecidos,C,nao,
+"Tecidos, Vestuário e Calçados",Vestuário,C,nao,
+Telecomunicações,Telecomunicações,J,nao,
+Transporte,Exploração de Rodovias,H,sim,"concessionárias: operação (H, 52.21) e obras (F)"
+Transporte,Serviços de Apoio e Armazenagem,H,nao,
+Transporte,Transporte Aéreo,H,nao,
+Transporte,Transporte Ferroviário,H,nao,
+Transporte,Transporte Hidroviário,H,nao,
+Transporte,Transporte Rodoviário,H,nao,
+Utilidades Domésticas,Eletrodomésticos,C,nao,
+Utilidades Domésticas,Móveis,C,nao,
+Utilidades Domésticas,Utensílios Domésticos,C,nao,
+Viagens e Lazer,Atividades Esportivas,R,nao,
+Viagens e Lazer,Bicicletas,C,nao,
+Viagens e Lazer,Brinquedos e Jogos,C,nao,
+Viagens e Lazer,Produção de Eventos e Shows,R,sim,"também N (organização de eventos, 82.30)"
+Viagens e Lazer,Viagens e Turismo,N,nao,
+Água e Saneamento,Água e Saneamento,E,nao,

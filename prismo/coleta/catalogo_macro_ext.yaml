@@ -1,0 +1,67 @@
+# Gerado por prismo.coleta.macro_ext.gerar_catalogo a partir do catálogo do DadosMercadoEstr.
+# Não edite à mão: python -m prismo.coleta mercado --config <cfg> --gerar-catalogo
+series:
+- id: embi_br
+  nome: EMBI+ Risco-Brasil (JP Morgan)
+  bloco: BRA
+  fonte: ipeadata
+  codigo: JPM366_EMBI366
+  frequencia: D
+  unidade: pontos-base
+  status: historico
+- id: cds_5a
+  nome: 'CDS Brasil 5 anos (proxy: spread de corporativos da América Latina)'
+  bloco: BRA
+  fonte: fred
+  codigo: BAMLEMRLCRPILAOAS
+  frequencia: D
+  unidade: '%'
+  status: proxy
+- id: pib_eua
+  nome: PIB real EUA, variação trimestral anualizada
+  bloco: EXT
+  fonte: fred
+  codigo: A191RL1Q225SBEA
+  frequencia: Q
+  unidade: '% a.a.'
+  status: ok
+- id: sp500
+  nome: S&P 500
+  bloco: EXT
+  fonte: yfinance
+  codigo: ^GSPC
+  frequencia: D
+  unidade: pontos
+  status: ok
+- id: fed_funds
+  nome: Fed Funds efetiva
+  bloco: EXT
+  fonte: fred
+  codigo: DFF
+  frequencia: D
+  unidade: '% a.a.'
+  status: ok
+- id: ust10
+  nome: Treasury 10 anos
+  bloco: EXT
+  fonte: fred
+  codigo: DGS10
+  frequencia: D
+  unidade: '% a.a.'
+  status: ok
+- id: vix
+  nome: VIX
+  bloco: EXT
+  fonte: fred
+  codigo: VIXCLS
+  frequencia: D
+  unidade: pontos
+  status: ok
+- id: eurusd
+  nome: EUR/USD
+  bloco: EXT
+  fonte: fred
+  codigo: DEXUSEU
+  frequencia: D
+  unidade: US$/EUR
+  status: ok

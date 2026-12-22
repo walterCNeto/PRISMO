@@ -1,0 +1,5 @@
+ticker,nro_acoes,valor_mercado,data_ult_cot,ult_balanco,div_bruta,div_liquida,patrimonio_liquido,vol_med_2m,setor,subsetor,cache
+BBAS3,5730830000.0,85561400000.0,2026-12-15,2026-09-30,,,181263000000.0,999406000.0,Intermediários Financeiros,Bancos,cache
+CYRE3,421434000.0,8441320000.0,2026-12-15,2026-09-30,9308160000.0,4977350000.0,11518200000.0,239133000.0,Construção Civil,Incorporações,cache
+MRVE3,562836000.0,2842320000.0,2026-12-15,2026-09-30,8543780000.0,8186960000.0,4666210000.0,111785000.0,Construção Civil,Incorporações,cache
+PETR4,12888700000.0,503176000000.0,2026-12-15,2026-09-30,362505000000.0,299869000000.0,504698000000.0,2504200000.0,"Petróleo, Gás e Biocombustíveis","Exploração, Refino e Distribuição",cache

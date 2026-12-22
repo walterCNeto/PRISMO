@@ -1,4 +1,4 @@
-"""CLI: python -m prismo.coleta {bcb,perfil,status}"""
+"""CLI: python -m prismo.coleta {bcb,perfil,mercado,status}"""
 from __future__ import annotations
 
 import argparse
@@ -8,7 +8,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from prismo.coleta import focus, ifdata, perfil_ifdata, scrdata, sgs
+from prismo.coleta import anbima, focus, ifdata, kmv, macro_ext, perfil_ifdata, retornos, scrdata, snapshot, sgs
 from prismo.coleta.comum import DIR_PUBLICOS, Contexto, ErroColeta
 from prismo.config import carregar_config
 
@@ -72,6 +72,61 @@ def imprimir(r: perfil_ifdata.Resultado) -> None:
     print(f"  perfil gravado em {r.arquivo}")
 
 
+def _mercado(a) -> int:
+    carregar_config(a.config)
+    ctx = _contexto(a)
+    falhas: list[str] = []
+    dme = Path(a.dados_mercado)
+
+    try:
+        if a.gerar_catalogo:
+            snapshot.verificar_janela()
+            n = len(macro_ext.gerar_catalogo(dme / "catalog" / "indicators.yaml", dme / "data" / "export"))
+            print(f"catálogo do macro externo gerado com {n} séries")
+        snap = kmv.snapshot_kmv(ctx, Path(a.kmv))
+        historico, cad = kmv.coletar(ctx, snap)
+        imprimir_kmv(kmv.resumo(historico), kmv.cobertura_depara(cad))
+    except ErroColeta as exc:
+        snap, cad = None, None
+        falhas.append(f"KMV: {exc}")
+    if cad is not None:
+        try:
+            m, idx = retornos.coletar(ctx, snap, cad)
+            print(f"Retornos setoriais ({idx.mes.min()} a {idx.mes.max()}):")
+            for x in retornos.resumo(m, idx).itertuples():
+                print(f"    {x.Index}: {x.companhias} companhias ({x.no_ultimo_mes} no último mês), {x.meses} meses")
+            print(f"    dias com salto neutralizado: {int(m.dias_neutralizados.sum())}")
+        except ErroColeta as exc:
+            falhas.append(f"retornos: {exc}")
+    try:
+        dados, avisos = anbima.coletar(ctx, snap)
+        falhas += avisos
+        r = anbima.resumo(dados["spreads"])
+        print(f"ANBIMA: {r['datas']} datas desde {r['inicio']}; em {r['data']}: {r['papeis_com_spread']} debêntures "
+              f"com spread, {r['com_cnpj']} ligadas a CNPJ ({r['emissores']} emissores)")
+    except ErroColeta as exc:
+        falhas.append(f"ANBIMA: {exc}")
+    try:
+        d = macro_ext.coletar(ctx, dme)
+        print(f"Macro externo: {d.id.nunique()} séries")
+        for x in macro_ext.resumo(d).itertuples():
+            print(f"    {x.Index:10s} {x.inicio:%Y-%m-%d} a {x.fim:%Y-%m-%d} ({x.n})")
+    except ErroColeta as exc:
+        falhas.append(f"macro externo: {exc}")
+    for f in falhas:
+        print(f"FALHA: {f}")
+    return 1 if falhas else 0
+
+
+def imprimir_kmv(r: dict, c: dict) -> None:
+    print(f"KMV: {r['companhias_com_edf']} companhias com EDF em {r['data']} ({r['datas_com_edf']} datas com EDF)")
+    print("    marcas entre as com EDF: " + ", ".join(f"{k}={v}" for k, v in r["marcas"].items()))
+    print("    marcas em toda a rodada: " + ", ".join(f"{k}={v}" for k, v in r["marcas_todas"].items()))
+    print(f"    de-para B3→CNAE: {c['pct_companhias']:.3f}% de {c['companhias']} companhias, "
+          f"{c['pct_valor_mercado']:.3f}% do valor de mercado ({c['ambiguas']} em subsetor ambíguo)")
+    print(f"    sem valor de mercado: {c['sem_valor_mercado']} companhias ({c['nao_mapeadas_sem_valor']} delas não mapeadas)")
+
+
 def _status(a) -> int:
     raiz = Path(a.dir)
     manifestos = sorted(raiz.rglob("*.manifest.json"))
@@ -107,6 +162,14 @@ def main(argv=None) -> int:
     p.add_argument("--config", required=True)
     p.add_argument("--cnpj", help="raiz do CNPJ (substitui a do config)")
     p.set_defaults(f=_perfil)
+    m = sub.add_parser("mercado", parents=[comum], help="KMV, retornos setoriais, ANBIMA e macro externo")
+    m.add_argument("--config", required=True)
+    m.add_argument("--forcar", action="store_true", help="rebaixa mesmo o que está em cache")
+    m.add_argument("--kmv", default=str(snapshot.DIR_KMV), help="repositório KMV (somente leitura)")
+    m.add_argument("--dados-mercado", default=str(snapshot.DIR_DADOS_MERCADO),
+                   help="repositório DadosMercadoEstr (somente leitura)")
+    m.add_argument("--gerar-catalogo", action="store_true", help="regera o catálogo do macro externo")
+    m.set_defaults(f=_mercado)
     s = sub.add_parser("status", parents=[comum], help="lista o cache e as datas-base")
     s.set_defaults(f=_status)
     a = ap.parse_args(argv)

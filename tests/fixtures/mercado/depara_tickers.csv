@@ -1,0 +1,3 @@
+ticker_antigo,ticker_novo,data_troca,fonte,fator
+FICT3,FASA3,2026-08-31,COTAHIST: ultimo pregao do antigo em 28/08; preco igual ao do Yahoo do novo nos 15 pregoes anteriores,1.0
+TRAD3,ECOM3,2026-07-07,COTAHIST: ultimo pregao do antigo em 06/07; preco igual ao do Yahoo do novo nos 15 pregoes anteriores,1.0
