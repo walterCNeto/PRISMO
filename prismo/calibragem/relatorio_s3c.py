@@ -11,7 +11,7 @@ from prismo.calibragem import sensibilidades
 TABELAS = ["regimes_medias_credito", "regimes_simulados", "fator_residual", "fator_residual_resumo", "fator_residual_cobertura", "correlacao_filme_residual_cobertura",
            "correlacao_celulas_blocos_residual_cobertura", "correlacao_motor_residual_cobertura", "elasticidade_encolhida",
            "satelites_coeficientes_elasticidade_encolhida", "sensibilidade_correlacao_pf", "sensibilidade_correlacao_pj", "ccf_vigencia",
-           "lgd_checagem_debentures", "pd_celula_salto_estimado", "satelites_coeficientes_salto_estimado"]
+           "correlacao_implicita", "correlacao_implicita_resumo", "amortecimento", "persistencia_anual", "correlacao_setores_media", "lgd_checagem_debentures", "pd_celula_salto_estimado", "satelites_coeficientes_salto_estimado"]
 ANTERIOR = "3var"
 
 
@@ -22,7 +22,7 @@ def fig_residual(t):
     for ax, q, tit in zip(eixos, (pj, pf), ("PJ", "PF")):
         y = np.arange(len(q))
         ax.hlines(y, q.ic_inf.clip(lower=5e-4), q.ic_sup, color=R.CLARO, lw=2)
-        ax.plot(q.rho_antes.clip(lower=5e-4), y, "o", mfc="white", mec=R.PRETO, ms=4.5, label="Padrão: resíduo dentro da amostra")
+        ax.plot(q.rho_antes.clip(lower=5e-4), y, "o", mfc="white", mec=R.PRETO, ms=4.5, label="residual_amostra: resíduo dentro da amostra")
         ax.plot(q.rho, y, "o", color=R.PRETO, ms=4.5, label="residual_cobertura (barra: intervalo de 95%)")
         ax.set_yticks(y, q.celula.str[3:].str.replace("|", " · ", regex=False), fontsize=7)
         ax.set_ylim(-0.7, len(q) - 0.3)
@@ -58,18 +58,41 @@ def resumo_regimes(t) -> list[str]:
                                           "Imóveis real", "spread": "Spread", "pd_ano_1": "PD ano 1 (%)", "pd_ano_2": "PD ano 2 (%)", "pd_ano_3": "PD ano 3 (%)"}), ""]
 
 
+def resumo_implicita(t) -> list[str]:
+    r = t["correlacao_implicita_resumo"]
+    v = r.assign(**{k: r[k].map({True: "sim", False: "não"}) for k in ("aceite_antes", "aceite_depois")})
+    c = [x for x in ("macro_1a", "implicita_1a", "agregada_1a", "implicita_5a", "agregada_5a", "efeito_1a", "efeito_5a")]
+    a = t["amortecimento"].astype({x: object for x in c})
+    a[c] = a[c].where(a[c].notna(), "–")
+    return ["Correlação implícita no 1º ano do motor, ponderada pela carteira do sistema (antes = `residual_amostra`):", "",
+            _tab(v, {"tipo_pessoa": "Pessoa", "rho_total": "Total do filme", "ic_inf": "IC inf.", "ic_sup": "IC sup.", "alvo": "Alvo encolhido", "macro": "Só macro", "rho_antes": "ρ residual antes",
+                     "rho_depois": "ρ residual depois", "implicita_antes": "Implícita antes", "implicita_depois": "Implícita depois", "celulas_dentro_antes": "Células no IC antes",
+                     "celulas_dentro_depois": "Células no IC depois", "aceite_antes": "Aceite antes", "aceite_depois": "Aceite depois"}), "",
+            "Correlação implícita na taxa agregada do tipo de pessoa, contra o filme do agregado:", "",
+            _tab(r, {"tipo_pessoa": "Pessoa", "agregada_antes": "Antes", "agregada_depois": "Depois", "agregada_setores_total": "Com `setores_total`", "agregada_filme": "Filme", "agregada_ic_inf": "IC inf.",
+                     "agregada_ic_sup": "IC sup."}), "",
+            "Fontes de amortecimento, uma de cada vez, sobre o motor da 4a (média das células; efeito = diferença para a base):", "",
+            _tab(a, {"descricao": "Caso", "tipo_pessoa": "Pessoa", "macro_1a": "Só macro, 1 ano", "implicita_1a": "Implícita, 1 ano", "efeito_1a": "Efeito, 1 ano", "implicita_5a": "Implícita, 5 anos",
+                     "efeito_5a": "Efeito, 5 anos", "agregada_1a": "Agregada, 1 ano", "agregada_5a": "Agregada, 5 anos"}), "",
+            "Persistência anual do fator residual:", "",
+            _tab(t["persistencia_anual"].assign(significativa=lambda d: d.significativa.map({True: "sim", False: "não (premissa)"})),
+                 {"tipo_pessoa": "Pessoa", "phi": "AR(1)", "erro_padrao": "Erro-padrão", "t": "t", "significativa": "Significativa a 5%"}), ""]
+
+
 def resumo_residual(t) -> list[str]:
     g = t["correlacao_motor"].query("porte == 'Grande'")
     e = t["elasticidade_encolhida"]
     return ["## Fator residual e leitura da PD do satélite", "",
             "- A PD do satélite é a **média** condicional ao macro, não a mediana: o fator residual não muda a perda esperada.",
-            "- Padrão: correlação residual do filme (resíduo dentro da amostra), com o piso dos retornos de ativo nas PJ grandes. O filme supera o piso em "
-            f"{int((g.rho_condicional > g.rho_retornos_de_ativo).sum())} de {len(g)} seções.",
-            "- Sensibilidade `residual_cobertura`: padrão da sessão 3c, revertido porque em 2015-16 o satélite superestimou a PD.", "",
-            _tab(t["fator_residual_resumo"], {"tipo_pessoa": "Pessoa", "celulas": "Células", "rho_antes": "ρ padrão (filme)", "rho_depois": "ρ residual_cobertura",
-                                              "rho_antes_mediana": "ρ padrão, mediana", "rho_depois_mediana": "ρ residual_cobertura, mediana"}), "",
+            "- Padrão: calibrada no motor, para a correlação implícita na taxa simulada do 1º ano igualar a total do filme; nas PJ grandes, com o piso dos retornos de ativo. A calibrada "
+            f"supera o piso em {int((g.rho_calibrada_no_motor > g.rho_retornos_de_ativo).sum())} de {len(g)} seções.",
+            "- Sensibilidade `residual_amostra`: padrão até a sessão 4a (resíduo dentro da amostra), com o mesmo piso. O filme supera o piso em "
+            f"{int((g.rho_residual_amostra > g.rho_retornos_de_ativo).sum())} de {len(g)} seções.",
+            "- Sensibilidade `residual_cobertura`: padrão da sessão 3c, revertido porque em 2015-16 o satélite superestimou a PD.", "", *resumo_implicita(t),
+            _tab(t["fator_residual_resumo"], {"tipo_pessoa": "Pessoa", "celulas": "Células", "rho_antes": "ρ residual_amostra", "rho_depois": "ρ residual_cobertura",
+                                              "rho_antes_mediana": "ρ residual_amostra, mediana", "rho_depois_mediana": "ρ residual_cobertura, mediana"}), "",
             _tab(t["fator_residual_cobertura"].fillna({"cobertura_agregada": np.nan}).astype(object).where(lambda d: d.notna(), "–"),
-                 {"janela": "Janela", "pessoa": "Pessoa", "antes": "Cobertura, padrão", "depois": "Cobertura, residual_cobertura",
+                 {"janela": "Janela", "pessoa": "Pessoa", "antes": "Cobertura, residual_amostra", "depois": "Cobertura, residual_cobertura",
                   "cobertura_agregada": "PD agregada no intervalo", "agregada_abaixo": "Realizada abaixo", "agregada_acima": "Realizada acima"}), "",
             "Correlação residual entre células:", "",
             _tab(t["correlacao_celulas_blocos"].merge(t["correlacao_celulas_blocos_residual_cobertura"], on="bloco", suffixes=("_a", "_d")),

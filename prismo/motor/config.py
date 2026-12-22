@@ -10,7 +10,7 @@ class MotorConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     cenarios: int = Field(default=10000, gt=0)
     modo: Literal["condicional", "exato"] = "condicional"
-    sensibilidade: Literal["padrao", "residual_cobertura", "elasticidade_encolhida", "varejo_basileia"] = "padrao"
+    sensibilidade: Literal["padrao", "residual_amostra", "setores_total", "residual_cobertura", "elasticidade_encolhida", "varejo_basileia"] = "padrao"
     fracao_sorteada: float = Field(default=0.05, ge=0, le=1) # maiores operações sorteadas também no modo condicional
     ancora_focus: bool = True                        # trajetória macro média pelas medianas do Focus
     bloco: int = Field(default=250, gt=0)            # cenários por bloco (memória)

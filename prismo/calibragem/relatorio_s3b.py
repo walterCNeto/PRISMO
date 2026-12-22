@@ -90,7 +90,7 @@ def fig_correlacao_filme(t):
         y = np.arange(len(q))
         ax.hlines(y, q.ic_inf, q.ic_sup, color=R.CLARO, lw=2)
         ax.plot(q.rho_total, y, "o", color=R.PRETO, ms=5, label="Total (barra: intervalo de 95%)")
-        ax.plot(q.rho_condicional, y, "o", mfc="white", mec=R.PRETO, ms=5, label="Residual, dado o macro (usada no motor)")
+        ax.plot(q.rho_condicional, y, "o", mfc="white", mec=R.PRETO, ms=5, label="Residual, dado o macro (residual_amostra)")
         ax.plot(q.rho_simulado, y, "x", color=R.CINZA, ms=5, label="Macro + residual, simulado")
         ax.set_yticks(y, q.celula.str[3:].str.replace("|", " · ", regex=False), fontsize=7.5)
         ax.set_ylim(-0.7, len(q) - 0.3)

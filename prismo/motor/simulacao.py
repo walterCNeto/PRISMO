@@ -55,7 +55,7 @@ def sobol(n: int, d: int, semente: int) -> np.ndarray:
 def correlacao_setores(conj: ConjuntoParametros, sensibilidade: str = "padrao") -> tuple[list[str], np.ndarray]:
     """Correlação entre fatores setoriais (PF: modalidade; PJ: seção): média das correlações entre as células, com peso da carteira."""
     t = conj.tabelas
-    nome = "correlacao_celulas" + ("_residual_cobertura" if sensibilidade == "residual_cobertura" else "")
+    nome = "correlacao_celulas" + {"residual_cobertura": "_residual_cobertura", "setores_total": "_total"}.get(sensibilidade, "")
     Cc = t[nome].pivot(index="celula_a", columns="celula_b", values="correlacao")
     a = t["agrupamentos"]
     pf = sorted(c for c in Cc.index if c.startswith("PF|"))
@@ -72,7 +72,7 @@ def correlacao_setores(conj: ConjuntoParametros, sensibilidade: str = "padrao") 
 def rho_por_grupo(conj: ConjuntoParametros, ops: pd.DataFrame, sensibilidade: str) -> np.ndarray:
     """Correlação residual dado o macro por operação: célula na PF; seção x porte na PJ."""
     m = conj.tabelas["correlacao_motor"]
-    col = "rho_residual_cobertura" if sensibilidade == "residual_cobertura" else "rho_condicional"
+    col = {"residual_cobertura": "rho_residual_cobertura", "residual_amostra": "rho_residual_amostra"}.get(sensibilidade, "rho_condicional")
     pf = m[m.tipo_pessoa == "PF"].set_index("celula")[col].astype(float)
     if sensibilidade == "varejo_basileia":
         pf = conj.tabelas["sensibilidade_correlacao_pf"].set_index("celula").rho_basileia.reindex(pf.index)
@@ -85,9 +85,19 @@ def rho_por_grupo(conj: ConjuntoParametros, ops: pd.DataFrame, sensibilidade: st
 
 
 # ------------------------------------------------------------------ macro
-def gerar_cenarios(conj: ConjuntoParametros, mc: MotorConfig, anos: int, semente: int, cenario: str | None = None, choques: pd.DataFrame | None = None) -> Cenarios:
+def persistencia_setores(conj: ConjuntoParametros, setores: list[str], sensibilidade: str) -> np.ndarray:
+    """AR(1) anual do fator por setor; zero nas versões anteriores à 4b (anos independentes)."""
+    t = conj.tabelas.get("persistencia_anual")
+    if t is None or sensibilidade in ("residual_amostra", "residual_cobertura"):
+        return np.zeros(len(setores))
+    return pd.Series([s[:2] for s in setores]).map(t.set_index("tipo_pessoa").phi).to_numpy(float)
+
+
+def gerar_cenarios(conj: ConjuntoParametros, mc: MotorConfig, anos: int, semente: int, cenario: str | None = None, choques: pd.DataFrame | None = None,
+                   modelo=None) -> Cenarios:
+    """`modelo` = (VAR, transição, probabilidades) no lugar do modelo do conjunto, nos diagnósticos."""
     t, n, H = conj.tabelas, mc.cenarios, 12 * anos
-    var, P, prob = regimes.carregar_variante(t, "credito")
+    var, P, prob = modelo or regimes.carregar_variante(t, "credito")
     macro = macro_mensal(conj)
     pontes, K, nR = t["pontes_spread"], len(NUCLEO), len(P)
     series = [c for c, _ in pontes.groupby("serie")]
@@ -95,6 +105,9 @@ def gerar_cenarios(conj: ConjuntoParametros, mc: MotorConfig, anos: int, semente
     F = len(setores)
     U = sobol(n, F * anos + (0 if cenario in ICAAP else H + 1 + H * K + H * len(series)), semente)
     N = np.einsum("fk,nka->nfa", np.linalg.cholesky(R), ndtri(U[:, : F * anos]).reshape(n, F, anos))
+    phi = persistencia_setores(conj, setores, mc.sensibilidade)
+    for a in range(1, anos):
+        N[..., a] = phi * N[..., a - 1] + np.sqrt(1 - phi ** 2) * N[..., a]
     crise = list(prob.columns).index("crise")
     prem, choque = [], None
     if cenario in ICAAP:

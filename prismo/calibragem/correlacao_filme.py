@@ -200,6 +200,7 @@ def calibrar(cfg: CorrelacaoFilme, est: pd.DataFrame, macro: pd.DataFrame, reg: 
         conj.parametro(M, "correlacao_residual_media", b.bloco, b.correlacao_media, b.n_ef_medio, "correlação dos resíduos dos satélites",
                        erro_padrao=b.erro_padrao)
         conj.parametro(M, "intensidade_encolhimento", b.bloco, b.intensidade, b.pares, "Schäfer-Strimmer com n efetivo", ic=(0.0, 1.0))
+    CT = correlacao_entre_celulas(X[[c for c in X if not c.endswith("|TOTAL")]])[0]
     d = t[~t.celula.str.endswith("|TOTAL")].assign(porte=lambda x: x.celula.str.split("|").str[2].fillna(""))
     cols = ["rho_total", "rho_macro", "rho_residual", "rho_condicional", "rho_simulado"]
     res = []
@@ -207,7 +208,7 @@ def calibrar(cfg: CorrelacaoFilme, est: pd.DataFrame, macro: pd.DataFrame, reg: 
         res.append({"tipo_pessoa": p, "porte": porte, "celulas": len(g), **{c: float(np.average(g[c], weights=g.carteira)) for c in cols},
                     **{c + "_mediana": float(g[c].median()) for c in cols}, "fracao_reproduz": float(g.reproduz.mean())})
     longa = lambda A: A.rename_axis("celula_a").reset_index().melt("celula_a", var_name="celula_b", value_name="correlacao")  # noqa: E731
-    conj.tabelas |= {"correlacao_filme": t, "correlacao_filme_resumo": pd.DataFrame(res), "correlacao_celulas": longa(C),
+    conj.tabelas |= {"correlacao_filme": t, "correlacao_filme_resumo": pd.DataFrame(res), "correlacao_celulas": longa(C), "correlacao_celulas_total": longa(CT),
                      "correlacao_celulas_amostral": longa(R), "correlacao_celulas_blocos": blocos,
                      "correlacao_filme_residuos": U.rename_axis("mes").reset_index().astype({"mes": str}),
                      "correlacao_motor": consolidar(t, conj.tabelas["correlacao_pj"], conj.tabelas["agrupamentos"])}
@@ -219,5 +220,7 @@ def calibrar(cfg: CorrelacaoFilme, est: pd.DataFrame, macro: pd.DataFrame, reg: 
                   f"simulada reproduz a total dentro do intervalo de 95% em {100 * s:.3f}% das células.")
     conj.premissa("Correlação por porte: Grande usa a dos retornos de ativo da seção; médio, pequeno, micro e porte não informado usam a do "
                   "filme da célula.")
+    conj.premissa("Sensibilidade setores_total: a correlação entre setores vem das taxas de default observadas (macro e resíduo juntos), com o mesmo encolhimento, e não só dos "
+                  "resíduos.")
     conj.premissa("Correlação entre células: resíduos dos satélites encolhidos para a média do bloco (PF x PF, PF x PJ, PJ x PJ).")
     return t

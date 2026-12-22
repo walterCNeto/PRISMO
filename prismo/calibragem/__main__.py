@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from prismo.calibragem import (ccf, cenarios, conjunto, correlacao_filme, correlacao_pj, escala, fator_especifico, fator_residual, lgd, macro, pd_mercado, quebra, regimes,
-                               relatorio, satelites, sensibilidades, taxas_default, validacao, visao)
+                               relatorio, residual_motor, satelites, sensibilidades, taxas_default, validacao, visao)
 from prismo.calibragem.config import CalibragemConfig, carregar
 from prismo.coleta import focus, ifdata
 from prismo.coleta.comum import RAIZ, Contexto
@@ -121,6 +121,7 @@ def calibrar(cfg: CalibragemConfig, ctx: Contexto | None = None, raiz: Path | No
     lgd.calibrar(ctx, cfg.lgd, m, reg, sgs, conj)
     ccf.calibrar(cfg.ccf, conj)
     validacao.calibrar(ctx, cfg.validacao, edf, est, conj)
+    residual_motor.calibrar(cfg, conj)
     sensibilidades.calibrar(conj)
     fator_especifico.registrar(ctx, conj)
     _insumos(ctx, conj)

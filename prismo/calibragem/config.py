@@ -93,6 +93,13 @@ class FatorResidual(_Bloco):
     simulacoes: int = 5000
 
 
+class ResidualMotor(_Bloco):
+    """Correlação residual calibrada para a correlação implícita no motor igualar a total do filme."""
+    cenarios: int = Field(default=10000, gt=0)
+    cenarios_diagnostico: int = Field(default=4000, gt=0)   # fontes de amortecimento
+    minimo: float = Field(default=1e-4, gt=0)               # quando o macro sozinho já passa do alvo
+
+
 class Garantia(_Bloco):
     """Cada faixa é [central, mínimo, máximo]."""
     haircut: list[float]
@@ -149,6 +156,7 @@ class CalibragemConfig(_Bloco):
     correlacao_pj: CorrelacaoPJ = CorrelacaoPJ()
     correlacao_filme: CorrelacaoFilme = CorrelacaoFilme()
     fator_residual: FatorResidual = FatorResidual()
+    residual_motor: ResidualMotor = ResidualMotor()
     lgd: Lgd = Lgd()
     ccf: Ccf = Ccf()
     validacao: Validacao = Validacao()

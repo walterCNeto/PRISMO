@@ -1,6 +1,6 @@
-"""Fator residual do motor e a sensibilidade "residual_cobertura".
+"""Sensibilidades "residual_amostra" e "residual_cobertura" do fator residual; o padrão desde a 4b está em residual_motor.py.
 
-Padrão: a correlação residual do filme (resíduo dentro da amostra), com o piso da correlação dos retornos de ativo nas PJ grandes.
+residual_amostra (padrão na 4a): a correlação residual do filme (resíduo dentro da amostra), com o piso da correlação dos retornos de ativo nas PJ grandes.
 A PD do satélite é a média condicional ao macro: PD_cond = Φ((Φ⁻¹(PD) - √ρ·Z)/√(1-ρ)), cuja média em Z é a PD.
 
 Sensibilidade "residual_cobertura" (padrão da sessão 3c): o erro de previsão em crise entra como risco sistêmico. Ela deixou de ser o
@@ -185,7 +185,7 @@ def calibrar(cfg: FatorResidual, conj: ConjuntoParametros) -> pd.DataFrame:
                      "fator_residual": r, "fator_residual_resumo": pd.DataFrame(res), "fator_residual_cobertura": cob}
     conj.premissa("PD do satélite: é a MÉDIA condicional ao macro, não a mediana. O fator residual espalha a PD em torno dela sem mudar a perda "
                   "esperada.")
-    conj.premissa(f"Fator residual padrão: correlação residual do filme (resíduo dentro da amostra), com o piso da correlação dos retornos de ativo nas "
+    conj.premissa(f"Sensibilidade residual_amostra: correlação residual do filme (resíduo dentro da amostra), com o piso da correlação dos retornos de ativo nas "
                   f"PJ grandes; o filme fica acima do piso em {int(acima.sum())} de {int(padrao.porte.eq(cf.GRANDE).sum())} seções.")
     conj.premissa("Sensibilidade residual_cobertura (padrão da sessão 3c, revertido porque em 2015-16 o satélite superestimou a PD): o erro de previsão dos "
                   "satélites em crise (2015-16 e 2020-21, viés incluído) entra como risco sistêmico. A "
