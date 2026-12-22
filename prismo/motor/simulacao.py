@@ -287,6 +287,20 @@ def _grupos_nacionais(conj: ConjuntoParametros) -> pd.DataFrame:
     return g[g.w > 0].reset_index(drop=True)
 
 
+def indice_grupos(o: pd.DataFrame, mc: MotorConfig) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(operações vivas dos grupos com mais de uma, ordenadas por grupo e entidade; início de cada grupo; entidade de arrasto por operação)."""
+    g, cli = pd.factorize(o.grupo_economico)[0], pd.factorize(o.cliente)[0]
+    ent = {"nenhum": np.arange(len(o)), "cliente": cli, "grupo": g}[mc.arrasto]
+    viva = np.flatnonzero(o.estagio.to_numpy() < 3)
+    if not mc.ligar_grupos:
+        viva = viva[:0]
+    n = np.bincount(g[viva], minlength=g.max() + 1)
+    viva = viva[n[g[viva]] > 1]
+    ordem = viva[np.lexsort((ent[viva], g[viva]))]
+    corte = np.flatnonzero(np.diff(g[ordem])) + 1
+    return ordem.astype(np.int64), np.r_[0, corte, len(ordem)].astype(np.int64) if len(ordem) else np.zeros(1, np.int64), ent.astype(np.int64)
+
+
 def provisao_inicial(cart: Carteira, conj: ConjuntoParametros, l0: np.ndarray, mc: MotorConfig) -> np.ndarray:
     o, q = cart.ops, Ccf(**conj.config["ccf"])
     e = o.estagio.to_numpy()
@@ -312,7 +326,11 @@ def simular(cart: Carteira, cen: Cenarios, conj: ConjuntoParametros, mc: MotorCo
     pes = (o.tipo_pessoa == "PJ").astype(int)
     grande = np.zeros(len(o), dtype=int)
     grande[np.argsort(-(o.saldo + o.limite).to_numpy(), kind="stable")[: int(round(mc.fracao_sorteada * len(o)))]] = 1
-    ix = np.column_stack([o.g, o.cart, o.k, o.nivel, o.pool, o.estagio, o.dias_atraso // 30, f_op, pes, (o.tipo_garantia != SEM).astype(int), grande]).astype(np.int64)
+    ordem, ini_g, ent = indice_grupos(o, mc)
+    em_grupo = np.zeros(len(o), dtype=int)
+    em_grupo[ordem] = 1
+    grande = np.maximum(grande, em_grupo)
+    ix = np.column_stack([o.g, o.cart, o.k, o.nivel, o.pool, o.estagio, o.dias_atraso // 30, f_op, pes, (o.tipo_garantia != SEM).astype(int), grande, em_grupo]).astype(np.int64)
     # correlação do grupo na migração: média das operações vivas, com peso do saldo
     r_g = (pd.Series(rho * o.saldo).groupby(o.g).sum() / o.saldo.groupby(o.g).sum()).reindex(range(len(cart.grupos)), fill_value=0.0)
     f_g = cart.grupos.setor.map(fs).to_numpy(float)
@@ -353,7 +371,8 @@ def simular(cart: Carteira, cen: Cenarios, conj: ConjuntoParametros, mc: MotorCo
         curto = np.log1p(np.maximum(Y[:, :, i_s], 0) / 100) + np.log1p(np.maximum(Y[:, :, i_i], 0) / 100)
         df = np.exp(-np.cumsum(curto, axis=1) / 12)
         nucleo.rodar(op, ix, cart.saldo, cart.vida, preco, cart.piso_default, cart.niveis_origem, C, par, constante, mc.modo == "exato", int(semente * 1000003 % 2 ** 31) + ini,
-                     ano, fim, dm, sqZ, np.ascontiguousarray(Z), A, a, an, c, W, ml.piso_fj(ag), l0[:, 1:], GRADE, df, saida[s], pool[s])
+                     ano, fim, dm, sqZ, np.ascontiguousarray(Z), A, a, an, c, W, ml.piso_fj(ag), l0[:, 1:], GRADE, df, saida[s], pool[s], ordem, ini_g, ent,
+                     mc.correlacao_grupo, mc.arrasto_preserva_pd)
         agreg[s], media[s] = ag["total"], ano
     e3 = o.estagio == 3
     return Resultado(saida, pool, float(prov0.sum()), agreg, media, mc.modo == "exato", float(o.provisao[e3].sum()), float(o.saldo[e3].sum()), float(o.provisao[~e3].sum()))

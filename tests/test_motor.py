@@ -85,3 +85,42 @@ def test_perda_economica_liquida_e_abertura_contabil():
     assert e["perda_liquida"] == pytest.approx(-20) and e["saldo"] == 100
     t = perdas.contabil_por_ano(d).query("cenarios == 'média'").set_index("ano")
     assert np.allclose(t.contabil, [17, 10]) and np.allclose(t.baixas, [5, 12]) and np.allclose(t.despesa_provisao, [12, -2])
+
+
+def _sortear(p, gama, preserva, ent, n=40000):
+    """Mês do default de um grupo de duas operações, n repetições como n grupos."""
+    import numba as nb
+
+    @nb.njit
+    def semear():
+        np.random.seed(1)
+    semear()
+    ordem, ini = np.arange(2 * n), np.arange(0, 2 * n + 1, 2)
+    mes = np.full(2 * n, -1)
+    nucleo._defaults_dos_grupos(ordem, ini, ent, np.tile(p, n), np.ones(2 * n), np.ones((2 * n, 1)), 0, gama, preserva, mes)
+    return mes.reshape(n, 2)
+
+
+def test_grupos_default_conjunto_e_arrasto():
+    from scipy.stats import multivariate_normal
+    n, p = 40000, np.array([.05, .05])
+    op, cli = np.arange(2 * n), np.repeat(np.arange(n), 2)
+    m = _sortear(p, .8, True, op)                                     # sem arrasto: marginal e conjunta da normal bivariada
+    d, k = m >= 0, ndtri(.05)
+    conj_ = multivariate_normal([0, 0], [[1, .8], [.8, 1]]).cdf([k, k])
+    assert np.allclose(d.mean(axis=0), .05, atol=.004) and d.all(axis=1).mean() == pytest.approx(conj_, abs=.004)
+    assert _sortear(p, 0., True, op).__ge__(0).all(axis=1).mean() == pytest.approx(.0025, abs=.001)
+    h = np.bincount(m[m >= 0], minlength=12) / d.sum()                # hazard constante dentro do ano
+    assert np.allclose(h, .95 ** (np.arange(12) / 12) * (1 - .95 ** (1 / 12)) / .05, atol=.02)
+    a = _sortear(np.array([.02, .08]), .8, True, cli)                 # arrasto: juntos, no mesmo mês, com a PD média
+    assert (a[:, 0] == a[:, 1]).all() and (a[:, 0] >= 0).mean() == pytest.approx(.05, abs=.004)
+    s = _sortear(p, .8, False, cli)                                   # somado: união dos defaults
+    assert (s[:, 0] == s[:, 1]).all() and (s[:, 0] >= 0).mean() == pytest.approx(.10 - conj_, abs=.005)
+
+
+def test_indice_de_grupos():
+    from prismo.motor.config import MotorConfig
+    o = pd.DataFrame({"grupo_economico": ["a", "b", "a", "c", "c", "a"], "cliente": ["1", "2", "3", "4", "4", "1"], "estagio": [1, 1, 2, 1, 3, 1]})
+    ordem, ini, ent = simulacao.indice_grupos(o, MotorConfig())
+    assert sorted(ordem) == [0, 2, 5] and list(ini) == [0, 3] and ent[0] == ent[5] != ent[2]      # c só tem uma operação viva
+    assert len(simulacao.indice_grupos(o, MotorConfig(ligar_grupos=False))[0]) == 0

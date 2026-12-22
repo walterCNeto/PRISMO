@@ -3,7 +3,7 @@
 - mês d = 0..H-1; o default do mês d usa o saldo do fim do mês anterior e o macro do mês d + 1 do cenário;
 - LGD em reais: min(EAD, max(A·max(EAD - V·a, 0) + c·EAD, piso_FJ·EAD)); A, a e c por combinação de garantia e segmento, cenário e mês;
 - os dois modos usam as mesmas PDs, hazards, LGDs, estágios e pisos; só muda a soma: esperança e variância, ou sorteio. No condicional,
-  as maiores exposições (ix[:, 10] = 1) também são sorteadas: a aproximação normal só vale para a parte granular da carteira.
+  as maiores exposições e as operações de grupos com mais de uma operação (ix[:, 10] = 1) também são sorteadas: a aproximação normal só vale para a parte granular da carteira.
 Saídas por cenário e horizonte: ver SAIDAS.
 """
 from __future__ import annotations
@@ -67,10 +67,50 @@ def _sortear_nivel(L, u):
     return len(L) - 1
 
 
+@nb.njit(**OPC)
+def _defaults_dos_grupos(ordem, ini, ent, pcond, viva, B, d0, gama, preserva, mes):
+    """Mês do default no ano (-1 = sem default) das operações de grupos com mais de uma operação. `ordem`: operações por grupo e, dentro dele, por entidade de
+    arrasto `ent`. Com `preserva`, a entidade tem uma latente e a PD média das suas operações (peso: saldo); sem, cada operação tem a sua e o primeiro default
+    leva a entidade inteira."""
+    ra, rb = math.sqrt(gama), math.sqrt(1 - gama)
+    for r in range(len(ini) - 1):
+        G = np.random.standard_normal()
+        i0, fim = ini[r], ini[r + 1]
+        while i0 < fim:
+            i1 = i0
+            sw = sp = 0.0
+            while i1 < fim and ent[ordem[i1]] == ent[ordem[i0]]:
+                i = ordem[i1]
+                mes[i] = -1
+                if viva[i] > 0 and B[i, d0] > 0:
+                    sw += B[i, d0]
+                    sp += B[i, d0] * pcond[i]
+                i1 += 1
+            if sw > 0:
+                primeiro = 99
+                if preserva:
+                    v, p = cdf(ra * G + rb * np.random.standard_normal()), sp / sw
+                    if v < p:
+                        primeiro = min(int(12 * math.log(1 - v) / math.log(1 - p)), 11)
+                else:
+                    for k in range(i0, i1):
+                        i = ordem[k]
+                        if viva[i] > 0 and B[i, d0] > 0:
+                            v, p = cdf(ra * G + rb * np.random.standard_normal()), pcond[i]
+                            if v < p:
+                                primeiro = min(primeiro, int(12 * math.log(1 - v) / math.log(1 - p)), 11)
+                if primeiro < 99:
+                    for k in range(i0, i1):
+                        i = ordem[k]
+                        if viva[i] > 0 and B[i, d0] > 0:
+                            mes[i] = primeiro
+            i0 = i1
+
+
 @nb.njit(parallel=True, **OPC)
 def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, semente0, pd_ano, pd_fim, macro_m, sqZ, Z, A, a, an, c, w, piso_fj, lgd0,
-          fj_grade, df, saida, pd_pool_saida):
-    """op: n x 12 (float64) e ix: n x 11 (int64), montados em simulacao.simular. pd_*: S x G x anos; Z: S x F x anos; A..w: S x K x H; piso_fj: S x anos x 2 x grade."""
+          fj_grade, df, saida, pd_pool_saida, ordem, ini_g, ent, gama, preserva):
+    """op: n x 12 (float64) e ix: n x 12 (int64), montados em simulacao.simular. pd_*: S x G x anos; Z: S x F x anos; A..w: S x K x H; piso_fj: S x anos x 2 x grade."""
     n, S, anos, H, G, K = len(op), len(pd_ano), pd_ano.shape[2], df.shape[1], pd_ano.shape[1], C.shape[0]
     cap, razao2, queda, kappa, w2, cmax, meses_baixa = par
     P = pd_pool_saida.shape[1]
@@ -90,6 +130,7 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
         VT, VC = np.zeros(anos), np.zeros(anos)              # variância das reposições
         f2 = np.zeros(n)
         nivel = ix[:, 3].copy()
+        mes = np.full(n, -1)
         pcond, pfim, pool, poolf = np.zeros(n), np.zeros(n), np.zeros(P), np.zeros(P)
         dg, zg = np.zeros((G, 2)), np.zeros((G, 2))
         f2n, dpi = np.zeros(G), np.zeros((G, K))
@@ -165,6 +206,7 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
             for j in range(P):
                 if peso_pool[j] > 0:
                     poolf[j] /= peso_pool[j]
+            _defaults_dos_grupos(ordem, ini_g, ent, pcond, viva, B, 12 * y, gama, preserva, mes)
             for i in range(n):
                 if ix[i, 5] == 3:
                     continue
@@ -188,7 +230,9 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                 Sv, Sn = viva[i], 1.0
                 md, mn = -1, -1
                 if sorteia:
-                    if Sv > 0:
+                    if ix[i, 11] == 1:
+                        md = mes[i]                           # sorteado com o grupo econômico
+                    elif Sv > 0:
                         u = np.random.random()
                         if u < pc:
                             md = min(int(math.log(1 - u) / math.log(1 - hz)), 11)

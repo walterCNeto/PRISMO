@@ -12,6 +12,11 @@ class MotorConfig(BaseModel):
     modo: Literal["condicional", "exato"] = "condicional"
     sensibilidade: Literal["padrao", "residual_amostra", "setores_total", "residual_cobertura", "elasticidade_encolhida", "varejo_basileia"] = "padrao"
     fracao_sorteada: float = Field(default=0.05, ge=0, le=1) # maiores operações sorteadas também no modo condicional
+    # grupos econômicos: latente X = √ρ·Z + √(1-ρ)·(√γ·G + √(1-γ)·e), G do grupo e γ a correlação intragrupo dado o setor e o macro
+    ligar_grupos: bool = True
+    correlacao_grupo: float = Field(default=0.80, ge=0, le=1)
+    arrasto: Literal["nenhum", "cliente", "grupo"] = "cliente"  # quem vai junto a estágio 3 (Res. CMN 4.966)
+    arrasto_preserva_pd: bool = True                 # a PD vem da carteira arrastada do SCR: o arrasto junta os defaults sem somar outros
     ancora_focus: bool = True                        # trajetória macro média pelas medianas do Focus
     bloco: int = Field(default=250, gt=0)            # cenários por bloco (memória)
     pd_maxima: float = Field(default=0.95, gt=0, lt=1)

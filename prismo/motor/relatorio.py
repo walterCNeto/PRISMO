@@ -21,10 +21,19 @@ def premissas(conj: ConjuntoParametros, mc: MotorConfig) -> list[str]:
         "Fator do banco: multiplica a PD anual da célula (limitada a " + n(mc.pd_maxima) + ") e fica constante no horizonte.",
         "Visão de mercado: a escala do banco só ordena o risco dentro da célula; a PD média da célula na carteira é a de mercado vezes o fator do banco. Visão interna: "
         "a PD é a do rating; o macro e o fator residual são os mesmos.",
-        "Fatores residuais: um por seção (PJ) e por modalidade (PF), constantes dentro de cada ano de horizonte e independentes entre anos. Portes da mesma seção "
+        "Fatores residuais: um por seção (PJ) e por modalidade (PF), constantes dentro de cada ano de horizonte e com persistência anual AR(1) "
+        "estimada na calibragem (zero em residual_amostra e residual_cobertura). Portes da mesma seção "
         "compartilham o fator. A correlação entre setores é a média das correlações entre as células, com peso da carteira do sistema.",
         "Hazard mensal constante dentro do ano, igual a 1 - (1 - PD condicional)^(1/12).",
-        "Defaults independentes entre operações, dados os fatores: operações do mesmo cliente ou grupo econômico não são ligadas. Subestima a cauda por concentração.",
+        *(["Grupos econômicos: dados o macro e o setor, as latentes de default das operações do mesmo grupo têm correlação " + n(mc.correlacao_grupo) + " (premissa). O fator do "
+           "grupo é sorteado de novo a cada ano.",
+           {"nenhum": "Arrasto desligado.", "cliente": "Arrasto: o default de uma operação leva a estágio 3, no mesmo mês, todas as do cliente.",
+            "grupo": "Arrasto: o default de uma operação leva a estágio 3, no mesmo mês, todas as do grupo econômico."}[mc.arrasto]
+           + ("" if mc.arrasto == "nenhum" else " A PD da calibragem vem da carteira inadimplida arrastada do SCR e já contém o arrasto: cada cliente entra em default com a PD média das suas "
+              "operações, com peso do saldo, e a perda esperada quase não muda." if mc.arrasto_preserva_pd else " Os defaults arrastados se somam aos da PD de cada operação."),
+           "Arrasto na data-base: não reclassifica operações em dia de clientes que já têm outra em estágio 3, porque o saldo em estágio 3 da base reproduz o publicado. As reposições da "
+           "carteira constante são clientes novos, fora de grupos."] if mc.ligar_grupos else
+          ["Grupos econômicos desligados: defaults independentes entre operações, dados os fatores."]),
         "Migração: a matriz G1–G7 do KMV não está no cache do PRISMO. A usada foi estimada com o painel de EDF do KMV que está no cache, direto em P01–P20, alisada entre "
         "níveis vizinhos" + (" e sem a reversão à média (PD esperada preservada por nível)" if mc.migracao_neutra else "") + ". Vem de companhias listadas e é aplicada a toda a carteira.",
         "Migração: condicionada ao fator residual do setor e à variação da PD macro da célula no ano. A migração move o estágio e o preço, e não a PD do ano seguinte, que segue "
@@ -51,7 +60,7 @@ def premissas(conj: ConjuntoParametros, mc: MotorConfig) -> list[str]:
         "dos estágios 1 e 2 não é abatida e aparece à parte.",
         "Baixas a prejuízo pelo valor da perda, líquido da recuperação; a despesa de provisão é o que falta para a perda contábil do ano.",
         "Perda contábil não inclui receita de juros nem margem.",
-        f"Modo condicional: as {n(100 * mc.fracao_sorteada)}% maiores operações são sorteadas; no restante, soma exata dos valores esperados condicionais e variância "
+        f"Modo condicional: as {n(100 * mc.fracao_sorteada)}% maiores operações e as de grupos com mais de uma operação são sorteadas; no restante, soma exata dos valores esperados condicionais e variância "
         "idiossincrática pela normal.",
         "Cenários NGFS: só a PJ recebe choque.",
     ]

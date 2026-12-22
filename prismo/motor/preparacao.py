@@ -79,6 +79,9 @@ def preparar(base: pd.DataFrame, conj: ConjuntoParametros, cnpj: str, segmento: 
                       "provisao": base.provisao.astype(float).to_numpy(), "valor_garantia": base.valor_garantia.fillna(0).astype(float).to_numpy(),
                       "tipo_garantia": base.tipo_garantia.fillna(SEM).to_numpy(), "tipo_amortizacao": base.tipo_amortizacao.to_numpy(),
                       "taxa_aa": base.taxa_aa.astype(float).to_numpy()})
+    ident = lambda c, alt: base[c].astype("string").fillna(alt).to_numpy(dtype=object) if c in base else alt.to_numpy(dtype=object)  # noqa: E731
+    o["cliente"] = ident("id_cliente", "op:" + base.id_operacao.astype("string"))
+    o["grupo_economico"] = ident("id_grupo_economico", pd.Series(o.cliente, index=base.index).astype("string"))
     o["setor"] = np.where(pj, "PJ|" + secao_cnae(base.cnae).fillna("").astype(str).to_numpy(dtype=object), o.celula)
     o["segmento"] = np.where(pj, base.porte.map(PORTE_SCR).fillna("Médio"), "PF")
     o["meses"] = np.clip(np.ceil((pd.to_datetime(base.data_vencimento) - db).dt.days.to_numpy() / 30.4375), 1, MESES_MAX).astype(int)
