@@ -1,0 +1,32 @@
+# Premissas da calibragem (python -m prismo.calibragem rodar --config config/calibragem.yaml).
+data_base: 2026-09-30
+semente: 42
+taxas:
+  min_carteira: 5.0e9          # R$, média dos últimos 12 meses
+  min_operacoes: 500           # média dos últimos 12 meses
+  permanencia_meses: {PF: 9, PJ: 12}      # tempo médio no estoque de inadimplência
+  sensibilidade_meses: [6, 9, 12, 15, 18]
+  min_companhias: 5            # por seção e trimestre, para a mediana da EDF
+  min_trimestres: 8            # datas comuns para estimar o fator da seção
+  limites_fator: [0.25, 4.0]   # só nas células que recebem o fator emprestado (permanência de 48 a 3 meses)
+escala:
+  niveis: 20
+  piso_pd: 0.0003
+  percentil_teto: 0.99
+  observacoes_encolhimento: 100
+  multiplicador_estagio2: 3.0
+  sensibilidade_estagio2: [2.0, 3.0, 5.0]
+satelites:
+  max_variaveis: 4
+  max_defasagem: 12
+  t_minimo: 1.645
+  meses_treino: 84
+  passo_validacao: 6
+regimes:
+  inicio: 2004-01
+  variaveis_indice: [atividade, desemprego_d12, cambio]
+  max_p: 3
+  encolhimento_var: 24         # observações equivalentes puxando o VAR do regime para o VAR agrupado
+  raio_maximo: 0.985
+  simulacoes: 5000
+  horizonte: 60
