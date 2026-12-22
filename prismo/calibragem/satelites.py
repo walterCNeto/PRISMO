@@ -1,0 +1,196 @@
+"""Modelos satélite: logit(PD mensal da célula) explicado por variáveis macro defasadas.
+
+Seleção progressiva pelo BIC entre todas as (variável, defasagem de 0 a 12), uma defasagem por variável e no máximo 4,
+só com sinais econômicos impostos. Depois, saem as variáveis com |t| Newey-West abaixo do mínimo. A validação refaz a
+seleção em cada origem de uma janela expansível e prevê os meses seguintes com o macro realizado (erro condicional).
+Modelo aceito: ao menos uma variável, todas com sinal e t suficientes, e erro fora da amostra menor que o da média histórica.
+Célula sem modelo aceito herda as inclinações do agregado do mesmo tipo de pessoa, com intercepto próprio.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+from statsmodels.tsa.stattools import adfuller
+
+from prismo.calibragem.config import Satelites
+from prismo.calibragem.conjunto import ConjuntoParametros
+from prismo.calibragem.estat import ep_media, logit, mqo_nw
+from prismo.calibragem.macro import SPREAD_MODALIDADE
+
+DEFASAGENS_NW = 12
+SINAIS = {"atividade": -1, "desemprego": 1, "selic_real": 1, "ipca": 1, "cambio": 1, "icbr": 1, "imoveis": -1, "spread": 1}
+# exportadores de commodities: câmbio e IC-Br em alta melhoram a receita
+COMMODITIES = {"cambio": -1, "icbr": -1}
+MIN_MESES = 96
+
+
+def sinais_da_celula(celula: str) -> dict[str, int]:
+    partes = celula.split("|")
+    if celula == "PF|Rural e agroindustrial" or (partes[0] == "PJ" and partes[1] and set(partes[1]) <= set("AB")):
+        return {**SINAIS, **COMMODITIES}
+    return dict(SINAIS)
+
+
+def coluna_spread(celula: str) -> str:
+    pessoa, nome = celula.split("|")[:2]
+    mod = f"{pessoa} - {nome}"
+    return f"spread_{mod}" if mod in SPREAD_MODALIDADE else f"spread_{pessoa}"
+
+
+def desenho(macro: pd.DataFrame, celula: str, max_def: int) -> tuple[pd.DataFrame, dict[str, int]]:
+    """Colunas 'variavel@defasagem' para todas as candidatas da célula."""
+    sinais = sinais_da_celula(celula)
+    fonte = {v: (coluna_spread(celula) if v == "spread" else v) for v in sinais}
+    return pd.DataFrame({f"{v}@{l}": macro[c].shift(l) for v, c in fonte.items() for l in range(max_def + 1)}), sinais
+
+
+def selecionar(y: np.ndarray, X: np.ndarray, var: np.ndarray, sinal: np.ndarray, max_var: int) -> list[int]:
+    """Índices das colunas escolhidas. `var`: variável de cada coluna; `sinal`: +1/-1 exigido."""
+    n = len(y)
+    dp = X.std(axis=0)
+    dp[dp == 0] = np.inf
+    Z, yc = (X - X.mean(axis=0)) / dp, y - y.mean()
+    G, c, syy = Z.T @ Z, Z.T @ yc, float(yc @ yc)
+    sel: list[int] = []
+    melhor = n * np.log(syy / n)
+    while len(sel) < max_var:
+        cand = np.flatnonzero(~np.isin(var, var[sel]))
+        if not len(cand):
+            break
+        # complemento de Schur: efeito de acrescentar cada candidata ao conjunto atual
+        if sel:
+            A = np.linalg.inv(G[np.ix_(sel, sel)])
+            P = A @ G[np.ix_(sel, cand)]
+            d = G[cand, cand] - np.einsum("ij,ij->j", G[np.ix_(sel, cand)], P)
+            b0 = A @ c[sel]
+            u = c[cand] - G[np.ix_(cand, sel)] @ b0
+        else:
+            P, b0 = np.zeros((0, len(cand))), np.zeros(0)
+            d, u = G[cand, cand].astype(float), c[cand]
+        ok = d > 1e-6 * n
+        beta = np.where(ok, u / np.where(ok, d, 1.0), 0.0)
+        outros = b0[:, None] - P * beta
+        ok &= beta * sinal[cand] > 0
+        if sel:
+            ok &= (outros * sinal[sel][:, None] > 0).all(axis=0)
+        sqr = syy - float(c[sel] @ b0) - beta * u if sel else syy - beta * u
+        bic = np.where(ok, n * np.log(np.maximum(sqr, 1e-12) / n) + (len(sel) + 1) * np.log(n), np.inf)
+        j = int(np.argmin(bic))
+        if not np.isfinite(bic[j]) or bic[j] >= melhor:
+            break
+        melhor = float(bic[j])
+        sel.append(int(cand[j]))
+    return sel
+
+
+def ajustar(y: pd.Series, X: pd.DataFrame, sinais: dict[str, int], cfg: Satelites, podar: bool = True) -> dict | None:
+    """Seleciona e estima; None quando nenhuma variável sobrevive."""
+    var = np.array([c.split("@")[0] for c in X.columns])
+    sg = np.array([sinais[v] for v in var])
+    Xa, ya = X.to_numpy(float), y.to_numpy(float)
+    sel = selecionar(ya, Xa, var, sg, cfg.max_variaveis)
+    while sel:
+        M = np.column_stack([np.ones(len(ya)), Xa[:, sel]])
+        r = mqo_nw(ya, M, DEFASAGENS_NW)
+        t = r["coef"][1:] / r["ep"][1:] * sg[sel]
+        if not podar or t.min() >= cfg.t_minimo:
+            return {**r, "colunas": [X.columns[j] for j in sel], "t": r["coef"][1:] / r["ep"][1:]}
+        sel.pop(int(np.argmin(t)))
+    return None
+
+
+def prever(modelo: dict | None, y_treino: pd.Series, X: pd.DataFrame) -> np.ndarray:
+    if modelo is None:
+        return np.full(len(X), y_treino.mean())
+    return modelo["coef"][0] + X[modelo["colunas"]].to_numpy(float) @ modelo["coef"][1:]
+
+
+def validar_fora(y: pd.Series, X: pd.DataFrame, sinais: dict[str, int], cfg: Satelites) -> dict:
+    """Janela expansível: REQM do modelo, da média histórica e do último valor observado."""
+    e, e_media, e_ult = [], [], []
+    for o in range(cfg.meses_treino, len(y), cfg.passo_validacao):
+        tr, te = slice(0, o), slice(o, min(o + cfg.passo_validacao, len(y)))
+        m = ajustar(y.iloc[tr], X.iloc[tr], sinais, cfg, podar=False)
+        real = y.iloc[te].to_numpy()
+        e.append(real - prever(m, y.iloc[tr], X.iloc[te]))
+        e_media.append(real - y.iloc[tr].mean())
+        e_ult.append(real - y.iloc[o - 1])
+    if not e:
+        return {"reqm_fora": np.nan, "reqm_media": np.nan, "reqm_ultimo": np.nan, "r2_fora": np.nan, "n_fora": 0}
+    q = lambda xs: float(np.sqrt(np.mean(np.concatenate(xs) ** 2)))  # noqa: E731
+    return {"reqm_fora": q(e), "reqm_media": q(e_media), "reqm_ultimo": q(e_ult), "r2_fora": 1 - (q(e) / q(e_media)) ** 2,
+            "n_fora": sum(map(len, e))}
+
+
+def calibrar_celula(celula: str, y: pd.Series, macro: pd.DataFrame, cfg: Satelites) -> dict:
+    """`y`: logit(PD mensal) indexado por mês. Devolve modelo, diagnósticos e aceitação."""
+    X, sinais = desenho(macro, celula, cfg.max_defasagem)
+    d = X.join(y.rename("y"), how="inner").dropna()
+    diag = {"celula": celula, "n": len(d), "aceito": False, "motivo": ""}
+    if len(d) < MIN_MESES:
+        return {"diag": diag | {"motivo": f"menos de {MIN_MESES} meses com macro completo"}, "modelo": None}
+    y, X = d.pop("y"), d
+    m = ajustar(y, X, sinais, cfg)
+    diag |= validar_fora(y, X, sinais, cfg) | {"inicio": str(y.index[0]), "fim": str(y.index[-1])}
+    if m is None:
+        return {"diag": diag | {"motivo": "nenhuma variável com sinal e t suficientes"}, "modelo": None}
+    e = m["residuo"]
+    diag |= {"r2": m["r2"], "r2_aj": m["r2_aj"], "reqm_dentro": float(np.sqrt(np.mean(e ** 2))),
+             "durbin_watson": float((np.diff(e) ** 2).sum() / (e @ e)), "p_adf_residuo": float(adfuller(e, regression="n")[1]),
+             "n_variaveis": len(m["colunas"])}
+    aceito = bool(diag["r2_fora"] > 0)
+    return {"diag": diag | {"aceito": aceito, "motivo": "" if aceito else "erro fora da amostra pior que a média histórica"},
+            "modelo": m, "media_y": float(y.mean()), "y": y, "X": X}
+
+
+def calibrar(cfg: Satelites, est: pd.DataFrame, macro: pd.DataFrame, conj: ConjuntoParametros) -> pd.DataFrame:
+    res = {}
+    for c, d in est.groupby("celula"):
+        taxa = d.set_index("mes").pd_mensal.sort_index().clip(1e-7, 1 - 1e-7)
+        y = pd.Series(logit(taxa), index=taxa.index)
+        res[c] = calibrar_celula(c, y, macro, cfg) | {"serie": y}
+    coefs, diags = [], []
+    for c, r in res.items():
+        pessoa = c.split("|")[0]
+        total = res[f"{pessoa}|TOTAL"]
+        m, origem = r["modelo"], "próprio"
+        if c.endswith("|TOTAL"):
+            if m is None:
+                raise ValueError(f"o agregado {c} não tem modelo com sinais corretos")
+            origem = "próprio" if r["diag"]["aceito"] else "agregado mantido apesar da validação"
+        elif not r["diag"]["aceito"]:
+            m, origem = total["modelo"], f"herdado de {pessoa}|TOTAL"
+        cols, coef, ep = m["colunas"], m["coef"].copy(), m["ep"].copy()
+        n = m["n"]
+        if origem.startswith("herdado"):
+            X, _ = desenho(macro, f"{pessoa}|TOTAL", cfg.max_defasagem)
+            z = r["serie"] - (X[cols] @ coef[1:])
+            z = z.dropna()
+            coef[0], ep[0], n = z.mean(), ep_media(z, DEFASAGENS_NW), len(z)
+        spread = coluna_spread(f"{pessoa}|TOTAL" if origem.startswith("herdado") else c)
+        for nome, b, s in zip(["constante", *cols], coef, ep):
+            v, _, l = nome.partition("@")
+            coefs.append({"celula": c, "variavel": v, "defasagem": int(l) if l else 0, "coeficiente": b, "erro_padrao": s,
+                          "t": b / s, "serie_macro": spread if v == "spread" else v, "origem": origem, "n": n})
+            conj.parametro("satelites", f"beta_{nome}", c, b, n, f"MQO em logit da PD mensal, Newey-West({DEFASAGENS_NW}); "
+                           f"{origem}", erro_padrao=s)
+        diags.append(r["diag"] | {"origem": origem})
+    co, di = pd.DataFrame(coefs), pd.DataFrame(diags)
+    conj.tabelas |= {"satelites_coeficientes": co, "satelites_diagnosticos": di}
+    conj.premissa("Satélites: sinais impostos (+ desemprego, Selic real, IPCA, câmbio, IC-Br e spread; - atividade e imóveis); "
+                  "em A, B e PF rural, câmbio e IC-Br entram com sinal negativo (receita de exportador).")
+    conj.premissa("Satélites: a validação fora da amostra é condicional ao macro realizado e compara com a média histórica; o "
+                  "último valor observado é reportado como segunda referência.")
+    conj.premissa("Macro com a última revisão das séries (sem vintages em tempo real) e sem defasagem de publicação.")
+    conj.premissa("A Res. CMN 4.966 (2025) mudou a baixa de ativos e pode ter elevado o estoque inadimplido; não há correção de "
+                  "quebra nas taxas nem nos satélites.")
+    return co
+
+
+def prever_pd(coefs: pd.DataFrame, macro: pd.DataFrame, celula: str) -> pd.Series:
+    """PD mensal prevista da célula para as linhas de `macro` (usa as defasagens dentro do próprio quadro)."""
+    c = coefs[coefs.celula == celula]
+    z = pd.Series(float(c[c.variavel == "constante"].coeficiente.iloc[0]), index=macro.index)
+    for r in c[c.variavel != "constante"].itertuples():
+        z = z + r.coeficiente * macro[r.serie_macro].shift(r.defasagem)
+    return 1 / (1 + np.exp(-z))
