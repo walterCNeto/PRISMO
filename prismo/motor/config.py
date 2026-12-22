@@ -1,0 +1,24 @@
+"""Premissas do motor (bloco opcional `motor` do YAML de rodada)."""
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class MotorConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    cenarios: int = Field(default=10000, gt=0)
+    modo: Literal["condicional", "exato"] = "condicional"
+    sensibilidade: Literal["padrao", "residual_cobertura", "elasticidade_encolhida", "varejo_basileia"] = "padrao"
+    fracao_sorteada: float = Field(default=0.05, ge=0, le=1) # maiores operações sorteadas também no modo condicional
+    ancora_focus: bool = True                        # trajetória macro média pelas medianas do Focus
+    bloco: int = Field(default=250, gt=0)            # cenários por bloco (memória)
+    pd_maxima: float = Field(default=0.95, gt=0, lt=1)
+    razao_pd_estagio2: float = Field(default=2.0, gt=1)      # aumento significativo de risco: PD atual / PD da origem
+    queda_niveis_estagio2: int = Field(default=3, ge=1)      # ou queda de níveis
+    ccf_ancora_sem_produto: float = Field(default=0.40, ge=0, le=1)
+    meses_baixa: int = Field(default=24, ge=21)              # baixa a prejuízo; aos 21 meses o piso já é 100% em toda carteira
+    workout_sem_garantia: int = Field(default=24, ge=1)      # prazo contábil da recuperação sem garantia
+    migracao_neutra: bool = True                             # sem a reversão à média da EDF das listadas
+    desvio_nucleo_migracao: float = Field(default=1.5, gt=0) # níveis, no alisamento da matriz de migração

@@ -8,6 +8,8 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from prismo.motor.config import MotorConfig
+
 
 class Concentracao(BaseModel):
     """Override da concentração do perfil, em % (números das notas explicativas do banco)."""
@@ -50,6 +52,7 @@ class RodadaConfig(BaseModel):
     n_operacoes_hipoteticas: int = Field(default=20000, gt=0)
     concentracao: Concentracao = Field(default_factory=Concentracao)
     estagios: Estagios | None = None
+    motor: MotorConfig = Field(default_factory=MotorConfig)
 
     @field_validator("cnpj_banco", mode="before")
     @classmethod
