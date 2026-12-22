@@ -240,7 +240,7 @@ def p(x) -> str:
 
 
 def tab(df: pd.DataFrame) -> str:
-    cel = lambda v: n(v) if isinstance(v, (float, np.floating)) else str(v)  # noqa: E731
+    cel = lambda v: n(v) if isinstance(v, (float, np.floating)) else str(v).replace("|", " · ")  # noqa: E731
     linhas = ["| " + " | ".join(df.columns) + " |", "|" + "---|" * df.shape[1]]
     return "\n".join(linhas + ["| " + " | ".join(map(cel, r)) + " |" for r in df.itertuples(index=False)])
 
