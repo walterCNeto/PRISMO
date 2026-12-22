@@ -69,7 +69,12 @@ lgd:                           # premissas: [central, mínimo, máximo]; não h�
     Pequeno: [0.65, 0.50, 0.80]
     Médio: [0.55, 0.40, 0.70]
     Grande: [0.45, 0.30, 0.60]
-  premio_desconto: [0.03, 0.0, 0.06]   # sobre a Selic nominal da trajetória
+  recessao:                    # execução na recessão, premissas [central, mínimo, máximo]
+    venda_forcada: [0.10, 0.05, 0.20]  # perda adicional do valor de venda no regime de crise (imóvel, veículo, equipamento)
+    haircut_pd: [0.10, 0.0, 0.25]      # elasticidade do valor de venda à PD agregada
+    workout_crise: [0.25, 0.0, 0.50]   # alongamento do prazo no regime de crise
+    workout_pd: [0.50, 0.0, 1.0]       # elasticidade do prazo à PD agregada (congestionamento)
+  premio_desconto: [0.03, 0.0, 0.06]   # sobre a Selic real da trajetória
   mes_default: 24              # segundo ano do cenário: as defasagens dos satélites chegam a 12 meses
   simulacoes: 4000
   meses_evento_debenture: 36

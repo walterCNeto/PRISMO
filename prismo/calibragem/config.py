@@ -102,7 +102,16 @@ class Garantia(_Bloco):
     residual: float = 0.0          # fração da recuperação sem garantia obtida sobre a parte descoberta
 
 
+class Recessao(_Bloco):
+    """Efeito do regime e da PD agregada na execução da garantia; faixas [central, mínimo, máximo]."""
+    venda_forcada: list[float] = [0.10, 0.05, 0.20]      # perda adicional do valor de venda no regime de crise
+    haircut_pd: list[float] = [0.10, 0.0, 0.25]          # elasticidade do valor de venda à PD agregada
+    workout_crise: list[float] = [0.25, 0.0, 0.50]       # alongamento do prazo no regime de crise
+    workout_pd: list[float] = [0.50, 0.0, 1.0]           # elasticidade do prazo à PD agregada
+
+
 class Lgd(_Bloco):
+    recessao: Recessao = Recessao()
     garantias: dict[str, Garantia] = {}
     sem_garantia: dict[str, list[float]] = {}
     premio_desconto: list[float] = [0.03, 0.0, 0.06]

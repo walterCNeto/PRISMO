@@ -105,3 +105,52 @@ def test_correlacao_dos_erros_e_cobertura_simulada():
     s = pd.Series(1.2, index=cel)
     a, d = (fr.simular_cobertura(e, s, C, pd.Series(1., index=cel), 2000, k) for k in (1, 1))
     assert a.equals(d) and np.allclose(a.cobertura_simulada, 1) and (a.cobertura_agregada > .9).all()
+
+
+# ------------------------------------------------------------------ Parte 3
+def _cenarios(n=4, T=100, pd_crise=.06):
+    from prismo.calibragem import lgd as L
+    cam = {c: {"desconto": np.full((n, T), .05), "indices": {k: np.zeros((n, T)) for k in L.INDICE.values()}} for c in ("base", "crise")}
+    return cam, {"base": {"PF": .04, "PJ": .04, "total": .04, "crise": 0.}, "crise": {"PF": pd_crise, "PJ": pd_crise, "total": pd_crise, "crise": 1.}}
+
+
+def _cfg_lgd():
+    from prismo.calibragem.config import carregar
+    from prismo.coleta.comum import RAIZ
+    return carregar(RAIZ / "config" / "calibragem.yaml").lgd
+
+
+def test_lgd_de_recessao_sobe_com_a_pd_e_com_o_regime():
+    from prismo.calibragem import lgd as L
+    cfg = _cfg_lgd()
+    for tipo in cfg.garantias:
+        v = []
+        for p in (.04, .05, .08, .15):
+            cam, pds = _cenarios(pd_crise=p)
+            pds["crise"]["crise"] = 0.
+            v.append(L.calcular(cfg, cam, pds, tipo, "crise", None)[0])
+        base = L.calcular(cfg, cam, pds, tipo, "base", None)[0]
+        assert v[0] == pytest.approx(base) and (np.diff(v) > 0).all() and 0 <= v[0] and v[-1] <= 1, tipo
+    cam, pds = _cenarios(pd_crise=.04)   # só o regime muda
+    for tipo in L.INDICE:
+        assert L.calcular(cfg, cam, pds, tipo, "crise", None)[0] > L.calcular(cfg, cam, pds, tipo, "base", None)[0]
+
+
+def test_lgd_nao_cai_quando_a_garantia_sobe_na_crise():
+    """Piso de consistência: mesmo com o preço da garantia em alta no cenário, a LGD segue a PD."""
+    from prismo.calibragem import lgd as L
+    cfg = _cfg_lgd()
+    cam, pds = _cenarios()
+    cam["crise"]["indices"] = {k: np.full((4, 100), .5) for k in L.INDICE.values()}
+    for tipo in L.INDICE:
+        base, sem, com = (L.calcular(cfg, cam, pds, tipo, c, None, consistencia=k)[0] for c, k in (("base", True), ("crise", False), ("crise", True)))
+        assert sem < base < com
+
+
+def test_indices_de_garantia_sao_reais():
+    from prismo.calibragem import lgd as L
+    ponte = pd.DataFrame({"termo": ["constante", "ipca", "cambio"], "coeficiente": [0., 1., 0.]})
+    v = ["imoveis", "ipca", "cambio"]
+    a, b = (L.indices(np.broadcast_to([2., i, 0.], (1, 24, 3)), v, ponte) for i in (3., 12.))
+    assert all(np.allclose(a[k], b[k]) for k in a)      # inflação maior não valoriza a garantia
+    assert a["imovel"][0, 11] == pytest.approx(.02)

@@ -66,6 +66,16 @@ def test_cobertura_condicional_atinge_o_alvo(conj):
 
 
 @tem_conjunto
+def test_aceite_da_lgd_de_recessao(conj):
+    """Parte 3 da 3c: LGD no pior regime de crédito acima da base, exceto aplicação financeira."""
+    t = conj.tabelas["lgd"]
+    d = t[t.tipo_garantia != "APLICACAO_FINANCEIRA"]
+    assert (d.lgd_crise > d.lgd_base).all() and (d.lgd_icaap > d.lgd_base).all() and (t.lgd_crise >= t.lgd_base).all()
+    assert t[["lgd_base", "lgd_crise", "lgd_icaap"]].stack().between(0, 1).all()
+    assert conj.tabelas["lgd_checagem_debentures"].dentro_do_intervalo_base.all()
+
+
+@tem_conjunto
 def test_satelites_com_sinal_e_ate_quatro_variaveis(conj):
     from prismo.calibragem.satelites import sinais_da_celula
     c = conj.tabelas["satelites_coeficientes"]
