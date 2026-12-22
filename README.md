@@ -2,7 +2,7 @@
 
 Motor de VaR de crédito (PF e PJ, horizonte de 1 a 5 anos) calibrado apenas com dados públicos de mercado, aplicável a bancos dos segmentos S1–S5. O banco fornece uma base interna em layout fixo e o PRISMO gera um relatório em PDF.
 
-**Estado atual (S3c):** configuração, layout, validador, gerador de base hipotética, coleta (inclusive CVM, companhias canceladas e eventos de default), perfil real do banco e calibragem de PD, escala, satélites macro, regimes, correlações, LGD e CCF, com validação da EDF. Os regimes são orientados a crédito, a PD dos satélites é a média condicional ao macro e a LGD tem versão de recessão. O motor ainda não existe.
+**Estado atual (S4a):** configuração, layout, validador, gerador de base hipotética, coleta (inclusive CVM, companhias canceladas e eventos de default), perfil real do banco e calibragem de PD, escala, satélites macro, regimes, correlações, LGD e CCF, com validação da EDF. Os regimes são orientados a crédito, a PD dos satélites é a média condicional ao macro e a LGD tem versão de recessão. O núcleo do motor simula perdas econômicas e contábeis de 1 a 5 anos (seção Motor); importance sampling, ponto de sela, benchmarks e relatório final ainda não existem.
 
 > **Aviso:** dados internos reais **nunca** entram no repositório (`dados/internos/` é ignorada pelo git). Bases geradas pelo PRISMO são **hipotéticas** e não representam nenhum banco real; os perfis em `prismo/base/perfis_exemplo/` são fictícios.
 
@@ -110,6 +110,28 @@ de sensibilidade, lidos por `regimes.carregar_variante`), `cenarios_icaap`, `lgd
 | `regimes.py` | índice de estresse, Markov switching, VAR por regime e simulador com âncora no Focus |
 
 Depois de publicar uma escala nova, regenere as bases hipotéticas (`scripts/prova_real.py`).
+
+## Motor
+
+```
+python -m prismo.motor rodar --config config/exemplo.yaml --base <arquivo> [--cenario icaap_base|icaap_estresse|ngfs_<nome>] [--modo exato|condicional]
+python -m prismo.motor.validacao --config config/exemplo.yaml --base <arquivo> --cnpj <raiz>
+```
+
+Outras opções de `rodar`: `--cnpj` (troca o banco do config; nome e segmento vêm do perfil), `--visao mercado|interna` (sem ela, as duas quando há `escala_rating`), `--evolucao constante|runoff`, `--horizonte`, `--cenarios` e `--sensibilidade padrao|residual_cobertura|elasticidade_encolhida|varejo_basileia`. A data-base do config tem de ser a do conjunto de parâmetros. Uma rodada de 5 anos já traz as medidas de 1 a 5 anos.
+
+| Arquivo | Conteúdo |
+|---|---|
+| `preparacao.py` | célula, PD inicial por visão, deslocamento de logit, cronograma, pisos e preços por nível |
+| `simulacao.py` | trajetórias macro (Sobol embaralhado), fatores residuais, PD da célula, LGD do mês |
+| `nucleo.py` | perdas por cenário em numba, modos condicional e exato |
+| `migracao.py` | matriz de migração em P01–P20 e limiares |
+| `perdas.py`, `relatorio.py` | distribuições, VaR, ES, capital e resumo |
+| `validacao.py` | testes do núcleo por banco |
+
+Saída em `saida/motor/<cnpj>_<data_base>/` (fora do repositório): `medidas_*.csv`, `distribuicao_*.parquet` (uma linha por cenário e horizonte), `carteira_*.parquet`, `rodada_*.json`, `premissas.json` e `resumo.md`. As premissas estão em `prismo/motor/relatorio.py` e os parâmetros em `prismo/motor/config.py` (bloco `motor` do config).
+
+O modo exato sorteia cada operação. O condicional soma os valores esperados dados o macro e os fatores e aproxima a parte idiossincrática pela normal; as 5% maiores operações são sorteadas também nele, porque sem isso o percentil 99,9% de 1 ano ficava até 11,8% abaixo do exato numa base de 5.000 operações. Tolerâncias do teste entre os modos: 2% na mediana, 3% em 90% e 95%, 4% em 99%, 5% em 99,5% e 8% em 99,9% (duas rodadas exatas de 10.000 cenários diferem em até 5% no 99,9%).
 
 ## Coleta de mercado
 

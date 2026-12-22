@@ -1,0 +1,72 @@
+"""Motor (sessão 4a): peças, com dados sintéticos."""
+import numpy as np
+import pandas as pd
+import pytest
+from scipy.special import ndtr, ndtri
+
+from prismo.motor import migracao, nucleo, perdas, preparacao, simulacao
+
+NIV = pd.DataFrame({"nivel": [f"P{i:02d}" for i in range(1, 21)] + ["D"], "pd_12m": [*np.geomspace(.0003, .18, 20), 1.]})
+
+
+def test_normal_do_nucleo():
+    x, p = np.linspace(-8, 8, 201), np.r_[1e-9, np.linspace(1e-6, 1 - 1e-6, 301)]
+    assert np.allclose([nucleo.cdf(v) for v in x], ndtr(x), atol=1e-12)
+    assert np.allclose([nucleo.ppf(v) for v in p], ndtri(p), rtol=1e-7, atol=1e-7)
+
+
+def test_cronograma_por_tipo():
+    B = preparacao.cronograma([100.] * 4, [.12] * 4, [24] * 4, ["PRICE", "SAC", "BULLET", "ROTATIVO"], 30)
+    assert np.allclose(B[:, 0], 100) and (B[:, 24:] == 0).all() and (np.diff(B, axis=1) <= 1e-9).all()
+    r = 1.12 ** (1 / 12)
+    pmt = B[0, :24] * r - B[0, 1:25]
+    assert np.allclose(pmt, pmt[0]) and np.allclose(np.diff(B[1, :25]), -100 / 24) and (B[2:, :24] == 100).all()
+
+
+def test_migracao_neutra_e_limiares():
+    rng, linhas = np.random.default_rng(0), []
+    for c in range(60):
+        x = rng.normal(-4.5, 1)
+        for t in pd.date_range("2015-03-31", periods=24, freq="Q"):
+            x = -4.5 + .9 * (x + 4.5) + rng.normal(0, .3)
+            linhas.append((c, t, np.exp(x), True))
+    e = pd.DataFrame(linhas, columns=["cnpj_raiz", "data", "edf", "usar"])
+    M = migracao.matriz_base(e, NIV, 1.5)
+    assert np.allclose(M.sum(axis=1), 1) and (M >= 0).all()
+    C, p = migracao.limiares(M), NIV.pd_12m.to_numpy()[:20]
+    N = migracao.neutralizar(C, p)
+    Q = -np.diff(np.column_stack([np.ones(20), ndtr(N), np.zeros(20)]), axis=1)
+    assert np.allclose((Q @ p)[1:19], p[1:19], rtol=1e-6) and Q[19, 19] == pytest.approx(1)
+    S = np.zeros((2, 20, 20))
+    nucleo.matrizes(N, np.array([0., 0.]), np.array([[0., 1.], [-.8, 1.1]]), S)      # sem choque: a própria matriz; fator ruim: PD esperada maior
+    assert np.allclose(S[0], Q, atol=1e-9) and np.allclose(S.sum(axis=2), 1) and ((S[1] @ p)[1:19] > p[1:19]).all()
+
+
+def test_medidas_e_referencia_de_vasicek():
+    z = ndtri((np.arange(200000) + .5) / 200000)
+    m = perdas.medidas(z, .99)
+    assert m["var"] == pytest.approx(ndtri(.99), abs=1e-3) and m["es"] == pytest.approx(2.6652, abs=5e-3) and m["capital"] == pytest.approx(m["var"] - m["perda_esperada"])
+    assert m["var_ic_inf"] < m["var"] < m["var_ic_sup"]
+    x = ndtr((ndtri(.02) - np.sqrt(.15) * z) / np.sqrt(.85))
+    assert x.mean() == pytest.approx(.02, rel=1e-3) and np.quantile(x, .999) == pytest.approx(perdas.quantil_vasicek(.02, .15, .999), rel=1e-2)
+
+
+def test_sobol_reprodutivel_e_uniforme():
+    a, b, c = (simulacao.sobol(1024, 50, s) for s in (1, 1, 2))
+    assert np.array_equal(a, b) and not np.array_equal(a, c) and np.allclose(a.mean(axis=0), .5, atol=.01)
+
+
+def test_pd_do_ano():
+    a, f = simulacao.pd_do_ano(np.full((3, 2, 24), np.log(.01 / .99)), 2)
+    assert a.shape == (3, 2, 2) and np.allclose(a, 1 - .99 ** 12) and np.allclose(f, a)
+
+
+def test_visao_de_mercado_preserva_media_e_ordem():
+    rng = np.random.default_rng(0)
+    q, w, c = np.exp(rng.normal(-4, 1, 300)), rng.lognormal(0, 1, 300), np.repeat(["a", "b", "c"], 100)
+    alvo = np.repeat([.02, .1, .4], 100)
+    d = preparacao._nivel_mercado(q, alvo, w, c)
+    p = 1 / (1 + np.exp(-(np.log(alvo / (1 - alvo)) + d)))
+    for k in "abc":
+        i = c == k
+        assert np.average(p[i], weights=w[i]) == pytest.approx(alvo[i][0], rel=1e-8) and (np.argsort(p[i]) == np.argsort(q[i])).all()
