@@ -1,10 +1,10 @@
 aah,pd_implicita,nivel,origem
-AA,0.000500,P02,provisória (trocada pela calibragem)
-A,0.002000,P07,provisória (trocada pela calibragem)
-B,0.005000,P09,provisória (trocada pela calibragem)
-C,0.015000,P12,provisória (trocada pela calibragem)
-D,0.040000,P15,provisória (trocada pela calibragem)
-E,0.080000,P17,provisória (trocada pela calibragem)
-F,0.120000,P19,provisória (trocada pela calibragem)
-G,0.160000,P19,provisória (trocada pela calibragem)
-H,0.200000,P20,provisória (trocada pela calibragem)
+AA,0.009804,P12,calibragem 2026-09-30
+A,0.026792,P15,calibragem 2026-09-30
+B,0.057965,P17,calibragem 2026-09-30
+C,0.092772,P18,calibragem 2026-09-30
+D,0.115552,P19,calibragem 2026-09-30
+E,0.129023,P19,calibragem 2026-09-30
+F,0.139268,P19,calibragem 2026-09-30
+G,0.299158,P20,calibragem 2026-09-30
+H,0.958944,P20,calibragem 2026-09-30

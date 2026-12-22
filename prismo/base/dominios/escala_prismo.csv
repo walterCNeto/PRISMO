@@ -1,22 +1,22 @@
 nivel,pd_12m,origem
-P01,0.000300,provisória (log-espaçada; trocada pela calibragem)
-P02,0.000422,provisória (log-espaçada; trocada pela calibragem)
-P03,0.000595,provisória (log-espaçada; trocada pela calibragem)
-P04,0.000838,provisória (log-espaçada; trocada pela calibragem)
-P05,0.001179,provisória (log-espaçada; trocada pela calibragem)
-P06,0.001661,provisória (log-espaçada; trocada pela calibragem)
-P07,0.002338,provisória (log-espaçada; trocada pela calibragem)
-P08,0.003292,provisória (log-espaçada; trocada pela calibragem)
-P09,0.004636,provisória (log-espaçada; trocada pela calibragem)
-P10,0.006528,provisória (log-espaçada; trocada pela calibragem)
-P11,0.009192,provisória (log-espaçada; trocada pela calibragem)
-P12,0.012942,provisória (log-espaçada; trocada pela calibragem)
-P13,0.018224,provisória (log-espaçada; trocada pela calibragem)
-P14,0.025661,provisória (log-espaçada; trocada pela calibragem)
-P15,0.036132,provisória (log-espaçada; trocada pela calibragem)
-P16,0.050877,provisória (log-espaçada; trocada pela calibragem)
-P17,0.071639,provisória (log-espaçada; trocada pela calibragem)
-P18,0.100873,provisória (log-espaçada; trocada pela calibragem)
-P19,0.142038,provisória (log-espaçada; trocada pela calibragem)
-P20,0.200000,provisória (log-espaçada; trocada pela calibragem)
-D,1.000000,default
+P01,0.000300,calibragem 2026-09-30
+P02,0.000353,calibragem 2026-09-30
+P03,0.000487,calibragem 2026-09-30
+P04,0.000728,calibragem 2026-09-30
+P05,0.001036,calibragem 2026-09-30
+P06,0.001455,calibragem 2026-09-30
+P07,0.002026,calibragem 2026-09-30
+P08,0.002871,calibragem 2026-09-30
+P09,0.003999,calibragem 2026-09-30
+P10,0.005520,calibragem 2026-09-30
+P11,0.007632,calibragem 2026-09-30
+P12,0.010656,calibragem 2026-09-30
+P13,0.014717,calibragem 2026-09-30
+P14,0.020330,calibragem 2026-09-30
+P15,0.028095,calibragem 2026-09-30
+P16,0.038482,calibragem 2026-09-30
+P17,0.054369,calibragem 2026-09-30
+P18,0.078688,calibragem 2026-09-30
+P19,0.116393,calibragem 2026-09-30
+P20,0.176513,calibragem 2026-09-30
+D,1.000000,calibragem 2026-09-30
