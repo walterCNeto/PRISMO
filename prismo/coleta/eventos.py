@@ -28,11 +28,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from prismo.coleta import cvm
+from prismo.coleta import cvm, sinais
 from prismo.coleta.comum import Contexto, ErroColeta, log
 
 FONTE = "eventos"
-ARQUIVOS_KMV = ["saida/historico/defaults.csv", "saida/historico/eventos_credito.csv"]
+ARQUIVOS_KMV = ["saida/historico/defaults.csv", "saida/historico/eventos_credito.csv",
+                *sinais.ARQUIVOS_KMV]
 INICIO_RELATORIO = 2004
 EPISODIO = pd.Timedelta(days=730)
 ANO_ANTES = pd.Timedelta(days=365)
@@ -205,6 +206,8 @@ def coletar(ctx: Contexto, snap: Path | None) -> tuple[pd.DataFrame, list[str]]:
         avisos.append(f"EDF indisponível: {exc}")
         edf = pd.DataFrame(columns=["data", "cnpj_raiz", "edf", "tipo_edf", "usar"]).astype({"usar": bool})
     d = ligar_edf(d, edf)
+    if snap is not None:
+        d = sinais.enriquecer(d, snap)
     data = f"{d.data.max():%Y-%m-%d}"
     ctx.salvar(d, FONTE, "default", cvm.BASE, data)
     destino = ctx.caminho(FONTE, "default").with_suffix(".csv")
