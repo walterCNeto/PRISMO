@@ -384,8 +384,9 @@ def estimar_credito(cfg: Regimes, macro: pd.DataFrame, semente: int, coefs: pd.D
     """O mesmo que `estimar`, com o índice de crédito, 2 a 4 regimes e o critério de aceite."""
     y, cargas = indice_credito.indice(macro, coefs, pd_celula, cfg.inicio, cfg.lambda_hp)
     w = indice_credito.pesos_celulas(pd_celula)
-    prevista = indice_credito.pd_agregada(coefs, w, indice_credito._completar_spreads(macro))
     observada = pd_observada(pd_mensal)
+    prevista = indice_credito.pd_agregada(coefs, w, indice_credito._completar_spreads(macro))
+    prevista = prevista.where(prevista.index >= observada.index[0])  # antes disso os satélites extrapolam (juro secular mais alto)
     modelos = paralelo.mapear(ajustar_markov, [(y, k, semente) for k in (2, 3, 4)])
     linhas = []
     for m in modelos:
@@ -598,6 +599,8 @@ def calibrar(cfg: Regimes, macro: pd.DataFrame, conj: ConjuntoParametros, focus_
         conj.premissa("Regimes: a transformação do índice e o número de regimes foram escolhidos para o pior regime cumprir o critério de aceite "
                       "(PD agregada mais alta, desemprego e spread em alta, atividade em queda, 2015-16 incluído); cumprir o critério não é teste "
                       "independente. O 4º regime só entraria se isolasse o choque com estímulo de 2020.")
+        conj.premissa(f"Regimes: a PD agregada implícita por regime usa só os meses com PD observada (desde {e['observada'].index[0]}); antes "
+                      "disso os satélites extrapolam para um juro real secularmente mais alto.")
         conj.premissa("Regimes: 2008-09 e 2020 deixam de ser crise de crédito, porque o estímulo segurou a PD; o VaR nas variantes por "
                       "componente principal cobre essa leitura.")
         conj.premissa(f"VAR do índice de crédito: encolhido com peso de {cfg.encolhimento_var_credito:g} observações e com intercepto que leva à "

@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from prismo.calibragem import (ccf, cenarios, conjunto, correlacao_filme, correlacao_pj, escala, fator_especifico, lgd, macro, pd_mercado, quebra, regimes,
+from prismo.calibragem import (ccf, cenarios, conjunto, correlacao_filme, correlacao_pj, escala, fator_especifico, fator_residual, lgd, macro, pd_mercado, quebra, regimes,
                                relatorio, satelites, taxas_default, validacao, visao)
 from prismo.calibragem.config import CalibragemConfig, carregar
 from prismo.coleta import focus, ifdata
@@ -50,12 +50,12 @@ def _mercado(ctx: Contexto, conj: conjunto.ConjuntoParametros) -> pd.DataFrame:
     return edf
 
 
-SEM_CORRECAO = "_sem_correcao"
+SEM_CORRECAO, SALTO_ESTIMADO = "_sem_correcao", "_salto_estimado"
 
 
 def _taxas_e_satelites(ctx: Contexto, cfg: CalibragemConfig, edf: pd.DataFrame, m: pd.DataFrame,
                        conj: conjunto.ConjuntoParametros) -> pd.DataFrame:
-    """Taxas e satélites nas duas versões: sem e com a correção da quebra de 2025 (padrão)."""
+    """Taxas e satélites em três versões: sem correção da quebra de 2025, com o salto estimado e com a correção padrão."""
     bruto = conjunto.ConjuntoParametros(conj.data_base, conj.semente)
     est0 = taxas_default.calibrar(ctx, cfg.taxas, edf, bruto)
     satelites.calibrar(cfg.satelites, est0, m, bruto)
@@ -64,6 +64,10 @@ def _taxas_e_satelites(ctx: Contexto, cfg: CalibragemConfig, edf: pd.DataFrame, 
     quebra.registrar(testes, cfg.quebra, conj)
     satelites.calibrar(cfg.satelites, est, m, conj)
     conj.anexar(bruto, SEM_CORRECAO, ["pd_celula", "pd_celula_mensal", "fatores", "satelites_coeficientes", "satelites_diagnosticos"])
+    outra = conjunto.ConjuntoParametros(conj.data_base, conj.semente)
+    est1 = taxas_default.calibrar(ctx, cfg.taxas, edf, outra, (testes.assign(correcao_logit=testes.delta_logit), est0, cfg.quebra.mes))
+    satelites.calibrar(cfg.satelites, est1, m, outra)
+    conj.anexar(outra, SALTO_ESTIMADO, ["pd_celula", "pd_celula_mensal", "fatores", "satelites_coeficientes", "satelites_diagnosticos"])
     tc, det = satelites.teste_condicional(cfg.satelites, est, m)
     conj.tabelas |= {"teste_condicional": tc, "teste_condicional_mensal": det,
                      "teste_condicional_resumo": satelites.resumo_condicional(tc)}
@@ -111,6 +115,7 @@ def calibrar(cfg: CalibragemConfig, ctx: Contexto | None = None, raiz: Path | No
     reg = regimes.calibrar(cfg.regimes, m, conj, foc, macro._mensal(sgs, macro.CAMBIO, pd.Timestamp(cfg.data_base)), apoio)
     correlacao_pj.calibrar(ctx, cfg.correlacao_pj, m, reg, conj)
     correlacao_filme.calibrar(cfg.correlacao_filme, est, m, reg, conj)
+    fator_residual.calibrar(cfg.fator_residual, conj)
     cenarios.calibrar(ctx, cfg.regimes, reg, sgs, conj)
     lgd.calibrar(ctx, cfg.lgd, m, reg, sgs, conj)
     ccf.calibrar(cfg.ccf, conj)

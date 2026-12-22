@@ -76,7 +76,7 @@ def test_correcao_da_quebra_refaz_agregados():
     s = pd.concat([pd.DataFrame({"tipo_pessoa": "PF", "celula": c, "mes": meses, "carteira_ativa": a, "carteira_inadimplida": i,
                                  "n_operacoes": 1., "taxa": i / a}) for c, a, i in (("PF|X", 100., 5.), ("PF|Y", 100., 3.),
                                                                                      ("PF|TOTAL", 200., 8.))], ignore_index=True)
-    q = pd.DataFrame({"celula": ["PF|X", "PF|Y"], "significativa": [True, False], "delta_logit": [.5, .5]})
+    q = pd.DataFrame({"celula": ["PF|X", "PF|Y"], "significativa": [True, False], "correcao_logit": [.5, .5]})
     r = td.aplicar_quebra(s, q, s.taxa / 12, "2025-01").set_index(["celula", "mes"]).carteira_inadimplida.unstack()
     antes, depois = meses[1], meses[2]
     assert r.loc["PF|X", antes] == 5 and r.loc["PF|X", depois] < 5 * .65 and r.loc["PF|Y", depois] == 3

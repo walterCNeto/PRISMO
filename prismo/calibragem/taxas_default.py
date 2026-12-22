@@ -67,7 +67,7 @@ def ler_atraso(ctx: Contexto, data_base) -> pd.DataFrame:
 def aplicar_quebra(s: pd.DataFrame, quebra: pd.DataFrame, pd_col: pd.Series, mes: str) -> pd.DataFrame:
     """Taxas de estoque na base anterior a `mes`, nas células com quebra significativa. `pd_col`: PD mensal sem correção,
     alinhada a `s`. A inadimplida é reescalada e os agregados são refeitos."""
-    q = quebra[quebra.significativa & ~quebra.celula.str.endswith("|TOTAL")].set_index("celula").delta_logit
+    q = quebra[quebra.significativa & ~quebra.celula.str.endswith("|TOTAL")].set_index("celula").correcao_logit
     s = s.copy()
     delta = s.celula.map(q).fillna(0.0).where(s.mes >= pd.Period(mes, "M"), 0.0).to_numpy()
     p = pd_col.clip(1e-7, 1 - 1e-7).to_numpy()

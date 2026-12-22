@@ -64,3 +64,44 @@ def test_criterio_de_aceite():
     assert all(ic.aceite(m, prob).values())
     assert not ic.aceite(m.assign(pd_prevista=[5., 3.]), prob)["pd_mais_alta"]
     assert not ic.aceite(m, prob.assign(crise=0.))["inclui_2015_16"]
+
+
+# ------------------------------------------------------------------ Parte 2
+def _erros(rng, celulas=30, desvio=.4, comum=.5):
+    linhas = []
+    for j, ano in (("2015-2016", 2015), ("2020-2021", 2020)):
+        meses = pd.period_range(f"{ano}-01", periods=24, freq="M").astype(str)
+        g = rng.normal()
+        for c in range(celulas):
+            e = desvio * (np.sqrt(comum) * g + np.sqrt(1 - comum) * rng.normal()) + rng.normal(0, .05, 24)
+            linhas.append(pd.DataFrame({"celula": f"{'PF' if c < 10 else 'PJ'}|{c}", "janela": j, "mes": meses, "erro": e, "previsto": -1.8}))
+    return pd.concat(linhas, ignore_index=True).assign(pessoa=lambda d: d.celula.str[:2])
+
+
+def test_multiplicador_e_o_menor_que_atinge_a_cobertura():
+    from prismo.calibragem import fator_residual as fr
+    e = _erros(np.random.default_rng(3))
+    s, lam = fr.encolher(np.sqrt((e.erro ** 2).groupby(e.celula).mean()), 4)
+    k = fr.multiplicador(e, s, .95)
+    assert 0 <= lam <= 1 and fr.cobertura(e, k * s).min() >= .95
+    assert k == pytest.approx(1, abs=1e-6) or fr.cobertura(e, .999 * k * s).min() < .95
+    assert fr.multiplicador(e, s, .99) >= k
+
+
+def test_encolhimento_aproxima_da_media_do_grupo():
+    from prismo.calibragem import fator_residual as fr
+    s = pd.Series([.1, .2, .4, 3.])
+    r, lam = fr.encolher(s, 4)
+    m = np.log(s).mean()
+    assert 0 < lam < 1 and (np.abs(np.log(r) - m) < np.abs(np.log(s) - m)).all() and r.is_monotonic_increasing
+
+
+def test_correlacao_dos_erros_e_cobertura_simulada():
+    from prismo.calibragem import fator_residual as fr
+    e = _erros(np.random.default_rng(3))
+    cel = [*e.celula.unique(), "PJ|sem teste"]
+    C, b = fr.correlacao_erros(e, cel, 4)
+    assert np.linalg.eigvalsh(C).min() > 0 and np.allclose(np.diag(C), 1) and len(b) == 3 and C.loc["PJ|sem teste", "PJ|11"] > 0
+    s = pd.Series(1.2, index=cel)
+    a, d = (fr.simular_cobertura(e, s, C, pd.Series(1., index=cel), 2000, k) for k in (1, 1))
+    assert a.equals(d) and np.allclose(a.cobertura_simulada, 1) and (a.cobertura_agregada > .9).all()

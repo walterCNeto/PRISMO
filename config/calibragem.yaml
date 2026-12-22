@@ -21,6 +21,7 @@ escala:
   min_companhias_dispersao: 5  # por seção e trimestre, para o desvio do log da EDF
 quebra:                        # Res. CMN 4.966: quebra de nível nas taxas de estoque
   mes: "2025-01"
+  correcao: local              # salto médio de 3 meses em torno de 01/2025; "estimada" (coeficiente da indicadora) fica de sensibilidade
   significancia: 0.05
   min_antes: 48
   min_depois: 12
@@ -48,6 +49,10 @@ correlacao_pj:
 correlacao_filme:
   piso_pd: 0.0003              # PD anual mínima no probit
   simulacoes: 500              # checagem: macro simulado + fator residual = correlação total
+fator_residual:                # erro dos testes condicionais como risco sistêmico
+  cobertura: 0.95              # média das células, em 2015-16 e em 2020-21
+  piso_pd: 0.0003
+  simulacoes: 5000
 lgd:                           # premissas: [central, mínimo, máximo]; não há dado público de recuperação por operação
   garantias:
     IMOVEL: {haircut: [0.30, 0.20, 0.40], custo: [0.07, 0.04, 0.10], workout: [18, 12, 30], residual: 0.0}

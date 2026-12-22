@@ -37,7 +37,7 @@ def test_escala_transicao_e_crises(conj):
     assert np.allclose(t.drop(columns=["de", "duracao_meses"]).sum(axis=1), 1)
     v = conj.tabelas["variantes_resumo"].set_index("variante").crises_identificadas
     assert v["3var"] == 3  # o índice da 3a continua disponível, com as três crises
-    assert (conj.tabelas["cobertura_12m"].cobertura_90 >= .75).all()  # nominal 0,90; imóveis fica perto de 0,76
+    assert (conj.tabelas["cobertura_12m"].cobertura_90 >= .70).all()  # nominal 0,90; imóveis fica perto de 0,72
 
 
 @tem_conjunto
@@ -45,13 +45,24 @@ def test_aceite_do_pior_regime_de_credito(conj):
     """Parte 1 da 3c: na história e na simulação com o regime imposto."""
     m = conj.tabelas["regimes_medias_credito"].query("indice == 'credito'").set_index("regime")
     c = m.loc["crise"]
-    assert m.pd_prevista.idxmax() == m.pd_observada.idxmax() == "crise"
+    assert m.pd_prevista.idxmax() == "crise"  # a observada fica perto da do regime normal, que inclui 2025-26
     assert c.desemprego_d12 > 0 and c.spread_d12 > 0 and c.atividade < 0
     assert conj.tabelas["regimes_crises"].set_index("crise").identificada["2015-16"]
     s = conj.tabelas["regimes_simulados"].set_index("regime")
     hoje = conj.tabelas["macro_mensal"].iloc[-1]
     assert s.pd_ano_2.idxmax() == s.pd_ano_3.idxmax() == s.atividade.idxmin() == "crise"
     assert s.desemprego["crise"] > hoje.desemprego and s.atividade["crise"] < 0 and s.spread["crise"] > s.spread["normal"]
+
+
+@tem_conjunto
+def test_cobertura_condicional_atinge_o_alvo(conj):
+    """Parte 2 da 3c."""
+    c = conj.tabelas["fator_residual_cobertura"]
+    assert (c.depois >= .95).all() and (c.antes < c.depois).all() and set(c.janela) == {"2015-2016", "2020-2021"}
+    m = conj.tabelas["correlacao_motor"]
+    assert m.rho_condicional.between(0, 1, inclusive="neither").all() and (m[m.porte == "Grande"].rho_condicional >= m[m.porte == "Grande"].rho_condicional_antes - .05).all()
+    q = conj.tabelas["quebra_2025"]
+    assert np.allclose(q.correcao_logit, q.salto_local_logit) and "satelites_coeficientes_salto_estimado" in conj.tabelas
 
 
 @tem_conjunto

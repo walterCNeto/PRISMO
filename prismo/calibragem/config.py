@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -36,6 +37,7 @@ class Escala(_Bloco):
 
 class Quebra(_Bloco):
     mes: str = "2025-01"
+    correcao: Literal["local", "estimada"] = "local"
     significancia: float = 0.05
     min_antes: int = 48
     min_depois: int = 12
@@ -85,6 +87,12 @@ class CorrelacaoFilme(_Bloco):
     simulacoes: int = 500          # trajetórias da checagem macro + residual = total
 
 
+class FatorResidual(_Bloco):
+    cobertura: float = Field(default=0.95, gt=0, lt=1)   # média das células, em cada janela do teste condicional
+    piso_pd: float = 0.0003
+    simulacoes: int = 5000
+
+
 class Garantia(_Bloco):
     """Cada faixa é [central, mínimo, máximo]."""
     haircut: list[float]
@@ -131,6 +139,7 @@ class CalibragemConfig(_Bloco):
     regimes: Regimes = Regimes()
     correlacao_pj: CorrelacaoPJ = CorrelacaoPJ()
     correlacao_filme: CorrelacaoFilme = CorrelacaoFilme()
+    fator_residual: FatorResidual = FatorResidual()
     lgd: Lgd = Lgd()
     ccf: Ccf = Ccf()
     validacao: Validacao = Validacao()
