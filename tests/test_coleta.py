@@ -294,7 +294,8 @@ def test_cli_perfil_e_status(cache, resultado, tmp_path, capsys):
 def test_fumaca_rede(tmp_path):
     ctx = Contexto(dir=tmp_path)
     assert len(ifdata.cadastro(ctx, 202609)) > 1000
-    assert sgs.metadados(ctx, 433)["periodicidade"] == "M"
+    assert sgs.metadados_odata(ctx, [433])[433]["periodicidade"] == "M"
+    assert sgs.confirmar_catalogo(ctx) == []  # 168 séries: portal + OData
     assert len(sgs.baixar_serie(ctx, 433, "M"))
     url = focus.olinda_url(focus.BASE, "ExpectativasMercadoAnuais", top=1)
     assert ctx.cliente.json(url)["value"]
