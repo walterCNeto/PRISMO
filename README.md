@@ -144,6 +144,10 @@ O modo exato sorteia cada operação. O condicional soma os valores esperados da
 
 **Cauda.** Os choques macro e os fatores setoriais são inclinados na direção da cauda, com a intensidade que leva a perda média ao VaR de 99,9% de um piloto, e 25% dos cenários ficam sem inclinação (`inclinacao`, `parcela_neutra`). As medidas usam os pesos de verossimilhança (coluna `peso` da distribuição), e as tabelas trazem o erro-padrão por bootstrap. O risco de cada nome não é inclinado, então o ganho é menor em carteiras com poucas operações.
 
+**Horizonte.** Leia o 1º ano na rodada de 5 anos: o desconto das recuperações repete a taxa real do último mês simulado, e na leitura incondicional uma rodada só de 1 ano dá um VaR de 99,9% de 3% a 5% maior. Os valores incondicionais de `asrf.py` e `estudos.py`, que rodam 1 ano, têm esse efeito.
+
+**Backtest contra a DRE.** De 2025 em diante o motor fica acima da despesa publicada, porque trata todo o estágio 3 da data-base como inadimplido e leva o piso da Res. BCB 352 adiante com os meses de atraso. A correção proposta, `estoque_problematico: piso_atual`, mantém no piso atual os ativos problemáticos sem atraso acima de 90 dias; está desligada por padrão.
+
 **Perda econômica.** Medida contra o valor contábil líquido: o estágio 3 da data-base entra pela perda econômica menos a provisão existente. O estoque inadimplido sai à parte no `resumo.md`, e a perda contábil abre em despesa de provisão e baixas por ano (`contabil_*.csv`).
 
 **Grupos econômicos.** Operações do mesmo `id_grupo_economico` têm latentes correlacionadas (0,800, premissa `correlacao_grupo`), e o default de uma operação leva as outras do cliente (`arrasto: nenhum|cliente|grupo`). A PD da calibragem vem da carteira inadimplida arrastada do SCR, então o arrasto não soma defaults (`arrasto_preserva_pd`).

@@ -46,6 +46,8 @@ def premissas(conj: ConjuntoParametros, mc: MotorConfig) -> list[str]:
         "rating da concessão; quem já está em estágio 2 não volta.",
         "LGD: premissas centrais da calibragem com o macro do mês; o congestionamento e a venda forçada seguem o regime do mês e a taxa de default agregada do sistema na "
         "trajetória, com os fatores residuais.",
+        "Taxa real depois do fim do horizonte, no desconto das recuperações: repete a do último mês simulado, sem voltar à média. Na leitura incondicional, o VaR de 99,9% de 1 ano "
+        "de uma rodada só de 1 ano fica de 3% a 5% acima do lido na rodada de 5 anos, que é o de referência; na condicional não se vê diferença além do erro-padrão.",
         "EAD: saldo programado mais CCF vezes limite, pelo estágio no início do ano e pela piora da PD. Limite de modalidade sem produto na calibragem: CCF de "
         + n(mc.ccf_ancora_sem_produto) + ".",
         "Amortização: BULLET e ROTATIVO pagam o principal no vencimento; a taxa_aa é a taxa nominal total, sem correção do saldo por indexador ou câmbio.",
