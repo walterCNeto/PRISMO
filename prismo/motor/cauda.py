@@ -19,7 +19,7 @@ from scipy.sparse import csr_matrix
 
 from prismo.calibragem import conjunto
 from prismo.calibragem.macro import NUCLEO
-from prismo.motor import inclinacao, perdas, preparacao, simulacao
+from prismo.motor import inclinacao, perdas, preparacao, relatorio, simulacao
 from prismo.motor.inclinacao import Inclinacao
 
 NIVEL, CANDIDATOS, MAIORES = 0.999, 500, 20
@@ -92,14 +92,6 @@ def euler(r: simulacao.Resultado, d: pd.DataFrame, t: pd.DataFrame, nivel: float
 
 
 # ------------------------------------------------------------------ fontes
-def so_parte(inc: Inclinacao, parte: str) -> Inclinacao:
-    """A mesma intensidade só nos fatores setoriais ou só no macro, para quando a outra parte está desligada."""
-    t, pm = inc.diagnostico.intensidade.to_numpy(), inc.diagnostico.parte_macro.to_numpy()
-    if parte == "fatores":
-        return Inclinacao.mistura(inc.parcelas[0], [b * a / max(np.linalg.norm(b), 1e-9) for a, b in zip(t, inc.fatores)])
-    return Inclinacao.mistura(inc.parcelas[0], [0 * b for b in inc.fatores], [c / np.sqrt(max(p, 1e-6)) for c, p in zip(inc.macro, pm)])
-
-
 def fontes(cfg, base, escala, conj, anos: int = 1, nivel: float = NIVEL, reamostragens: int = 400, dist: pd.DataFrame | None = None, inc: Inclinacao | None = None) -> pd.DataFrame:
     """Capital sem cada fonte e a diferença para o completo, com erro-padrão por bootstrap (pareado quando os cenários são os mesmos)."""
     mc, constante, s = cfg.motor, cfg.evolucao_carteira == "constante", cfg.semente
@@ -109,9 +101,9 @@ def fontes(cfg, base, escala, conj, anos: int = 1, nivel: float = NIVEL, reamost
     cen = simulacao.gerar_cenarios(conj, mc, anos, s, inclinacao=inc)
     rodar = lambda ct, cn, cj, m: perdas.distribuicao(simulacao.simular(ct, cn, cj, m, constante, s))  # noqa: E731
     D = {"completo": rodar(cart, cen, conj, mc) if dist is None else dist}
-    so_f = simulacao.gerar_cenarios(conj, mc, anos, s, inclinacao=so_parte(inc, "fatores"))
+    so_f = simulacao.gerar_cenarios(conj, mc, anos, s, inclinacao=inclinacao.so_parte(inc, "fatores"))
     D["macro"] = rodar(cart, simulacao.macro_medio(so_f, cen), conj, mc)
-    D["setores"] = rodar(cart, simulacao.gerar_cenarios(conj, mc, anos, s, inclinacao=so_parte(inc, "macro")), conj, mc.model_copy(update={"fatores_setoriais": False}))
+    D["setores"] = rodar(cart, simulacao.gerar_cenarios(conj, mc, anos, s, inclinacao=inclinacao.so_parte(inc, "macro")), conj, mc.model_copy(update={"fatores_setoriais": False}))
     m = mc.model_copy(update={"ligar_grupos": False})
     D["grupos"] = rodar(prep(conj, m), cen, conj, m)
     D["lgd"] = rodar(cart, cen, conj, mc.model_copy(update={"lgd_estocastica": False}))
@@ -204,6 +196,7 @@ def main(argv: list[str] | None = None) -> int:
     print(cfg.nome_banco, f"Euler: {time.perf_counter() - t0:.3f} s", flush=True)
     f = fontes(cfg, base, escala, conj, a.anos, dist=d, inc=inc)
     f.to_csv(pasta / f"fontes_{a.anos}a.csv", index=False, encoding="utf-8-sig")
+    relatorio.atualizar(pasta, conj, mc)
     fmt = "{:,.3f}".format
     x = e[(e.perda == "economica") & e.recorte.isin(["tipo_pessoa", "secao_cnae", "estagio", "tipo_garantia"])]
     print(x[["recorte", "categoria", "pct_saldo", "perda_esperada", "contribuicao_es", "ep_contribuicao_es", "pct_es", "capital_alocado", "pct_capital"]].to_string(index=False, float_format=fmt))

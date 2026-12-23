@@ -82,7 +82,9 @@ def rodar(cfg: RodadaConfig, base: pd.DataFrame, escala: pd.DataFrame | None = N
         t0 = time.perf_counter()
         cart = preparacao.preparar(base, conj, cfg.cnpj_banco, cfg.segmento, cfg.data_base, cfg.horizonte_anos, mc, v, escala, curva, ettj)
         constante = cfg.evolucao_carteira == "constante"
-        inc = inclinacao.escolher(cart, conj, mc, constante, cfg.semente, leitura, cfg.horizonte_anos) if mc.inclinacao and cenario not in simulacao.ICAAP else None
+        inc = inclinacao.escolher(cart, conj, mc, constante, cfg.semente, leitura, cfg.horizonte_anos) if mc.inclinacao else None
+        if inc is not None and cenario in simulacao.ICAAP:
+            inc = inclinacao.so_parte(inc, "fatores")
         cen = simulacao.gerar_cenarios(conj, mc, cfg.horizonte_anos, cfg.semente, cenario, ngfs, leitura=leitura, inclinacao=inc)
         r = simulacao.simular(cart, cen, conj, mc, constante, cfg.semente)
         dist = perdas.distribuicao(r)

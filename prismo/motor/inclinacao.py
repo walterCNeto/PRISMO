@@ -82,6 +82,14 @@ class Inclinacao:
         return e, z, w / w.mean()
 
 
+def so_parte(inc: Inclinacao, parte: str) -> Inclinacao:
+    """A mesma intensidade só nos fatores setoriais ou só no macro, para quando a outra parte está desligada."""
+    t, pm = inc.diagnostico.intensidade.to_numpy(), inc.diagnostico.parte_macro.to_numpy()
+    if parte == "fatores":
+        return Inclinacao.mistura(inc.parcelas[0], [b * a / max(np.linalg.norm(b), 1e-9) for a, b in zip(t, inc.fatores)])
+    return Inclinacao.mistura(inc.parcelas[0], [0 * b for b in inc.fatores], [c / np.sqrt(max(p, 1e-6)) for c, p in zip(inc.macro, pm)])
+
+
 class PerdaAproximada:
     """Perda de default acumulada por horizonte com a PD condicional média de cada grupo (célula x setor) da carteira."""
 

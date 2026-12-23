@@ -162,7 +162,10 @@ def gerar_cenarios(conj: ConjuntoParametros, mc: MotorConfig, anos: int, semente
             p0 = np.eye(nR)[r[:, -1]]
         if inclinacao is not None or guardar:
             regimes_ = regimes.caminho(P, p0, u) if aq is None else np.hstack([r, regimes.caminho(P, p0, u)])
-    if inclinacao is not None:
+    if inclinacao is not None and cenario in ICAAP:                       # macro único: só os fatores são inclinados (inclinacao.so_parte)
+        estratos = np.repeat(np.arange(len(partes)), partes)
+        E, _, pesos = inclinacao.aplicar(E, np.zeros((n, 0, K)), None, var, estratos)
+    elif inclinacao is not None:
         estratos = np.repeat(np.arange(len(partes)), partes)
         E, z, pesos = inclinacao.aplicar(E, z if aq is None else np.hstack([aq[1], z]), regimes_, var, estratos)
         if aq is not None:

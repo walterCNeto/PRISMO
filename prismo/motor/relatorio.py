@@ -85,6 +85,10 @@ def premissas(conj: ConjuntoParametros, mc: MotorConfig) -> list[str]:
         "tratado como inadimplido, com o piso avançando com os meses de atraso (sensibilidade)."),
         "Perdas sem margem financeira: nem a econômica nem a contábil abatem juros ou margem. A anualizada é a acumulada dividida pelo número de anos.",
         "Cenários NGFS: só a PJ recebe choque.",
+        "Cenários ICAAP: macro único; a inclinação fica só nos fatores setoriais.",
+        "PD das operações em estágio 2 na data-base: " + ("a da célula, ordenada pela escala do banco. O multiplicador do estágio 2 da calibragem (3,000) não entra no motor e é só sensibilidade."
+                                                          if mc.multiplicador_estagio2 is None else f"{n(mc.multiplicador_estagio2)} vezes a da célula."),
+        "CCF: a parte dinâmica reage à PD macro da célula, e não ao fator setorial.",
     ]
 
 
@@ -137,6 +141,45 @@ def _leituras(pasta: Path, infos: list[dict]) -> list[str]:
     return ["## Capital no maior nível de confiança, em % do saldo, pelas duas leituras", "", tab(t.rename(columns={"condicional": "Condicional", "incondicional": "Incondicional"})), ""]
 
 
+MI = ("saldo", "perda", "perda_esperada", "contribuicao_es", "ep_contribuicao_es", "capital_alocado", "capital", "capital_sem", "efeito", "ep_efeito", "var_99", "var_999", "es_999", "capital_999", "dif_capital",
+      "ep_dif_capital", "creditlens", "ic_inf", "ic_sup", "prismo")
+ANALISES = [        # (arquivo, título, filtro, colunas -> rótulos)
+    ("euler_1a.csv", "Contribuição ao ES de 99,9% (Euler), 1 ano, perda econômica", lambda d: d[(d.perda == "economica") & d.recorte.isin(["tipo_pessoa", "secao_cnae", "estagio", "tipo_garantia", "modalidade"])],
+     {"recorte": "Recorte", "categoria": "Categoria", "pct_saldo": "% do saldo", "perda_esperada": "Esperada", "contribuicao_es": "Contribuição ao ES", "ep_contribuicao_es": "Erro-padrão", "pct_es": "% do ES",
+      "capital_alocado": "Capital alocado", "pct_capital": "% do capital"}),
+    ("euler_1a.csv", "Vinte maiores grupos na cauda, 1 ano, perda econômica", lambda d: d[(d.perda == "economica") & (d.recorte == "grupo")],
+     {"categoria": "Grupo", "operacoes": "Operações", "saldo": "Saldo", "contribuicao_es": "Contribuição ao ES", "pct_es": "% do ES", "capital_alocado": "Capital alocado", "pct_capital": "% do capital"}),
+    ("fontes_1a.csv", "Capital por fonte de risco, desligada uma por vez, 1 ano", lambda d: d,
+     {"perda": "Perda", "fonte": "Fonte", "capital_sem": "Capital sem a fonte", "efeito": "Efeito", "ep_efeito": "Erro-padrão", "pct_capital": "% do capital"}),
+    ("cauda_estocastico_constante_mercado.csv", "Cenários de maior perda econômica no horizonte final, carteira constante", lambda d: d[(d.tipo == "economica") & (d.horizonte_anos == d.horizonte_anos.max())],
+     {"cenario": "Cenário", "perda": "Perda", "peso_pct": "Peso, %", "ano": "Ano", "regime": "Regime", "meses_em_crise": "Meses em crise", "desemprego": "Desemprego", "atividade": "Atividade", "selic_real": "Selic real",
+      "cambio": "Câmbio", "imoveis": "Imóveis", "spread": "Spread", "fator_PF": "Fator PF", "fator_PJ": "Fator PJ"}),
+    ("cenarios.csv", "ICAAP e NGFS contra o estocástico, carteira constante", lambda d: d,
+     {"cenario": "Cenário", "horizonte_anos": "Anos", "perda": "Tipo", "perda_esperada": "Esperada", "var_999": "VaR 99,9%", "capital_999": "Capital 99,9%", "razao_var_999": "VaR / estocástico",
+      "razao_capital_999": "Capital / estocástico", "percentil_da_esperada": "Percentil da esperada"}),
+    ("visoes_exemplo.csv", "Visão de mercado e visão interna de EXEMPLO (PDs do PRISMO com viés de -20%)", lambda d: d,
+     {"visao": "Visão", "horizonte_anos": "Anos", "perda": "Tipo", "pd_media": "PD média", "perda_esperada": "Esperada", "var_999": "VaR 99,9%", "capital_999": "Capital 99,9%", "razao_capital_999": "Capital / mercado"}),
+    ("tornado.csv", "Sensibilidades: variação do capital econômico de 99,9%, 1 ano", lambda d: d[d.perda == "economica"],
+     {"premissa": "Premissa", "valor": "Valor", "capital": "Capital", "dif_capital": "Variação", "ep_dif_capital": "Erro-padrão", "dif_capital_pct": "Variação, %"})]
+
+
+def _analises(pasta: Path) -> list[str]:
+    """Tabelas dos módulos de análise que já rodaram nesta pasta."""
+    out = []
+    for arq, titulo, filtro, col in ANALISES:
+        if (pasta / arq).exists():
+            d = filtro(pd.read_csv(pasta / arq, encoding="utf-8-sig", keep_default_na=False, na_values=[""]))
+            d = d[list(col)].assign(**{c: d[c] / 1e6 for c in col if c in MI and pd.api.types.is_numeric_dtype(d[c])})
+            out += [f"## {titulo}", "", tab(d.rename(columns=col)), ""]
+    return out
+
+
+def atualizar(pasta: Path, conj: ConjuntoParametros, mc: MotorConfig) -> None:
+    """Refaz o resumo depois de uma análise, se já houver rodadas na pasta."""
+    if any(Path(pasta).glob("rodada_*.json")):
+        gravar(pasta, conj, mc)
+
+
 def gravar(pasta: Path, conj: ConjuntoParametros, mc: MotorConfig) -> Path:
     """Reescreve resumo.md e premissas.json com todas as rodadas da pasta."""
     pasta = Path(pasta)
@@ -163,6 +206,7 @@ def gravar(pasta: Path, conj: ConjuntoParametros, mc: MotorConfig) -> Path:
                 f"- Saldo R$ {num(c['saldo'] / 1e6)} mi, estágio 3 R$ {num(c['saldo_estagio3'] / 1e6)} mi; PD média inicial {num(c['pd_media_inicial'])}.", "", tab(t), "",
                 "Perdas sem margem financeira. Por ano: acumulada dividida pelo número de anos.", "", *_esperada_negativa(m, i),
                 *([f"Amostragem por importância: amostra efetiva de {num(i['amostra_efetiva'])} cenários para a média.", ""] if i.get("amostra_efetiva") else []), *_extras(pasta, i)]
+    out += _analises(pasta)
     out += ["## Premissas do motor", "", *[f"- {p}" for p in prem], "", "## Premissas normativas", "", *[f"- {p}" for p in NORMATIVAS], ""]
     (pasta / "resumo.md").write_text("\n".join(out), encoding="utf-8")
     return pasta / "resumo.md"
