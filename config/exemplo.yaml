@@ -14,7 +14,9 @@ n_operacoes_hipoteticas: 20000
 motor:
   cenarios: 10000
   modo: condicional           # condicional | exato
-  sensibilidade: padrao       # padrao | residual_cobertura | elasticidade_encolhida | varejo_basileia
+  sensibilidade: padrao       # padrao | residual_amostra | setores_total | residual_cobertura | elasticidade_encolhida | varejo_basileia
+  correlacao_grupo: 0.80      # entre operações do mesmo grupo econômico, dados macro e setor (premissa; sensibilidade 0,500 a 1,000)
+  arrasto: cliente            # nenhum | cliente | grupo: quem vai junto a estágio 3
 # Concentração por tomador, em % (opcional): copie das notas explicativas do banco. Sem o bloco, vale o
 # perfil e, na falta, o default do segmento (prismo/base/dominios/concentracao_segmento.csv).
 # concentracao:

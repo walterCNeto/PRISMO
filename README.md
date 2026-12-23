@@ -2,7 +2,7 @@
 
 Motor de VaR de crédito (PF e PJ, horizonte de 1 a 5 anos) calibrado apenas com dados públicos de mercado, aplicável a bancos dos segmentos S1–S5. O banco fornece uma base interna em layout fixo e o PRISMO gera um relatório em PDF.
 
-**Estado atual (S4a):** configuração, layout, validador, gerador de base hipotética, coleta (inclusive CVM, companhias canceladas e eventos de default), perfil real do banco e calibragem de PD, escala, satélites macro, regimes, correlações, LGD e CCF, com validação da EDF. Os regimes são orientados a crédito, a PD dos satélites é a média condicional ao macro e a LGD tem versão de recessão. O núcleo do motor simula perdas econômicas e contábeis de 1 a 5 anos (seção Motor); importance sampling, ponto de sela, benchmarks e relatório final ainda não existem.
+**Estado atual (S4b):** configuração, layout, validador, gerador de base hipotética, coleta (inclusive CVM, companhias canceladas e eventos de default), perfil real do banco e calibragem de PD, escala, satélites macro, regimes, correlações, LGD e CCF, com validação da EDF. Os regimes são orientados a crédito, a PD dos satélites é a média condicional ao macro e a LGD tem versão de recessão. O núcleo do motor simula perdas econômicas e contábeis de 1 a 5 anos, com grupos econômicos e arrasto (seção Motor), e a régua ASRF compara o capital com Basileia e com o Vasicek do filme; importance sampling, ponto de sela, reprodução do CreditLens, decomposição da cauda e relatório final ainda não existem.
 
 > **Aviso:** dados internos reais **nunca** entram no repositório (`dados/internos/` é ignorada pelo git). Bases geradas pelo PRISMO são **hipotéticas** e não representam nenhum banco real; os perfis em `prismo/base/perfis_exemplo/` são fictícios.
 
@@ -118,7 +118,7 @@ python -m prismo.motor rodar --config config/exemplo.yaml --base <arquivo> [--ce
 python -m prismo.motor.validacao --config config/exemplo.yaml --base <arquivo> --cnpj <raiz>
 ```
 
-Outras opções de `rodar`: `--cnpj` (troca o banco do config; nome e segmento vêm do perfil), `--visao mercado|interna` (sem ela, as duas quando há `escala_rating`), `--evolucao constante|runoff`, `--horizonte`, `--cenarios` e `--sensibilidade padrao|residual_cobertura|elasticidade_encolhida|varejo_basileia`. A data-base do config tem de ser a do conjunto de parâmetros. Uma rodada de 5 anos já traz as medidas de 1 a 5 anos.
+Outras opções de `rodar`: `--cnpj` (troca o banco do config; nome e segmento vêm do perfil), `--visao mercado|interna` (sem ela, as duas quando há `escala_rating`), `--evolucao constante|runoff`, `--horizonte`, `--cenarios` e `--sensibilidade padrao|residual_amostra|setores_total|residual_cobertura|elasticidade_encolhida|varejo_basileia`. A data-base do config tem de ser a do conjunto de parâmetros. Uma rodada de 5 anos já traz as medidas de 1 a 5 anos.
 
 | Arquivo | Conteúdo |
 |---|---|
@@ -128,10 +128,23 @@ Outras opções de `rodar`: `--cnpj` (troca o banco do config; nome e segmento v
 | `migracao.py` | matriz de migração em P01–P20 e limiares |
 | `perdas.py`, `relatorio.py` | distribuições, VaR, ES, capital e resumo |
 | `validacao.py` | testes do núcleo por banco |
+| `estudos.py` | efeito dos grupos econômicos e do arrasto sobre o VaR |
+| `../benchmarks/asrf.py` | capital por Basileia e pelo Vasicek com a correlação do filme, contra o motor |
 
 Saída em `saida/motor/<cnpj>_<data_base>/` (fora do repositório): `medidas_*.csv`, `distribuicao_*.parquet` (uma linha por cenário e horizonte), `carteira_*.parquet`, `rodada_*.json`, `premissas.json` e `resumo.md`. As premissas estão em `prismo/motor/relatorio.py` e os parâmetros em `prismo/motor/config.py` (bloco `motor` do config).
 
 O modo exato sorteia cada operação. O condicional soma os valores esperados dados o macro e os fatores e aproxima a parte idiossincrática pela normal; as 5% maiores operações são sorteadas também nele, porque sem isso o percentil 99,9% de 1 ano ficava até 11,8% abaixo do exato numa base de 5.000 operações. Tolerâncias do teste entre os modos: 2% na mediana, 3% em 90% e 95%, 4% em 99%, 5% em 99,5% e 8% em 99,9% (duas rodadas exatas de 10.000 cenários diferem em até 5% no 99,9%).
+
+**Correlação residual.** Calibrada dentro do motor (`prismo/calibragem/residual_motor.py`): a correlação implícita na taxa de default simulada do 1º ano de cada célula iguala a total do filme, com o piso dos retornos de ativo nas PJ grandes. O fator tem persistência anual AR(1). A versão da 4a é a sensibilidade `residual_amostra`; em `setores_total`, a correlação entre setores vem das taxas observadas, e não só dos resíduos.
+
+**Perda econômica.** Medida contra o valor contábil líquido: o estágio 3 da data-base entra pela perda econômica menos a provisão existente. O estoque inadimplido sai à parte no `resumo.md`, e a perda contábil abre em despesa de provisão e baixas por ano (`contabil_*.csv`).
+
+**Grupos econômicos.** Operações do mesmo `id_grupo_economico` têm latentes correlacionadas (0,800, premissa `correlacao_grupo`), e o default de uma operação leva as outras do cliente (`arrasto: nenhum|cliente|grupo`). A PD da calibragem vem da carteira inadimplida arrastada do SCR, então o arrasto não soma defaults (`arrasto_preserva_pd`).
+
+```
+python -m prismo.benchmarks.asrf --config config/exemplo.yaml --base <arquivo> --cnpj <raiz>
+python -m prismo.motor.estudos --config config/exemplo.yaml --base <arquivo> --cnpj <raiz>
+```
 
 ## Coleta de mercado
 

@@ -18,7 +18,8 @@ TOL_MODOS = {0.5: 0.02, 0.9: 0.03, 0.95: 0.03, 0.99: 0.04, 0.995: 0.05, 0.999: 0
 
 
 def perda_analitica(cart: preparacao.Carteira, cen: simulacao.Cenarios, conj: ConjuntoParametros, mc: MotorConfig) -> float:
-    """Σ PD x LGD x EAD do 1º ano na trajetória macro média, sem fator residual, em runoff e a valor presente. Não usa o núcleo."""
+    """Σ PD x LGD x EAD do 1º ano na trajetória macro média, sem fator residual, em runoff e a valor presente. Não usa o núcleo.
+    Com arrasto, a PD é a média do cliente (ou grupo), como no modelo."""
     o = cart.ops
     m = simulacao.Cenarios(1, 1, "média", cen.Y[:, :12].mean(axis=0)[None], np.zeros((1, 12), int), {k: v[:, :12].mean(axis=0)[None] for k, v in cen.spreads.items()},
                            cen.normais[:1, :, :1] * 0, cen.setores, cen.crise)
@@ -26,6 +27,11 @@ def perda_analitica(cart: preparacao.Carteira, cen: simulacao.Cenarios, conj: Co
     ano, _ = simulacao.pd_do_ano(sat.logit_mensal(m, slice(0, 1)), 1)
     p = np.minimum(expit(logit(np.minimum(o.fator * ano[0, o.celula.map(sat.pos).to_numpy(int), 0], mc.pd_maxima)) + o.delta), mc.pd_maxima)
     p = np.asarray(p, float)
+    if mc.ligar_grupos and mc.arrasto != "nenhum" and mc.arrasto_preserva_pd:          # a entidade entra em default com a PD média das suas operações
+        ordem, _, ent = simulacao.indice_grupos(o, mc)
+        d = pd.DataFrame({"e": ent[ordem], "w": o.saldo.to_numpy()[ordem], "pw": (p * o.saldo.to_numpy())[ordem]})
+        g = d.groupby("e")[["pw", "w"]].transform("sum")
+        p[ordem] = (g.pw / g.w).to_numpy()
     nac = simulacao._grupos_nacionais(conj)
     pn, pj = ano[0, nac.celula.map(sat.pos).to_numpy(int), 0], (nac.tipo_pessoa == "PJ").to_numpy()
     med = lambda i: np.array([[np.average(pn[i], weights=nac.w[i])]])  # noqa: E731
@@ -102,9 +108,12 @@ def cobertura_pd(cart: preparacao.Carteira, r: simulacao.Resultado, nivel: float
 
 
 def comparar_modos(cart, cen, conj, mc, constante: bool = True, semente: int = 42) -> tuple[pd.DataFrame, dict]:
-    """Quantis do modo condicional contra o exato, no mesmo cenário e com sorteios idiossincráticos diferentes."""
-    d = {m: perdas.distribuicao(simulacao.simular(cart, cen, conj, mc.model_copy(update={"modo": m}), constante, s), s)
-         for m, s in (("exato", semente), ("condicional", semente + 1))}
+    """Quantis do modo condicional contra o exato, no mesmo cenário e com sorteios idiossincráticos diferentes. A econômica entra antes de
+    abater a provisão do estoque, constante igual nos dois modos: líquida, ela passa por zero e a diferença relativa perde o sentido."""
+    d = {}
+    for m, s in (("exato", semente), ("condicional", semente + 1)):
+        r = simulacao.simular(cart, cen, conj, mc.model_copy(update={"modo": m}), constante, s)
+        d[m] = perdas.distribuicao(r, s).assign(economica=lambda x, r=r: x.economica + r.provisao_estoque)
     linhas = [{"horizonte_anos": h, "perda": p, "nivel": q, "exato": (e := float(np.quantile(d["exato"][d["exato"].horizonte_anos == h][p], q))),
                "condicional": (k := float(np.quantile(d["condicional"][d["condicional"].horizonte_anos == h][p], q))), "diferenca": k / e - 1, "tolerancia": tol,
                "ok": abs(k / e - 1) <= tol} for h in range(1, cen.anos + 1) for p in perdas.MEDIDAS for q, tol in TOL_MODOS.items()]
