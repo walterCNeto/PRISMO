@@ -3,7 +3,8 @@
 1. Euler: contribuição ao ES de 99,9%, E[perda_i | perda >= VaR], com os pesos da inclinação, por recorte da carteira. A soma das contribuições é o ES. Capital alocado =
    capital x (contribuição ao ES - perda esperada do recorte) / (ES - perda esperada): soma o capital (VaR - perda esperada).
 2. Fontes de risco: capital com tudo menos o capital sem a fonte, desligada uma por vez. As fontes interagem, então a soma não fecha com o capital; a diferença sai à parte.
-3. Cenários da cauda: os de maior perda, com a trajetória resumida por ano, a média ponderada da cauda e a média de todos.
+3. Cenários da cauda, com a trajetória resumida por ano: os que mais pesam no ES (peso x perda, entre os de perda >= VaR), os de maior perda, a média ponderada da cauda e a média de
+   todos. Com a inclinação, as maiores perdas da amostra são bem mais raras que o nível de 99,9% e têm peso quase nulo; por isso as duas listas.
 """
 from __future__ import annotations
 
@@ -145,14 +146,17 @@ def fontes(cfg, base, escala, conj, anos: int = 1, nivel: float = NIVEL, reamost
 
 # ------------------------------------------------------------------ cenários da cauda
 def trajetorias(cen: simulacao.Cenarios, d: pd.DataFrame, nomes: list[str], h: int, perda: str = "economica", n: int = 10, nivel: float = NIVEL) -> pd.DataFrame:
-    """Uma linha por cenário e ano (até h): os n de maior perda, a média ponderada da cauda (perda >= VaR) e a de todos. `nomes`: nomes dos regimes na ordem do modelo.
+    """Uma linha por cenário e ano (até h): os n que mais pesam no ES (E1, E2, ...), os n de maior perda (1, 2, ...), a média ponderada da cauda (perda >= VaR) e a de todos. `nomes`: nomes dos regimes na ordem do modelo.
     Peso: probabilidade do cenário na amostra, em %. Variações em 12 meses no fim do ano; desemprego, Selic real e spread na média do ano; fatores em desvios-padrão (negativo = ruim)."""
     x = d[d.horizonte_anos == h]
     L, w = x[perda].to_numpy(), x.peso.to_numpy() / x.peso.sum()
     o, m = np.argsort(-L), perdas.medidas(L, nivel, x.peso.to_numpy())
     pf = np.array([s.startswith("PF") for s in cen.setores])
     ac, linhas = np.cumsum(w[o]), []
-    grupos = [(str(j + 1), o[[j]]) for j in range(n)] + [("média da cauda", o[L[o] >= m["var"]]), ("média de todos", o)]
+    na_cauda, ordem = o[L[o] >= m["var"]], np.empty(len(o), int)
+    ordem[o] = np.arange(len(o))
+    pesados = na_cauda[np.argsort(-(w * L)[na_cauda], kind="stable")][:n]
+    grupos = [(f"E{j + 1}", np.array([i])) for j, i in enumerate(pesados)] + [(str(j + 1), o[[j]]) for j in range(n)] + [("média da cauda", o[L[o] >= m["var"]]), ("média de todos", o)]
     for nome, i in grupos:
         v = w[i] / w[i].sum()
         for a in range(h):
@@ -160,7 +164,7 @@ def trajetorias(cen: simulacao.Cenarios, d: pd.DataFrame, nomes: list[str], h: i
             f = np.stack([(cen.regime[i][:, q] == k).mean(axis=1) for k in range(len(nomes))], axis=1)
             c = v @ f
             linhas.append({"horizonte_anos": h, "cenario": nome, "perda": float(v @ L[i]), "peso_pct": 100 * float(w[i].sum()),
-                           "prob_excedencia_pct": 100 * float(ac[int(nome) - 1]) if nome.isdigit() else np.nan, "ano": a + 1, "regime": nomes[int(np.argmax(c))],
+                           "prob_excedencia_pct": 100 * float(ac[ordem[i[0]]]) if len(i) == 1 else np.nan, "ano": a + 1, "regime": nomes[int(np.argmax(c))],
                            "meses_em_crise": 12 * float(c[cen.crise]),
                            **{k: float(v @ (cen.Y[i, 12 * a + 11, j] if k in FIM else cen.Y[i][:, q, j].mean(axis=1))) for j, k in enumerate(NUCLEO)},
                            "fator_PF": float(v @ cen.normais[i][:, pf, a].mean(axis=1)), "fator_PJ": float(v @ cen.normais[i][:, ~pf, a].mean(axis=1))})

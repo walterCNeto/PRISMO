@@ -151,7 +151,7 @@ ANALISES = [        # (arquivo, título, filtro, colunas -> rótulos)
      {"categoria": "Grupo", "operacoes": "Operações", "saldo": "Saldo", "contribuicao_es": "Contribuição ao ES", "pct_es": "% do ES", "capital_alocado": "Capital alocado", "pct_capital": "% do capital"}),
     ("fontes_1a.csv", "Capital por fonte de risco, desligada uma por vez, 1 ano", lambda d: d,
      {"perda": "Perda", "fonte": "Fonte", "capital_sem": "Capital sem a fonte", "efeito": "Efeito", "ep_efeito": "Erro-padrão", "pct_capital": "% do capital"}),
-    ("cauda_estocastico_constante_mercado.csv", "Cenários de maior perda econômica no horizonte final, carteira constante", lambda d: d[(d.tipo == "economica") & (d.horizonte_anos == d.horizonte_anos.max())],
+    ("cauda_estocastico_constante_mercado.csv", "Cenários que mais pesam no ES da perda econômica no horizonte final, carteira constante", lambda d: d[(d.tipo == "economica") & (d.horizonte_anos == d.horizonte_anos.max()) & ~d.cenario.astype(str).str.isdigit()],
      {"cenario": "Cenário", "perda": "Perda", "peso_pct": "Peso, %", "ano": "Ano", "regime": "Regime", "meses_em_crise": "Meses em crise", "desemprego": "Desemprego", "atividade": "Atividade", "selic_real": "Selic real",
       "cambio": "Câmbio", "imoveis": "Imóveis", "spread": "Spread", "fator_PF": "Fator PF", "fator_PJ": "Fator PJ"}),
     ("cenarios.csv", "ICAAP e NGFS contra o estocástico, carteira constante", lambda d: d,

@@ -138,8 +138,9 @@ def test_fontes_desligadas(montar):
     assert np.ptp(y) < 1e-6 * y.mean() and y.mean() == pytest.approx(ref.mean(), rel=.05)
     from prismo.calibragem import regimes
     d = perdas.distribuicao(simulacao.simular(cart, cen, conj, mc, True, 42))
-    t = cauda.trajetorias(cen, d, list(regimes.carregar_variante(conj.tabelas, "credito")[2].columns), 1)
-    assert len(t) == 12 and t.perda[:10].is_monotonic_decreasing and t[t.cenario == "média de todos"].perda.iloc[0] == pytest.approx(d.economica.mean())
+    t = cauda.trajetorias(cen, d, list(regimes.carregar_variante(conj.tabelas, "credito")[2].columns), 1, nivel=.95)
+    maiores = t[t.cenario.str.isdigit()]
+    assert len(t) == 22 and (t[t.cenario.str.startswith("E")].perda >= perdas.medidas(d.economica.to_numpy(), .95)["var"]).all() and len(maiores) == 10 and maiores.perda.is_monotonic_decreasing and maiores.perda.iloc[0] == d.economica.max() and t[t.cenario == "média de todos"].perda.iloc[0] == pytest.approx(d.economica.mean())
 
 
 def test_multiplicador_do_estagio_2(montar):
