@@ -28,6 +28,7 @@ PORTES = ("Micro", "Pequeno", "Médio", "Grande")
 GRADE = 65                # pontos da LGD base na tabela de Frye-Jacobs
 FOLGA = 96                # meses além do horizonte para o prazo de recuperação
 EPS = 1e-9
+AQUECIMENTO = 120         # meses até o VAR esquecer o ponto de partida, na leitura incondicional
 
 
 @dataclass
@@ -43,6 +44,8 @@ class Cenarios:
     crise: int
     choque: np.ndarray | None = None   # setores x anos, deslocamento de probit (NGFS)
     premissas: list[str] = field(default_factory=list)
+    leitura: str = "condicional"
+    passado: tuple[np.ndarray, dict[str, np.ndarray]] | None = None    # incondicional: 13 meses até a partida (n x 13 x variáveis; spreads n x 13)
 
 
 def sobol(n: int, d: int, semente: int) -> np.ndarray:
@@ -55,7 +58,7 @@ def sobol(n: int, d: int, semente: int) -> np.ndarray:
 def correlacao_setores(conj: ConjuntoParametros, sensibilidade: str = "padrao") -> tuple[list[str], np.ndarray]:
     """Correlação entre fatores setoriais (PF: modalidade; PJ: seção): média das correlações entre as células, com peso da carteira."""
     t = conj.tabelas
-    nome = "correlacao_celulas" + {"residual_cobertura": "_residual_cobertura", "setores_total": "_total"}.get(sensibilidade, "")
+    nome = "correlacao_celulas" + {"residual_cobertura": "_residual_cobertura", "setores_residual": "", "residual_amostra": ""}.get(sensibilidade, "_total")
     Cc = t[nome].pivot(index="celula_a", columns="celula_b", values="correlacao")
     a = t["agrupamentos"]
     pf = sorted(c for c in Cc.index if c.startswith("PF|"))
@@ -69,10 +72,11 @@ def correlacao_setores(conj: ConjuntoParametros, sensibilidade: str = "padrao") 
     return list(W.index), R
 
 
-def rho_por_grupo(conj: ConjuntoParametros, ops: pd.DataFrame, sensibilidade: str) -> np.ndarray:
-    """Correlação residual dado o macro por operação: célula na PF; seção x porte na PJ."""
+def rho_por_grupo(conj: ConjuntoParametros, ops: pd.DataFrame, sensibilidade: str, leitura: str = "condicional") -> np.ndarray:
+    """Correlação residual dado o macro por operação: célula na PF; seção x porte na PJ. Na leitura incondicional, a calibrada com a variância macro dela."""
     m = conj.tabelas["correlacao_motor"]
-    col = {"residual_cobertura": "rho_residual_cobertura", "residual_amostra": "rho_residual_amostra"}.get(sensibilidade, "rho_condicional")
+    col = {"residual_cobertura": "rho_residual_cobertura", "residual_amostra": "rho_residual_amostra"}.get(
+        sensibilidade, "rho_incondicional" if leitura == "incondicional" and "rho_incondicional" in m else "rho_condicional")
     pf = m[m.tipo_pessoa == "PF"].set_index("celula")[col].astype(float)
     if sensibilidade == "varejo_basileia":
         pf = conj.tabelas["sensibilidade_correlacao_pf"].set_index("celula").rho_basileia.reindex(pf.index)
@@ -93,9 +97,44 @@ def persistencia_setores(conj: ConjuntoParametros, setores: list[str], sensibili
     return pd.Series([s[:2] for s in setores]).map(t.set_index("tipo_pessoa").phi).to_numpy(float)
 
 
+def fator_comum(conj: ConjuntoParametros, setores: list[str], anos: int, sensibilidade: str, leitura: str) -> np.ndarray:
+    """κ por setor x ano: parcela do componente comum que fica no choque do fator setorial (1 = sem redução), do teste por horizonte da calibragem."""
+    k, t = np.ones((len(setores), anos)), conj.tabelas.get("fator_comum")
+    if t is None or sensibilidade in ("setores_residual", "residual_amostra", "residual_cobertura"):
+        return k
+    p = np.array([s[:2] for s in setores])
+    for r in t[(t.leitura == leitura) & (t.ano <= anos)].itertuples():
+        k[p == r.tipo_pessoa, int(r.ano) - 1] = r.kappa
+    return k
+
+
+def fatores_setoriais(E: np.ndarray, R: np.ndarray, phi: np.ndarray, kappa: np.ndarray) -> np.ndarray:
+    """n x setores x anos a partir de normais independentes: choques do ano com correlação √κ_i·√κ_j·R_ij entre setores e AR(1) anual; variância 1 em todo ano."""
+    N, iguais = np.empty_like(E), {}
+    for a in range(E.shape[2]):
+        q = np.sqrt(kappa[:, a])
+        if (c := q.tobytes()) not in iguais:
+            C = R * np.outer(q, q)
+            np.fill_diagonal(C, 1.0)
+            iguais[c] = np.linalg.cholesky(C)
+        N[..., a] = E[..., a] @ iguais[c].T
+        if a:
+            N[..., a] = phi * N[..., a - 1] + np.sqrt(1 - phi ** 2) * N[..., a]
+    return N
+
+
+def estado_estacionario(var, P: np.ndarray, pontes: pd.DataFrame, macro: pd.DataFrame, n: int, semente: int) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray]]:
+    """(regime no último mês, macro n x AQUECIMENTO x K, spreads): o regime parte da distribuição estacionária e o VAR esquece o ponto de partida no aquecimento."""
+    rng, nR = np.random.default_rng([semente, 7]), len(P)
+    h = macro[NUCLEO].dropna().to_numpy(float)[-var.p:]
+    Y, reg = regimes.simular(var, P, np.broadcast_to(h, (n, *h.shape)), np.broadcast_to(regimes.estacionaria(P), (n, nR)), AQUECIMENTO, rng)
+    return reg[:, -1], Y, regimes.simular_spreads(pontes, Y, var, macro, rng)
+
+
 def gerar_cenarios(conj: ConjuntoParametros, mc: MotorConfig, anos: int, semente: int, cenario: str | None = None, choques: pd.DataFrame | None = None,
-                   modelo=None) -> Cenarios:
-    """`modelo` = (VAR, transição, probabilidades) no lugar do modelo do conjunto, nos diagnósticos."""
+                   modelo=None, leitura: str = "condicional") -> Cenarios:
+    """`leitura`: condicional parte do estado da economia na data-base; incondicional sorteia o estado da distribuição estacionária e não usa o Focus.
+    `modelo` = (VAR, transição, probabilidades) no lugar do modelo do conjunto, nos diagnósticos."""
     t, n, H = conj.tabelas, mc.cenarios, 12 * anos
     var, P, prob = modelo or regimes.carregar_variante(t, "credito")
     macro = macro_mensal(conj)
@@ -104,13 +143,12 @@ def gerar_cenarios(conj: ConjuntoParametros, mc: MotorConfig, anos: int, semente
     setores, R = correlacao_setores(conj, mc.sensibilidade)
     F = len(setores)
     U = sobol(n, F * anos + (0 if cenario in ICAAP else H + 1 + H * K + H * len(series)), semente)
-    N = np.einsum("fk,nka->nfa", np.linalg.cholesky(R), ndtri(U[:, : F * anos]).reshape(n, F, anos))
-    phi = persistencia_setores(conj, setores, mc.sensibilidade)
-    for a in range(1, anos):
-        N[..., a] = phi * N[..., a - 1] + np.sqrt(1 - phi ** 2) * N[..., a]
+    N = fatores_setoriais(ndtri(U[:, : F * anos]).reshape(n, F, anos), R, persistencia_setores(conj, setores, mc.sensibilidade),
+                          fator_comum(conj, setores, anos, mc.sensibilidade, leitura))
     crise = list(prob.columns).index("crise")
-    prem, choque = [], None
+    prem, choque, passado = [], None, None
     if cenario in ICAAP:
+        leitura = "condicional"
         d = t["cenarios_icaap"]
         d = d[d.cenario == ICAAP[cenario]].sort_values("mes")
         cheio = lambda x: np.concatenate([x, np.repeat(x[-1:], max(H - len(x), 0), axis=0)])[:H]  # noqa: E731
@@ -122,13 +160,21 @@ def gerar_cenarios(conj: ConjuntoParametros, mc: MotorConfig, anos: int, semente
         i = F * anos
         u, z = U[:, i: i + H + 1], ndtri(U[:, i + H + 1: i + H + 1 + H * K]).reshape(n, H, K)
         zs = ndtri(U[:, i + H + 1 + H * K:]).reshape(n, H, len(series))
-        h = macro[NUCLEO].dropna().to_numpy(float)[-var.p:]
-        Y, reg = regimes.simular(var, P, np.broadcast_to(h, (n, *h.shape)), np.broadcast_to(prob.iloc[-1].to_numpy(), (n, nR)), H, None, (u, z))
-        if mc.ancora_focus:
+        s0 = None
+        if leitura == "incondicional":
+            r0, Y0, s0 = estado_estacionario(var, P, pontes, macro, n, semente)
+            h, p0 = Y0[:, -var.p:], np.eye(nR)[r0]
+            passado = (Y0[:, -13:], {c: x[:, -13:] for c, x in s0.items()})
+            prem.append("Leitura incondicional: regime inicial da distribuição estacionária da cadeia e macro do VAR depois de " + str(AQUECIMENTO) + " meses de aquecimento; sem Focus "
+                        "e sem o ajuste de partida dos satélites. A carteira é remarcada ao estado sorteado: a PD e a provisão de partida são as dele, e a perda mede só o que acontece no horizonte.")
+        else:
+            h, p0 = np.broadcast_to(macro[NUCLEO].dropna().to_numpy(float)[-var.p:], (n, var.p, K)), np.broadcast_to(prob.iloc[-1].to_numpy(), (n, nR))
+        Y, reg = regimes.simular(var, P, h, p0, H, None, (u, z))
+        if mc.ancora_focus and leitura == "condicional":
             alvos = t["focus_ancoras"].assign(mes=lambda x: pd.PeriodIndex(x.mes, freq="M"))
             Y, _ = regimes.ancorar(Y, var, alvos, macro.index[-1])
             prem.append("Macro: a média das trajetórias passa pelas medianas do Focus (IPCA, Selic, câmbio e PIB), como na calibragem.")
-        sp = regimes.simular_spreads(pontes, Y, var, macro, None, zs)
+        sp = regimes.simular_spreads(pontes, Y, var, macro, None, zs, None if s0 is None else {c: x[:, -1] for c, x in s0.items()})
         if cenario:
             nome = cenario.removeprefix("ngfs_")
             x = choques[choques.cenario.str.lower() == nome.lower()]
@@ -136,7 +182,7 @@ def gerar_cenarios(conj: ConjuntoParametros, mc: MotorConfig, anos: int, semente
                 raise ValueError(f"cenário desconhecido: {cenario}; use {', '.join(ICAAP)} ou ngfs_<{'|'.join(sorted(choques.cenario.unique()))}>")
             choque = _choque_ngfs(x, setores, macro.index[-1], anos)
             prem.append(f"NGFS {nome}: choque de probit da PD por seção CNAE e ano-calendário somado às trajetórias macro; a PF não recebe choque.")
-    return Cenarios(n, anos, cenario or "estocastico", np.asarray(Y), np.asarray(reg), sp, N, setores, crise, choque, prem)
+    return Cenarios(n, anos, cenario or "estocastico", np.asarray(Y), np.asarray(reg), sp, N, setores, crise, choque, prem, leitura, passado)
 
 
 def _choque_ngfs(x: pd.DataFrame, setores: list[str], base: pd.Period, anos: int) -> np.ndarray:
@@ -173,6 +219,20 @@ class Satelites:
         phi = t["correlacao_filme"].set_index("celula").phi_residual.reindex(self.celulas)
         self.phi = phi.fillna(phi.median()).clip(0, 0.99).to_numpy(float)
 
+    @staticmethod
+    def _passado(cen: Cenarios, s: slice, serie: str) -> np.ndarray:
+        return cen.passado[0][s][:, :, NUCLEO.index(serie)] if serie in NUCLEO else cen.passado[1][serie][s]
+
+    def pd_partida(self, cen: Cenarios, s: slice) -> np.ndarray:
+        """S x células: PD anual da célula na partida: a da data-base ou, na leitura incondicional, a do satélite no estado sorteado."""
+        S = len(cen.Y[s])
+        if cen.passado is None:
+            return np.broadcast_to(self.pd_base, (S, len(self.celulas))).copy()
+        z = np.broadcast_to(self.const[None], (S, len(self.celulas))).copy()
+        for c, serie, lag, b in self.termos:
+            z[:, c] += b * self._passado(cen, s, serie)[:, 12 - lag]
+        return -np.expm1(-12 * np.logaddexp(0.0, z))
+
     def logit_mensal(self, cen: Cenarios, s: slice) -> np.ndarray:
         """S x células x H."""
         Y = cen.Y[s]
@@ -181,10 +241,14 @@ class Satelites:
         cache = {}
         for c, serie, lag, b in self.termos:
             if serie not in cache:
-                h = self.macro[serie].to_numpy(float)[-12:]
+                h = np.broadcast_to(self.macro[serie].to_numpy(float)[-12:], (S, 12))
+                if cen.passado is not None:
+                    h = self._passado(cen, s, serie)[:, 1:]
                 x = Y[:, :, NUCLEO.index(serie)] if serie in NUCLEO else cen.spreads[serie][s]
-                cache[serie] = np.concatenate([np.broadcast_to(h, (S, 12)), x], axis=1)
+                cache[serie] = np.concatenate([h, x], axis=1)
             z[:, c] += b * cache[serie][:, 12 - lag: 12 - lag + H]
+        if cen.passado is not None:                                       # o resíduo da data-base não faz parte do estado sorteado
+            return z
         return z + (self.partida[:, None] * self.phi[:, None] ** np.arange(1, H + 1))[None]
 
 
@@ -269,7 +333,7 @@ class ModeloLgd:
 class Resultado:
     saida: np.ndarray                  # cenários x anos x len(SAIDAS)
     pd_pool: np.ndarray                # cenários x pools x anos: PD condicional média
-    provisao_inicial: float            # provisão do modelo na data-base, estágios 1 e 2
+    provisao_inicial: float | np.ndarray   # provisão do modelo na partida, estágios 1 e 2; por cenário na leitura incondicional
     pd_agregada: np.ndarray            # cenários x anos, PD agregada do sistema na trajetória
     pd_celula_ano: np.ndarray          # cenários x grupos x anos, média condicional ao macro
     exato: bool = False
@@ -301,26 +365,28 @@ def indice_grupos(o: pd.DataFrame, mc: MotorConfig) -> tuple[np.ndarray, np.ndar
     return ordem.astype(np.int64), np.r_[0, corte, len(ordem)].astype(np.int64) if len(ordem) else np.zeros(1, np.int64), ent.astype(np.int64)
 
 
-def provisao_inicial(cart: Carteira, conj: ConjuntoParametros, l0: np.ndarray, mc: MotorConfig) -> np.ndarray:
+def provisao_inicial(cart: Carteira, conj: ConjuntoParametros, l0: np.ndarray, mc: MotorConfig, pd_ini: np.ndarray) -> np.ndarray:
+    """Provisão do modelo na partida por cenário; pd_ini: cenários x grupos."""
     o, q = cart.ops, Ccf(**conj.config["ccf"])
     e = o.estagio.to_numpy()
     cc = _ccf(o.ccf_ancora, q.maximo[0], np.minimum(e, 2), 1.0, q.kappa[0], [0.0, q.peso_estagio2[0], 1.0])
     ead = o.saldo + cc * o.limite
-    v1, v2 = (np.maximum((1 - (1 - o.pd_inicial) ** cart.vida[:, 0, k]) * l0 * ead, o[f"piso{k + 1}"] * o.saldo) for k in (0, 1))
-    return np.where(e == 1, v1, np.where(e == 2, np.maximum(v1, v2), 0.0))
+    out = np.zeros(len(pd_ini))
+    nucleo.provisao_partida(pd_ini, o.g.to_numpy(np.int64), o.fator.to_numpy(float), np.exp(o.delta.to_numpy(float)), mc.pd_maxima, np.ascontiguousarray(cart.vida[:, 0]),
+                            (l0 * ead).to_numpy(float), (o[["piso1", "piso2"]].to_numpy(float) * o.saldo.to_numpy()[:, None]).copy(), e.astype(np.int64), out)
+    return out
 
 
 def simular(cart: Carteira, cen: Cenarios, conj: ConjuntoParametros, mc: MotorConfig, constante: bool, semente: int) -> Resultado:
     o, anos, H = cart.ops, cen.anos, 12 * cen.anos
     sat, ml, q = Satelites(conj, mc.sensibilidade), ModeloLgd(conj, cart.combos, mc), Ccf(**conj.config["ccf"])
-    rho = rho_por_grupo(conj, o, mc.sensibilidade)
+    rho = rho_por_grupo(conj, o, mc.sensibilidade, cen.leitura)
     fs = {s: i for i, s in enumerate(cen.setores)}
     f_op = o.setor.map(fs)
     if f_op.isna().any():
         raise ValueError(f"setores sem fator residual: {sorted(set(o.setor[f_op.isna()]))}")
     f_op = f_op.to_numpy(int)
     l0 = ml.lgd_base(o, cart.saldo, H)
-    prov0 = provisao_inicial(cart, conj, l0[:, 0], mc)
     op = np.column_stack([o.saldo, o.limite, o.valor_garantia, o.provisao, o.fator, np.exp(o.delta), np.sqrt(rho), 1 / np.sqrt(1 - rho), o.pd_inicial, o.ccf_ancora,
                           o.piso1, o.piso2]).astype(float)
     pes = (o.tipo_pessoa == "PJ").astype(int)
@@ -342,13 +408,13 @@ def simular(cart: Carteira, cen: Cenarios, conj: ConjuntoParametros, mc: MotorCo
         C = migracao.neutralizar(C, e[e.nivel != "D"].pd_12m.to_numpy(float))
     par = (mc.pd_maxima, mc.razao_pd_estagio2, mc.queda_niveis_estagio2, q.kappa[0], q.peso_estagio2[0], q.maximo[0], mc.meses_baixa)
     nac = _grupos_nacionais(conj)
-    rho_n = rho_por_grupo(conj, nac, mc.sensibilidade)
+    rho_n = rho_por_grupo(conj, nac, mc.sensibilidade, cen.leitura)
     cn, fn, wn = nac.celula.map(sat.pos).to_numpy(int), nac.setor.map(fs).to_numpy(int), nac.w.to_numpy(float)
     saida = np.zeros((cen.n, anos, nucleo.N_S))
     pool = np.zeros((cen.n, len(cart.pools), anos), dtype=np.float32)
     agreg, media = np.zeros((cen.n, anos)), np.zeros((cen.n, len(cart.grupos), anos), dtype=np.float32)
     i_s, i_i = NUCLEO.index("selic_real"), NUCLEO.index("ipca")
-    preco = cart.preco.astype(np.float64)
+    preco, prov0 = cart.preco.astype(np.float64), np.zeros(cen.n)
     for ini in range(0, cen.n, mc.bloco):
         s = slice(ini, min(ini + mc.bloco, cen.n))
         ano, fim = pd_do_ano(sat.logit_mensal(cen, s), anos)
@@ -364,15 +430,16 @@ def simular(cart: Carteira, cen: Cenarios, conj: ConjuntoParametros, mc: MotorCo
             D = cen.choque[f_g.astype(int)][None]
             ano, fim = (ndtr(ndtri(np.clip(v, EPS, 1 - EPS)) + D) for v in (ano, fim))
         pb = ndtri(np.clip(fim, EPS, 1 - EPS))
-        ini_ = np.broadcast_to(ndtri(np.clip(sat.pd_base[cel_g], EPS, 1 - EPS))[None, :, None], (len(pb), len(cel_g), 1))
-        dm = np.diff(np.concatenate([ini_, pb], axis=2), axis=2)
+        p0 = sat.pd_partida(cen, s)[:, cel_g]
+        prov0[s] = provisao_inicial(cart, conj, l0[:, 0], mc, p0)
+        dm = np.diff(np.concatenate([ndtri(np.clip(p0, EPS, 1 - EPS))[:, :, None], pb], axis=2), axis=2)
         Y = cen.Y[s]
         A, a, an, c, W = ml.coeficientes(Y, (cen.regime[s] == cen.crise).astype(float), ag)
         curto = np.log1p(np.maximum(Y[:, :, i_s], 0) / 100) + np.log1p(np.maximum(Y[:, :, i_i], 0) / 100)
         df = np.exp(-np.cumsum(curto, axis=1) / 12)
         nucleo.rodar(op, ix, cart.saldo, cart.vida, preco, cart.piso_default, cart.niveis_origem, C, par, constante, mc.modo == "exato", int(semente * 1000003 % 2 ** 31) + ini,
                      ano, fim, dm, sqZ, np.ascontiguousarray(Z), A, a, an, c, W, ml.piso_fj(ag), l0[:, 1:], GRADE, df, saida[s], pool[s], ordem, ini_g, ent,
-                     mc.correlacao_grupo, mc.arrasto_preserva_pd)
+                     mc.correlacao_grupo, mc.arrasto_preserva_pd, p0)
         agreg[s], media[s] = ag["total"], ano
     e3 = o.estagio == 3
-    return Resultado(saida, pool, float(prov0.sum()), agreg, media, mc.modo == "exato", float(o.provisao[e3].sum()), float(o.saldo[e3].sum()), float(o.provisao[~e3].sum()))
+    return Resultado(saida, pool, prov0 if cen.passado is not None else float(prov0[0]), agreg, media, mc.modo == "exato", float(o.provisao[e3].sum()), float(o.saldo[e3].sum()), float(o.provisao[~e3].sum()))

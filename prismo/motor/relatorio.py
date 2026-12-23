@@ -16,6 +16,10 @@ from prismo.motor.preparacao import Carteira
 def premissas(conj: ConjuntoParametros, mc: MotorConfig) -> list[str]:
     n = lambda x: f"{x:.3f}".replace(".", ",")  # noqa: E731
     return [
+        "Duas leituras: condicional, que parte do estado da economia na data-base (regime, macro e resíduo das células) e do Focus; incondicional, em que o regime inicial vem da "
+        "distribuição estacionária da cadeia, o macro do VAR depois do aquecimento, sem Focus e sem resíduo de partida. Nas duas, a carteira, os "
+        "níveis e os estágios são os da data-base. Na incondicional, a PD e a provisão de partida são as do estado sorteado, para a perda medir só o que acontece no horizonte, e a correlação "
+        "residual é recalibrada para a total não mudar.",
         "PD da célula: média condicional ao macro, pelo satélite. Na data-base parte da PD observada da célula; a diferença para o satélite decai com a persistência do "
         "resíduo (φ da calibragem).",
         "Fator do banco: multiplica a PD anual da célula (limitada a " + n(mc.pd_maxima) + ") e fica constante no horizonte.",
@@ -23,7 +27,7 @@ def premissas(conj: ConjuntoParametros, mc: MotorConfig) -> list[str]:
         "a PD é a do rating; o macro e o fator residual são os mesmos.",
         "Fatores residuais: um por seção (PJ) e por modalidade (PF), constantes dentro de cada ano de horizonte e com persistência anual AR(1) "
         "estimada na calibragem (zero em residual_amostra e residual_cobertura). Portes da mesma seção "
-        "compartilham o fator. A correlação entre setores é a média das correlações entre as células, com peso da carteira do sistema.",
+        "compartilham o fator. A correlação entre setores é a média das correlações entre as células, com peso da carteira do sistema, medidas nas taxas de default observadas; só com os resíduos, na sensibilidade setores_residual.",
         "Hazard mensal constante dentro do ano, igual a 1 - (1 - PD condicional)^(1/12).",
         *(["Grupos econômicos: dados o macro e o setor, as latentes de default das operações do mesmo grupo têm correlação " + n(mc.correlacao_grupo) + " (premissa). O fator do "
            "grupo é sorteado de novo a cada ano.",
@@ -93,17 +97,31 @@ def _extras(pasta: Path, i: dict) -> list[str]:
     return ["Estoque inadimplido na data-base:", "", tab(q), "", "Perda contábil por ano (fluxo do ano):", "", tab(c), ""]
 
 
+def _leituras(pasta: Path, infos: list[dict]) -> list[str]:
+    """As duas leituras do capital lado a lado, em % do saldo."""
+    linhas = []
+    for i in infos:
+        m = pd.read_csv(pasta / f"medidas_{i['rodada']}.csv", encoding="utf-8-sig")
+        m = m[(m.nivel == m.nivel.max()) & (m.perda != "default")]
+        linhas += [{"Cenário": i["cenario"], "Carteira": i["evolucao"], "Visão": i["visao"], "Variante": f"{i['motor']['modo']}, {i['motor']['sensibilidade']}", "Anos": r.horizonte_anos, "Perda": r.perda,
+                    "leitura": i["leitura"], "v": 100 * r.capital / i["resumo_carteira"]["saldo"]} for r in m.itertuples()]
+    d = pd.DataFrame(linhas)
+    t = d.pivot_table(index=[c for c in d if c not in ("leitura", "v")], columns="leitura", values="v", sort=False).reset_index()
+    return ["## Capital no maior nível de confiança, em % do saldo, pelas duas leituras", "", tab(t.rename(columns={"condicional": "Condicional", "incondicional": "Incondicional"})), ""]
+
+
 def gravar(pasta: Path, conj: ConjuntoParametros, mc: MotorConfig) -> Path:
     """Reescreve resumo.md e premissas.json com todas as rodadas da pasta."""
     pasta = Path(pasta)
-    # rodadas gravadas antes da 4b não têm o estoque separado e ficam fora do resumo
-    antigas = [a for a in pasta.glob("rodada_*.json") if "estoque_inadimplido" not in json.loads(a.read_text(encoding="utf-8"))]
+    # rodadas gravadas antes da 4c não têm a leitura e ficam fora do resumo
+    antigas = [a for a in pasta.glob("rodada_*.json") if "leitura" not in json.loads(a.read_text(encoding="utf-8"))]
     infos = [json.loads(a.read_text(encoding="utf-8")) for a in sorted(pasta.glob("rodada_*.json")) if a not in antigas]
     prem = premissas(conj, mc)
     (pasta / "premissas.json").write_text(json.dumps(prem, ensure_ascii=False, indent=1), encoding="utf-8")
     i0 = infos[0]
     out = [f"# Motor PRISMO: {i0['banco']}, data-base {i0['data_base']}", "", f"Segmento {i0['segmento']}, {i0['operacoes']} operações. Base hipotética quando gerada pelo PRISMO.", "",
-           "R$ milhões; capital = VaR − perda esperada.", ""]
+           "R$ milhões; capital = VaR − perda esperada. Leitura condicional: parte do estado da economia na data-base. Incondicional: estado inicial "
+           "sorteado da distribuição estacionária.", "", *_leituras(pasta, infos)]
     for i in infos:
         m = pd.read_csv(pasta / f"medidas_{i['rodada']}.csv", encoding="utf-8-sig")
         t = pd.DataFrame({"Anos": m.horizonte_anos, "Perda": m.perda, "Nível": m.nivel})

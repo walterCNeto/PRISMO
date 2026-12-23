@@ -10,7 +10,8 @@ class MotorConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     cenarios: int = Field(default=10000, gt=0)
     modo: Literal["condicional", "exato"] = "condicional"
-    sensibilidade: Literal["padrao", "residual_amostra", "setores_total", "residual_cobertura", "elasticidade_encolhida", "varejo_basileia"] = "padrao"
+    sensibilidade: Literal["padrao", "setores_residual", "residual_amostra", "residual_cobertura", "elasticidade_encolhida", "varejo_basileia"] = "padrao"
+    leituras: list[Literal["condicional", "incondicional"]] = Field(default=["condicional", "incondicional"], min_length=1)   # estado inicial da economia
     fracao_sorteada: float = Field(default=0.05, ge=0, le=1) # maiores operações sorteadas também no modo condicional
     # grupos econômicos: latente X = √ρ·Z + √(1-ρ)·(√γ·G + √(1-γ)·e), G do grupo e γ a correlação intragrupo dado o setor e o macro
     ligar_grupos: bool = True

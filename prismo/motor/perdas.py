@@ -33,7 +33,7 @@ def distribuicao(r: Resultado, semente: int) -> pd.DataFrame:
     d = np.maximum(com("default"), 0.0)
     d = np.maximum.accumulate(d, axis=1)                                      # perda acumulada não cai
     out = {"cenario": np.repeat(np.arange(n), anos), "horizonte_anos": np.tile(np.arange(1, anos + 1), n), "default": d,
-           "economica": com("economica") + x("estoque_economica") - r.provisao_estoque, "contabil": com("contabil") - r.provisao_inicial + x("estoque_contabil"),
+           "economica": com("economica") + x("estoque_economica") - r.provisao_estoque, "contabil": com("contabil") - np.reshape(r.provisao_inicial, (-1, 1)) + x("estoque_contabil"),
            "migracao": x("migracao_media"), "estoque_economica": x("estoque_economica"), "estoque_liquido": x("estoque_economica") - r.provisao_estoque, "estoque_contabil": x("estoque_contabil"),
            "provisao_estagios_1_2": x("provisao"), "baixas": x("baixas") + x("estoque_baixas"), "ead_default": x("ead_default"), "saldo_vivo": x("saldo_vivo"),
            "saldo_estagio2": x("saldo_estagio2"), "pd_agregada_sistema": r.pd_agregada}

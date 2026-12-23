@@ -87,9 +87,10 @@ def recortar(cart: preparacao.Carteira, i: np.ndarray) -> preparacao.Carteira:
     return replace(cart, ops=cart.ops[i].reset_index(drop=True), saldo=cart.saldo[i], vida=cart.vida[i], preco=cart.preco[i])
 
 
-def capital_motor(cart: preparacao.Carteira, conj: ConjuntoParametros, mc: MotorConfig, semente: int, constante: bool = True, nivel: float = 0.999) -> dict[str, float]:
+def capital_motor(cart: preparacao.Carteira, conj: ConjuntoParametros, mc: MotorConfig, semente: int, constante: bool = True, nivel: float = 0.999,
+                  leitura: str = "condicional") -> dict[str, float]:
     """Capital econômico de 1 ano por tipo de pessoa e total, em % do saldo."""
-    cen, out = simulacao.gerar_cenarios(conj, mc, 1, semente), {}
+    cen, out = simulacao.gerar_cenarios(conj, mc, 1, semente, leitura=leitura), {}
     tipos = cart.ops.tipo_pessoa.to_numpy()
     for k in ("PF", "PJ", "Total"):
         i = np.ones(len(tipos), bool) if k == "Total" else tipos == k
@@ -107,7 +108,8 @@ def comparar(cfg, base: pd.DataFrame, escala: pd.DataFrame | None, conj: Conjunt
     cart = preparacao.preparar(base, conj, cfg.cnpj_banco, cfg.segmento, cfg.data_base, 1, cfg.motor, "mercado", escala, *curvas())
     d = por_operacao(cart, conj, cfg.motor)
     t = resumo(d, ["tipo_pessoa"])
-    t[coluna] = t.tipo_pessoa.map(capital_motor(cart, conj, cfg.motor, cfg.semente))
+    for q in cfg.motor.leituras:
+        t[coluna if q == "condicional" else f"{coluna}_{q}"] = t.tipo_pessoa.map(capital_motor(cart, conj, cfg.motor, cfg.semente, leitura=q))
     return t, resumo(d, ["tipo_pessoa", "celula"])
 
 

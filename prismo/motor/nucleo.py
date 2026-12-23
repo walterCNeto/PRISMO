@@ -108,9 +108,27 @@ def _defaults_dos_grupos(ordem, ini, ent, pcond, viva, B, d0, gama, preserva, me
 
 
 @nb.njit(parallel=True, **OPC)
+def provisao_partida(pd_ini, g, fator, delta, cap, vida, base, piso, estagio, out):
+    """Provisão do modelo na partida por cenário, estágios 1 e 2. base = LGD x EAD; piso em R$ (estágio 1, estágio 2)."""
+    for s in nb.prange(len(pd_ini)):
+        t = 0.0
+        for i in range(len(g)):
+            if estagio[i] == 3:
+                continue
+            p = min(fator[i] * pd_ini[s, g[i]], cap)
+            q = p / (1 - p) * delta[i]
+            lq = math.log(1 - min(q / (1 + q), cap))
+            v = max((1 - math.exp(lq * vida[i, 0])) * base[i], piso[i, 0])
+            if estagio[i] == 2:
+                v = max((1 - math.exp(lq * vida[i, 1])) * base[i], piso[i, 1], v)
+            t += v
+        out[s] = t
+
+
+@nb.njit(parallel=True, **OPC)
 def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, semente0, pd_ano, pd_fim, macro_m, sqZ, Z, A, a, an, c, w, piso_fj, lgd0,
-          fj_grade, df, saida, pd_pool_saida, ordem, ini_g, ent, gama, preserva):
-    """op: n x 12 (float64) e ix: n x 12 (int64), montados em simulacao.simular. pd_*: S x G x anos; Z: S x F x anos; A..w: S x K x H; piso_fj: S x anos x 2 x grade."""
+          fj_grade, df, saida, pd_pool_saida, ordem, ini_g, ent, gama, preserva, pd_ini):
+    """op: n x 12 (float64) e ix: n x 12 (int64), montados em simulacao.simular. pd_*: S x G x anos; Z: S x F x anos; A..w: S x K x H; piso_fj: S x anos x 2 x grade; pd_ini: S x G, PD anual da célula na partida."""
     n, S, anos, H, G, K = len(op), len(pd_ano), pd_ano.shape[2], df.shape[1], pd_ano.shape[1], C.shape[0]
     cap, razao2, queda, kappa, w2, cmax, meses_baixa = par
     P = pd_pool_saida.shape[1]
@@ -212,7 +230,10 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                     continue
                 sorteia = exato or ix[i, 10] == 1             # grande exposição: sorteada também no modo condicional
                 g, cart, kk, k0, j, pes = ix[i, 0], ix[i, 1], ix[i, 2], ix[i, 3], ix[i, 4], ix[i, 8]
-                B0, V, lim, pd0 = op[i, 0], op[i, 2], op[i, 1], op[i, 8]
+                B0, V, lim = op[i, 0], op[i, 2], op[i, 1]
+                pd0 = min(op[i, 4] * pd_ini[s, g], cap)       # PD da operação na partida, referência do estágio 2 e do CCF
+                pd0 = pd0 / (1 - pd0) * op[i, 5]
+                pd0 = min(pd0 / (1 + pd0), cap)
                 cc = 0.0
                 if lim > 0:
                     r = pfim[i] / pd0

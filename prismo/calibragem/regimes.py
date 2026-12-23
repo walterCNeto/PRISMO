@@ -224,6 +224,13 @@ def ajustar_var(dados: pd.DataFrame, prob: pd.DataFrame, cfg: Regimes) -> VarReg
 
 
 # ---------------------------------------------------------------- simulador
+def estacionaria(P: np.ndarray) -> np.ndarray:
+    """Distribuição estacionária da cadeia de regimes."""
+    w, v = np.linalg.eig(P.T)
+    p = np.real(v[:, np.argmin(np.abs(w - 1))])
+    return p / p.sum()
+
+
 def simular(var: VarRegimes, P: np.ndarray, historico: np.ndarray, prob_inicial: np.ndarray, meses: int,
             rng: np.random.Generator | None, sorteios: tuple[np.ndarray, np.ndarray] | None = None) -> tuple[np.ndarray, np.ndarray]:
     """(trajetórias N x meses x K, regimes N x meses). `historico`: N x p x K, do mais antigo ao mais recente;
@@ -343,14 +350,14 @@ def pontes_spread(macro: pd.DataFrame) -> pd.DataFrame:
 
 
 def simular_spreads(pontes: pd.DataFrame, Y: np.ndarray, var: VarRegimes, macro: pd.DataFrame,
-                    rng: np.random.Generator | None, normais: np.ndarray | None = None) -> dict[str, np.ndarray]:
-    """`normais` (N x meses x séries, na ordem das pontes) no lugar do `rng`."""
+                    rng: np.random.Generator | None, normais: np.ndarray | None = None, inicial: dict[str, np.ndarray] | None = None) -> dict[str, np.ndarray]:
+    """`normais` (N x meses x séries, na ordem das pontes) no lugar do `rng`; `inicial`: spread de partida por trajetória (padrão: o último observado)."""
     i, j = var.variaveis.index("spread"), var.variaveis.index("selic_real")
     out = {}
     for k, (col, g) in enumerate(pontes.groupby("serie")):
         b = g.set_index("termo").coeficiente
         z = (rng.standard_normal(Y.shape[:2]) if normais is None else normais[:, :, k]) * g.sigma.iloc[0]
-        s, ant = np.empty(Y.shape[:2]), np.full(len(Y), macro[col].dropna().iloc[-1])
+        s, ant = np.empty(Y.shape[:2]), np.full(len(Y), macro[col].dropna().iloc[-1]) if inicial is None else inicial[col]
         for t in range(Y.shape[1]):
             ant = b.constante + b.spread * Y[:, t, i] + b.selic_real * Y[:, t, j] + b.ar1 * ant + z[:, t]
             s[:, t] = ant

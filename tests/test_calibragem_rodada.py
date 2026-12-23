@@ -95,6 +95,17 @@ def test_correlacao_implicita_no_motor(conj):
 
 
 @tem_conjunto
+def test_horizonte_e_leituras(conj):
+    """Parte 1 da 4c: agregada acumulada dentro do limite do filme de 1 a 5 anos, nas duas leituras; setores_total é o padrão."""
+    from prismo.motor import simulacao as S
+    h, m = conj.tabelas["correlacao_horizonte"], conj.tabelas["correlacao_motor"]
+    assert len(h) == 20 and h.dentro_depois.all() and h.kappa.between(0, 1).all()
+    assert (m.rho_incondicional <= m.rho_condicional + 1e-9).mean() > .95         # o macro responde por parte da total
+    pf = lambda s: S.correlacao_setores(conj, s)[1]  # noqa: E731
+    assert pf("padrao").mean() > pf("setores_residual").mean() and (pf("residual_amostra") == pf("setores_residual")).all()
+
+
+@tem_conjunto
 def test_aceite_da_lgd_de_recessao(conj):
     """Parte 3 da 3c: LGD no pior regime de crédito acima da base, exceto aplicação financeira."""
     t = conj.tabelas["lgd"]

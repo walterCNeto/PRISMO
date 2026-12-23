@@ -6,6 +6,10 @@ O Vasicek ajustado a x tem ρ_implícita = s²/(1+s²), s² = var(x), o mesmo es
 Calibragem. Com v = var(a), s² = (v+ρ)/(1-ρ). Impor ρ_implícita = ρ_T dá ρ = ρ_T - v·(1-ρ_T), limitada a [mínimo, 1).
 Alvo ρ_T. A total do filme, com log σ encolhido para a média do tipo de pessoa (`fator_residual.encolher`, com o n efetivo mediano da total).
 PJ grande. Vale o maior entre essa correlação e a dos retornos de ativo da seção.
+Leitura incondicional. Mesma conta, com a variância macro de quem parte da distribuição estacionária: `rho_incondicional`.
+Entre setores. A correlação é a das taxas observadas (`setores_total`), porque o fator cobre também o macro que o motor não gera no 1º ano. Do 2º ano em diante o macro
+volta a variar; por isso a correlação implícita da taxa agregada ACUMULADA de 1 a 5 anos é medida e, se passar do limite superior do filme do agregado, o componente comum
+do choque setorial é multiplicado por κ < 1 a partir do 2º ano (`fator_comum`).
 Entre anos. Z segue um AR(1) anual por tipo de pessoa, estimado pela autocorrelação de 12 meses dos resíduos dos satélites.
 A versão anterior (resíduo dentro da amostra, anos independentes) fica como sensibilidade `residual_amostra`.
 """
@@ -33,7 +37,10 @@ FONTES = {
 
 def implicita(x: np.ndarray) -> np.ndarray:
     """Correlação de Vasicek ajustada às taxas (em probit) por coluna; primeira dimensão = cenários."""
-    v = x.var(axis=0)
+    return implicita_de(x.var(axis=0))
+
+
+def implicita_de(v):
     return v / (1 + v)
 
 
@@ -44,7 +51,7 @@ def correlacao_necessaria(alvo, v, minimo: float):
 def codigo_motor() -> str:
     """Hash das funções do motor que entram na calibragem: vai para a versão do conjunto."""
     from prismo.motor import simulacao as S
-    fs = (S.sobol, S.correlacao_setores, S.rho_por_grupo, S.persistencia_setores, S.gerar_cenarios, S.macro_mensal, S.Satelites, S.pd_do_ano, S._grupos_nacionais)
+    fs = (S.sobol, S.correlacao_setores, S.rho_por_grupo, S.persistencia_setores, S.fator_comum, S.fatores_setoriais, S.estado_estacionario, S.gerar_cenarios, S.macro_mensal, S.Satelites, S.pd_do_ano, S._grupos_nacionais)
     return hashlib.sha256("".join(inspect.getsource(f) for f in fs).encode()).hexdigest()
 
 
@@ -59,9 +66,9 @@ class Medidor:
         self.c = self.g.celula.map(self.sat.pos).to_numpy(int)
         self.w, self.pj = self.g.w.to_numpy(float), (self.g.tipo_pessoa == "PJ").to_numpy()
 
-    def cenarios(self, n: int, anos: int, ancora: bool = True, modelo=None):
+    def cenarios(self, n: int, anos: int, ancora: bool = True, modelo=None, leitura: str = "condicional"):
         from prismo.motor.config import MotorConfig
-        return self.S.gerar_cenarios(self.conj, MotorConfig(cenarios=n, ancora_focus=ancora, sensibilidade=self.sens), anos, self.conj.semente, modelo=modelo)
+        return self.S.gerar_cenarios(self.conj, MotorConfig(cenarios=n, ancora_focus=ancora, sensibilidade=self.sens), anos, self.conj.semente, modelo=modelo, leitura=leitura)
 
     def macro(self, cen) -> tuple[np.ndarray, np.ndarray]:
         """(probit da PD anual, logit mensal), cenários x grupos x anos ou meses."""
@@ -119,17 +126,11 @@ def var_sem_encolhimento(conj: ConjuntoParametros, cfg: CalibragemConfig):
     return regimes.convergir_a_media(novo), P, prob
 
 
-def estacionaria(P: np.ndarray) -> np.ndarray:
-    w, v = np.linalg.eig(P.T)
-    p = np.real(v[:, np.argmin(np.abs(w - 1))])
-    return p / p.sum()
-
-
 def amortecimento(conj: ConjuntoParametros, cfg: CalibragemConfig, rho: np.ndarray, phi: pd.Series, phi_mensal: np.ndarray) -> pd.DataFrame:
     """Correlação implícita (média das células e da taxa agregada) mudando uma fonte de cada vez, no 1º ano e acumulada em 5 anos."""
     n, md = cfg.residual_motor.cenarios_diagnostico, Medidor(conj, SENSIBILIDADE)
     var, P, prob = regimes.carregar_variante(conj.tabelas, "credito")
-    pi = estacionaria(P)
+    pi = regimes.estacionaria(P)
     linhas = []
 
     def medir(nome, a, Z, r=rho):
@@ -173,6 +174,49 @@ def amortecimento(conj: ConjuntoParametros, cfg: CalibragemConfig, rho: np.ndarr
     return d
 
 
+# ------------------------------------------------------------------ horizonte
+def horizontes(conj: ConjuntoParametros, n: int, passos: int = 12) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(correlação implícita da taxa agregada acumulada por leitura, pessoa e horizonte, antes e depois da redução; κ por leitura, pessoa e ano)."""
+    md, filme = Medidor(conj), conj.tabelas["correlacao_filme"].set_index("celula")
+    tipos, linhas, kap = ("PF", "PJ"), [], []
+    for leitura in ("condicional", "incondicional"):
+        cen = md.cenarios(n, 5, leitura=leitura)
+        a, rho = md.macro(cen)[0], md.S.rho_por_grupo(conj, md.g, "padrao", leitura)
+        pos = md.g.setor.map({s: i for i, s in enumerate(cen.setores)}).to_numpy(int)
+        R, phi = md.S.correlacao_setores(conj)[1], md.S.persistencia_setores(conj, cen.setores, "padrao")
+        E, inv, ps = np.empty_like(cen.normais), np.linalg.inv(np.linalg.cholesky(R)).T, np.array([s[:2] for s in cen.setores])
+        for y in range(5):
+            e = cen.normais[..., y] if y == 0 else (cen.normais[..., y] - phi * cen.normais[..., y - 1]) / np.sqrt(1 - phi ** 2)
+            E[..., y] = e @ inv
+        Rr = md.S.correlacao_setores(conj, "setores_residual")[1]
+
+        def medir(p, k, C=R):
+            K = np.ones((len(ps), 5))
+            K[ps == p, 1:] = k
+            i = (md.g.tipo_pessoa == p).to_numpy()
+            x = condicional(a[:, i], rho[i], md.S.fatores_setoriais(E, C, phi, K)[:, pos[i]])
+            t, w = np.cumprod(1 - ndtr(x), axis=2), md.w[i] / md.w[i].sum()
+            return implicita(ndtri(np.clip(np.einsum("ngh,g->nh", 1 - t, w), EPS, 1 - EPS)))
+        for p in tipos:
+            f, k = filme.loc[p + "|TOTAL"], 1.0
+            antes = medir(p, 1.0)
+            if (antes[1:] > f.ic_sup).any():
+                lo, hi = 0.0, 1.0
+                for _ in range(passos):
+                    m = (lo + hi) / 2
+                    lo, hi = (m, hi) if (medir(p, m)[1:] <= f.ic_sup).all() else (lo, m)
+                k = lo
+            depois, residual = medir(p, k), medir(p, 1.0, Rr)
+            i = (md.g.tipo_pessoa == p).to_numpy()
+            mac = np.cumprod(1 - ndtr(a[:, i]), axis=2)
+            mac = implicita(ndtri(np.clip(np.einsum("ngh,g->nh", 1 - mac, md.w[i] / md.w[i].sum()), EPS, 1 - EPS)))
+            linhas += [{"leitura": leitura, "tipo_pessoa": p, "horizonte_anos": h + 1, "so_macro": mac[h], "setores_residual": residual[h], "antes": antes[h], "depois": depois[h],
+                        "filme": f.rho_total, "ic_inf": f.ic_inf, "ic_sup": f.ic_sup, "kappa": k, "dentro_antes": bool(antes[h] <= f.ic_sup), "dentro_depois": bool(depois[h] <= f.ic_sup)}
+                       for h in range(5)]
+            kap += [{"leitura": leitura, "tipo_pessoa": p, "ano": y, "kappa": k} for y in range(2, 6)]
+    return pd.DataFrame(linhas), pd.DataFrame(kap)
+
+
 # ------------------------------------------------------------------ calibragem
 def calibrar(cfg: CalibragemConfig, conj: ConjuntoParametros) -> pd.DataFrame:
     """Troca `rho_condicional` de `correlacao_motor` pela calibrada no motor; a anterior fica em `rho_residual_amostra`."""
@@ -212,6 +256,10 @@ def calibrar(cfg: CalibragemConfig, conj: ConjuntoParametros) -> pd.DataFrame:
     piso = motor.rho_retornos_de_ativo.fillna(0).to_numpy(float)
     motor["rho_calibrada_no_motor"] = q
     motor["rho_condicional"] = np.maximum(q, piso)
+    v_inc = md.macro(md.cenarios(c.cenarios, 1, leitura="incondicional"))[0][..., 0].var(axis=0)
+    v_inc = pd.Series(v_inc, g.celula.to_numpy()).groupby(level=0).first()
+    nova_inc = pd.Series(correlacao_necessaria(alvo[v_inc.index], v_inc, c.minimo), v_inc.index)
+    motor["rho_incondicional"] = np.maximum(motor.celula.map(nova_inc).fillna(motor.rho_condicional).to_numpy(float), piso)
     motor["rho_residual"] = motor.rho_condicional * (1 - motor.rho_macro)
     motor["fonte"] = np.where(piso > q, "piso dos retornos de ativo", "total do filme reproduzida no motor")
     for x in nova.index:
@@ -225,9 +273,9 @@ def calibrar(cfg: CalibragemConfig, conj: ConjuntoParametros) -> pd.DataFrame:
                         "implicita_antes": implicita(xa), "implicita_depois": implicita(xd)})
     for k in ("antes", "depois"):
         tab[f"dentro_{k}"] = tab[f"implicita_{k}"].between(tab.ic_inf, tab.ic_sup)
-    # a mesma simulação com a correlação entre setores da taxa total
-    setores, R = md.S.correlacao_setores(conj)
-    RT = md.S.correlacao_setores(conj, "setores_total")[1]
+    # a mesma simulação com a correlação entre setores da taxa total, o padrão
+    setores, R = md.S.correlacao_setores(conj, SENSIBILIDADE)
+    RT = md.S.correlacao_setores(conj)[1]
     pos = g.setor.map({s: i for i, s in enumerate(setores)}).to_numpy(int)
     ZT = (cen.normais[..., 0] @ np.linalg.inv(np.linalg.cholesky(R)).T @ np.linalg.cholesky(RT).T)[:, pos]
     xt = condicional(a, depois, ZT)
@@ -235,13 +283,16 @@ def calibrar(cfg: CalibragemConfig, conj: ConjuntoParametros) -> pd.DataFrame:
     for p in ("PF", "PJ"):
         i, tot = (g.tipo_pessoa == p).to_numpy(), filme.loc[p + "|TOTAL"]
         m = {k: md.media(tab[k], p) for k in ("rho_total", "ic_inf", "ic_sup", "alvo", "macro", "rho_antes", "rho_depois", "implicita_antes", "implicita_depois")}
+        m |= {"macro_incondicional": md.media(implicita_de(v_inc[g.celula].to_numpy()), p), "rho_incondicional": md.media(md.S.rho_por_grupo(conj, g, "padrao", "incondicional"), p)}
         linhas.append({"tipo_pessoa": p, **m, **{f"celulas_dentro_{k}": float(tab[f"dentro_{k}"][i].mean()) for k in ("antes", "depois")},
                        **{f"aceite_{k}": bool(m["ic_inf"] <= m[f"implicita_{k}"] <= m["ic_sup"]) for k in ("antes", "depois")},
-                       "agregada_antes": md.agregada(xa, p), "agregada_depois": md.agregada(xd, p), "agregada_setores_total": md.agregada(xt, p), "agregada_filme": tot.rho_total, "agregada_ic_inf": tot.ic_inf,
+                       "agregada_antes": md.agregada(xa, p), "agregada_setores_residual": md.agregada(xd, p), "agregada_depois": md.agregada(xt, p), "agregada_filme": tot.rho_total, "agregada_ic_inf": tot.ic_inf,
                        "agregada_ic_sup": tot.ic_sup})
     r = pd.DataFrame(linhas)
     am = amortecimento(conj, cfg, antes, phi.set_index("tipo_pessoa").phi, g.celula.map(filme.phi_residual).to_numpy(float))
     t |= {"correlacao_implicita": tab, "correlacao_implicita_resumo": r, "amortecimento": am}
+    hz, kap = horizontes(conj, c.cenarios)
+    t |= {"correlacao_horizonte": hz, "fator_comum": kap}
     fora = ~np.eye(len(setores), dtype=bool)
     t["correlacao_setores_media"] = pd.DataFrame([{"bloco": f"{p} x {q}", "residuos": float(R[b].mean()), "total": float(RT[b].mean())} for p, q in (("PF", "PF"), ("PF", "PJ"), ("PJ", "PJ"))
                                                   for b in [fora & np.outer([s[:2] == p for s in setores], [s[:2] == q for s in setores])]])
@@ -251,7 +302,13 @@ def calibrar(cfg: CalibragemConfig, conj: ConjuntoParametros) -> pd.DataFrame:
                   "nas PJ grandes, com o piso da correlação dos retornos de ativo.")
     conj.premissa(f"Alvo da correlação total: desvio do probit encolhido para a média do tipo de pessoa, com intensidade {n3(lam['PF'])} na PF e {n3(lam['PJ'])} na PJ.")
     conj.premissa("O fator residual padrão cobre também a parte macro que o motor não gera no 1º ano, porque o estado de partida é conhecido e os satélites têm defasagens de até "
-                  "12 meses. Do 2º ano em diante a variância macro cresce e a correlação total passa do alvo.")
+                  "12 meses. Por isso a correlação entre setores é a das taxas de default observadas (setores_total, padrão desde a 4c); só com os resíduos, vira a sensibilidade setores_residual.")
+    f = lambda q: "; ".join(f"{x.tipo_pessoa}, leitura {x.leitura}: κ = {n3(x.kappa)}" for x in q.itertuples())  # noqa: E731
+    k1 = kap.drop_duplicates(["leitura", "tipo_pessoa"])
+    conj.premissa("Teste por horizonte: a correlação implícita da taxa de default agregada acumulada de 1 a 5 anos não pode passar do limite superior do filme do agregado. Componente comum "
+                  "do choque setorial multiplicado por κ a partir do 2º ano (1 = sem redução): " + f(k1) + ".")
+    conj.premissa("Leitura incondicional: correlação residual recalibrada com a variância macro de quem parte da distribuição estacionária, para a total continuar igual à do filme e o macro não "
+                  "contar duas vezes; nas PJ grandes, com o mesmo piso.")
     conj.premissa("Persistência anual do fator residual: AR(1) de " + " e ".join(f"{n3(x.phi)} na {x.tipo_pessoa} (t = {n3(x.t)}, {'significativa' if x.significativa else 'não significativa: premissa'})"
                                                                               for x in phi.itertuples()) + ", sem correção do viés de amostra curta.")
     conj.premissa(f"Sensibilidade {SENSIBILIDADE} (padrão até a sessão 4a): resíduo dentro da amostra, com o mesmo piso nas PJ grandes e anos independentes. A correlação implícita dela é "

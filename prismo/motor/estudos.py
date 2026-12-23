@@ -22,7 +22,7 @@ CASOS = {
     "grupo 0,500, arrasto por cliente": {"correlacao_grupo": 0.5},
     "grupo 1,000, arrasto por cliente": {"correlacao_grupo": 1.0},
     "grupo 0,800, arrasto por cliente somado à PD": {"arrasto_preserva_pd": False}}
-OUTRAS = {"residual_amostra, independentes (4a)": {"sensibilidade": "residual_amostra", "ligar_grupos": False}, "setores_total": {"sensibilidade": "setores_total"}}
+OUTRAS = {"residual_amostra, independentes (4a)": {"sensibilidade": "residual_amostra", "ligar_grupos": False}, "setores_residual": {"sensibilidade": "setores_residual"}}
 
 
 def comparar(cfg, base, escala, casos: dict[str, dict], anos: int = 1, nivel: float = 0.999) -> pd.DataFrame:

@@ -220,7 +220,7 @@ def calibrar(cfg: CorrelacaoFilme, est: pd.DataFrame, macro: pd.DataFrame, reg: 
                   f"simulada reproduz a total dentro do intervalo de 95% em {100 * s:.3f}% das células.")
     conj.premissa("Correlação por porte: Grande usa a dos retornos de ativo da seção; médio, pequeno, micro e porte não informado usam a do "
                   "filme da célula.")
-    conj.premissa("Sensibilidade setores_total: a correlação entre setores vem das taxas de default observadas (macro e resíduo juntos), com o mesmo encolhimento, e não só dos "
+    conj.premissa("Correlação entre setores padrão (setores_total): a correlação entre setores vem das taxas de default observadas (macro e resíduo juntos), com o mesmo encolhimento, e não só dos "
                   "resíduos.")
     conj.premissa("Correlação entre células: resíduos dos satélites encolhidos para a média do bloco (PF x PF, PF x PJ, PJ x PJ).")
     return t

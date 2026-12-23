@@ -124,3 +124,13 @@ def test_indice_de_grupos():
     ordem, ini, ent = simulacao.indice_grupos(o, MotorConfig())
     assert sorted(ordem) == [0, 2, 5] and list(ini) == [0, 3] and ent[0] == ent[5] != ent[2]      # c só tem uma operação viva
     assert len(simulacao.indice_grupos(o, MotorConfig(ligar_grupos=False))[0]) == 0
+
+
+def test_fatores_setoriais_reducao_e_persistencia():
+    E = np.random.default_rng(0).standard_normal((200000, 3, 2))
+    R = np.full((3, 3), .6) + .4 * np.eye(3)
+    N = simulacao.fatores_setoriais(E, R, np.full(3, .3), np.array([[1., .25]] * 3))
+    assert np.allclose(N.var(axis=0), 1, atol=.02)
+    c0, c1 = np.corrcoef(N[..., 0].T), np.corrcoef(N[..., 1].T)
+    assert c0[0, 1] == pytest.approx(.6, abs=.01) and c1[0, 1] == pytest.approx(.09 * .6 + .91 * .25 * .6, abs=.01)
+    assert np.corrcoef(N[:, 0, 0], N[:, 0, 1])[0, 1] == pytest.approx(.3, abs=.01)

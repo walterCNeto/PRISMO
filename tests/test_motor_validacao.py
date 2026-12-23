@@ -79,3 +79,15 @@ def test_visao_interna_parte_da_escala_do_banco(montar):
     o = montar(16, 1, visao="interna")[0].ops
     v = o[o.estagio < 3]
     assert v.pd_inicial.max() <= .18 and v.pd_inicial.nunique() <= 20
+
+
+def test_leitura_incondicional_parte_do_estado_sorteado(montar, conj):
+    cart, cen, _, mc = montar(512, 1)
+    inc = simulacao.gerar_cenarios(conj, mc, 1, 42, leitura="incondicional")
+    sat, s = simulacao.Satelites(conj), slice(0, 512)
+    a, b = sat.pd_partida(cen, s), sat.pd_partida(inc, s)
+    assert np.allclose(a, sat.pd_base) and (b.std(axis=0) > 0).mean() > .9
+    x, y = simulacao.simular(cart, cen, conj, mc, True, 42), simulacao.simular(cart, inc, conj, mc, True, 42)
+    assert np.ndim(x.provisao_inicial) == 0 and y.provisao_inicial.shape == (512,) and y.provisao_inicial.std() > 0
+    z = np.log(b).mean(axis=1)                                      # provisão de partida segue a PD do estado sorteado
+    assert np.corrcoef(z, y.provisao_inicial)[0, 1] > .5

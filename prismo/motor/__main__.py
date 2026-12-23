@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import sys
 import time
@@ -75,25 +76,27 @@ def rodar(cfg: RodadaConfig, base: pd.DataFrame, escala: pd.DataFrame | None = N
     visoes = visoes or (["mercado", "interna"] if escala is not None else ["mercado"])
     pasta = saida or RAIZ / "saida" / "motor" / f"{cfg.cnpj_banco}_{cfg.data_base.isoformat()}"
     pasta.mkdir(parents=True, exist_ok=True)
-    cen = simulacao.gerar_cenarios(conj, mc, cfg.horizonte_anos, cfg.semente, cenario, ngfs)
+    leituras = ["condicional"] if cenario in simulacao.ICAAP else mc.leituras
+    cens = {q: simulacao.gerar_cenarios(conj, mc, cfg.horizonte_anos, cfg.semente, cenario, ngfs, leitura=q) for q in leituras}
     cap, partes = capital_do_banco(cfg.cnpj_banco, cfg.data_base), []
-    for v in visoes:
+    for v, (leitura, cen) in itertools.product(visoes, cens.items()):
         t0 = time.perf_counter()
         cart = preparacao.preparar(base, conj, cfg.cnpj_banco, cfg.segmento, cfg.data_base, cfg.horizonte_anos, mc, v, escala, curva, ettj)
         r = simulacao.simular(cart, cen, conj, mc, cfg.evolucao_carteira == "constante", cfg.semente)
         dist = perdas.distribuicao(r, cfg.semente)
         seg = time.perf_counter() - t0
         nome = "_".join([cen.nome, cfg.evolucao_carteira, v] + ([mc.modo] if mc.modo != "condicional" else [])
-                        + ([mc.sensibilidade] if mc.sensibilidade != "padrao" else []))
+                        + ([mc.sensibilidade] if mc.sensibilidade != "padrao" else []) + ([leitura] if leitura != "condicional" else []))
         m = perdas.tabela_medidas(dist, cfg.niveis_confianca, cap)
         m.insert(0, "rodada", nome)
+        m.insert(1, "leitura", leitura)
         dist.to_parquet(pasta / f"distribuicao_{nome}.parquet", index=False)
         perdas.contabil_por_ano(dist).to_csv(pasta / f"contabil_{nome}.csv", index=False, encoding="utf-8-sig")
         m.to_csv(pasta / f"medidas_{nome}.csv", index=False, encoding="utf-8-sig")
         info = {"rodada": nome, "cnpj": cfg.cnpj_banco, "banco": cfg.nome_banco, "segmento": cfg.segmento, "data_base": cfg.data_base.isoformat(),
-                "cenario": cen.nome, "evolucao": cfg.evolucao_carteira, "visao": v, "horizonte_anos": cfg.horizonte_anos, "semente": cfg.semente,
+                "cenario": cen.nome, "leitura": leitura, "evolucao": cfg.evolucao_carteira, "visao": v, "horizonte_anos": cfg.horizonte_anos, "semente": cfg.semente,
                 "conjunto": conj.manifesto.get("versao", ""), "segundos": round(seg, 3), "operacoes": len(base), "capital": cap,
-                "provisao_inicial_modelo": r.provisao_inicial, "provisao_existente_estagios_1_2": r.provisao_banco, "estoque_inadimplido": perdas.estoque_inadimplido(r), "motor": mc.model_dump(), "resumo_carteira": relatorio.resumo_carteira(cart),
+                "provisao_inicial_modelo": float(np.mean(r.provisao_inicial)), "provisao_existente_estagios_1_2": r.provisao_banco, "estoque_inadimplido": perdas.estoque_inadimplido(r), "motor": mc.model_dump(), "resumo_carteira": relatorio.resumo_carteira(cart),
                 "minima_perda_default": float(r.saida[:, :, perdas.POS["min_perda"]].min()),
                 "minima_folga_piso": float(r.saida[:, :, perdas.POS["min_folga_piso"]].min()), "premissas_cenario": cen.premissas}
         (pasta / f"rodada_{nome}.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -114,6 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--cenario", help="icaap_base, icaap_estresse ou ngfs_<nome>; sem ele, macro estocástico")
     r.add_argument("--modo", choices=["condicional", "exato"])
     r.add_argument("--visao", choices=["mercado", "interna"], help="sem ela, roda as duas quando há escala")
+    r.add_argument("--leitura", choices=["condicional", "incondicional"], help="estado inicial da economia; sem ela, as do config (as duas por padrão)")
     r.add_argument("--evolucao", choices=["constante", "runoff"])
     r.add_argument("--horizonte", type=int)
     r.add_argument("--cenarios", type=int)
@@ -123,12 +127,12 @@ def main(argv: list[str] | None = None) -> int:
     cfg = carregar_config(a.config)
     troca = {k: v for k, v in (("evolucao_carteira", a.evolucao), ("horizonte_anos", a.horizonte)) if v is not None}
     troca |= _banco(cfg, a.cnpj)
-    motor = cfg.motor.model_dump() | {k: v for k, v in (("modo", a.modo), ("cenarios", a.cenarios), ("sensibilidade", a.sensibilidade)) if v is not None}
+    motor = cfg.motor.model_dump() | {k: v for k, v in (("modo", a.modo), ("cenarios", a.cenarios), ("sensibilidade", a.sensibilidade), ("leituras", a.leitura and [a.leitura])) if v is not None}
     cfg = RodadaConfig(**(cfg.model_dump() | troca | {"motor": motor}))
     escala = ler_escala(a.base, a.escala)
     m = rodar(cfg, ler_base(a.base), escala, a.cenario, [a.visao] if a.visao else None)
     x = m[m.horizonte_anos.isin([1, cfg.horizonte_anos])]
-    print(x[["rodada", "horizonte_anos", "perda", "nivel", "perda_esperada", "var", "es", "capital", "capital_pct_pr"]].to_string(index=False, float_format="{:,.3f}".format))
+    print(x[["rodada", "leitura", "horizonte_anos", "perda", "nivel", "perda_esperada", "var", "es", "capital", "capital_pct_pr"]].to_string(index=False, float_format="{:,.3f}".format))
     return 0
 
 
