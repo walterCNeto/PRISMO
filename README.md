@@ -133,6 +133,7 @@ Outras opções de `rodar`: `--cnpj` (troca o banco do config; nome e segmento v
 | `estudos.py` | efeito dos grupos econômicos sobre o VaR (`--sementes`) e erro-padrão com e sem inclinação (`--precisao`) |
 | `cauda.py` | contribuições de Euler ao ES por recorte, capital por fonte de risco e trajetória dos piores cenários |
 | `comparacoes.py` | ICAAP, NGFS e visão interna de exemplo contra a rodada estocástica |
+| `tornado.py` | bateria de sensibilidades, uma premissa por vez |
 | `../benchmarks/asrf.py` | capital por Basileia e pelo Vasicek com a correlação do filme, contra o motor |
 | `../benchmarks/creditlens.py` | reprodução do CreditLens gaussiano de dois níveis pelo núcleo do PRISMO |
 | `../benchmarks/backtest_dre.py` | perda contábil esperada contra a despesa de provisão publicada |
@@ -150,6 +151,8 @@ O modo exato sorteia cada operação. O condicional soma os valores esperados da
 **Decomposição da cauda.** `cauda.py` grava `euler_<h>a.csv` (contribuição ao ES de 99,9% e capital alocado por tipo de pessoa, célula, seção, modalidade, estágio, garantia e 20 maiores grupos) e `fontes_<h>a.csv` (capital com uma fonte de risco desligada por vez). As fontes interagem, então a soma dos efeitos não fecha com o capital: a diferença sai numa linha à parte. Cada rodada estocástica grava também `cauda_<rodada>.csv`, com os 10 cenários de maior perda, a média da cauda e a trajetória macro por ano.
 
 **Cenários e visões.** `comparacoes.py` roda ICAAP base e estresse, os quatro NGFS (com os mesmos sorteios da rodada estocástica) e a visão interna ao lado da de mercado. A visão interna usa uma escala de **exemplo**, gravada como `*_EXEMPLO.csv` ao lado da base hipotética: cada operação recebe o rating da sua PD do PRISMO, e a PD do rating é a média do PRISMO com viés de -20%. Não é escala de banco.
+
+**Sensibilidades.** `tornado.py` leva uma premissa por vez aos extremos da faixa registrada (1 ano, constante, condicional) e grava `tornado.csv`, com a variação do capital de 99,9% e o erro-padrão pareado. As correlações residuais não são recalibradas a cada variação.
 
 **Horizonte.** Uma rodada de 5 anos traz as medidas de 1 a 5 anos. Depois do último mês simulado, a taxa real do desconto das recuperações volta à média histórica da série, com a meia-vida da autocorrelação de 12 meses (`taxa_real_apos_horizonte`, `meia_vida_taxa_real`). As medidas saem acumuladas e por ano (acumulada dividida pelo número de anos), e as perdas não abatem margem financeira.
 
@@ -171,6 +174,7 @@ python -m prismo.benchmarks.backtest_dre --config config/exemplo.yaml --base <ar
 python -m prismo.benchmarks.creditlens --config config/exemplo.yaml --base <arquivo> --cnpj <raiz> [--so sintetica|base]
 python -m prismo.motor.cauda --config config/exemplo.yaml --base <arquivo> --cnpj <raiz> [--anos 1] [--cenarios 4000]
 python -m prismo.motor.comparacoes --config config/exemplo.yaml --base <arquivo> --cnpj <raiz> [--so cenarios|visoes]
+python -m prismo.motor.tornado --config config/exemplo.yaml --base <arquivo> --cnpj <raiz>
 ```
 
 ## Coleta de mercado
