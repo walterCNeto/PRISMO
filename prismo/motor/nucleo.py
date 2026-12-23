@@ -168,29 +168,44 @@ def _defaults_dos_grupos(ordem, ini, ent, pcond, viva, B, d0, gama, preserva, me
             i0 = i1
 
 
+@nb.njit(inline="always", **OPC)
+def _provisao(i, pd_celula, fator, delta, cap, vida, base, piso, estagio):
+    if estagio[i] == 3:
+        return 0.0
+    p = min(fator[i] * pd_celula, cap)
+    q = p / (1 - p) * delta[i]
+    lq = math.log(1 - min(q / (1 + q), cap))
+    v = max((1 - math.exp(lq * vida[i, 0])) * base[i], piso[i, 0])
+    if estagio[i] == 2:
+        v = max((1 - math.exp(lq * vida[i, 1])) * base[i], piso[i, 1], v)
+    return v
+
+
 @nb.njit(parallel=True, **OPC)
 def provisao_partida(pd_ini, g, fator, delta, cap, vida, base, piso, estagio, out):
     """Provisão do modelo na partida por cenário, estágios 1 e 2. base = LGD x EAD; piso em R$ (estágio 1, estágio 2)."""
     for s in nb.prange(len(pd_ini)):
         t = 0.0
         for i in range(len(g)):
-            if estagio[i] == 3:
-                continue
-            p = min(fator[i] * pd_ini[s, g[i]], cap)
-            q = p / (1 - p) * delta[i]
-            lq = math.log(1 - min(q / (1 + q), cap))
-            v = max((1 - math.exp(lq * vida[i, 0])) * base[i], piso[i, 0])
-            if estagio[i] == 2:
-                v = max((1 - math.exp(lq * vida[i, 1])) * base[i], piso[i, 1], v)
-            t += v
+            t += _provisao(i, pd_ini[s, g[i]], fator, delta, cap, vida, base, piso, estagio)
         out[s] = t
+
+
+@nb.njit(**OPC)
+def provisao_operacao(pd_ini, g, fator, delta, cap, vida, base, piso, estagio, out):
+    """A mesma provisão, por operação, num só cenário (pd_ini: PD anual da célula de cada grupo)."""
+    for i in range(len(g)):
+        out[i] = _provisao(i, pd_ini[g[i]], fator, delta, cap, vida, base, piso, estagio)
 
 
 @nb.njit(parallel=True, **OPC)
 def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, semente0, pd_ano, pd_fim, macro_m, sqZ, Z, A, a, an, c, w, piso_fj, lgd0,
-          fj_grade, df, saida, pd_pool_saida, ordem, ini_g, ent, gama, preserva, pd_ini, normal, sela):
+          fj_grade, df, saida, pd_pool_saida, ordem, ini_g, ent, gama, preserva, pd_ini, normal, sela, contrib):
     """op: n x 13 (float64) e ix: n x 13 (int64), montados em simulacao.simular. pd_*: S x G x anos; Z: S x F x anos; A..w: S x K x H; piso_fj: S x anos x 2 x grade; pd_ini: S x G, PD anual da célula na partida;
-    normal: S, o choque idiossincrático da parte granular; sela: distribui a perda de default dela pelo ponto de sela, em vez da normal."""
+    normal: S, o choque idiossincrático da parte granular; sela: distribui a perda de default dela pelo ponto de sela, em vez da normal.
+    contrib: S x n x 4, ou vazio: perda no horizonte final por operação (econômica e contábil da operação e econômica e contábil das suas reposições). Na parte granular é a
+    média condicional mais a parcela do choque proporcional à variância, E[L_i | L, fatores] de primeira ordem; a soma das operações é a perda do cenário."""
+    quer = contrib.shape[0] > 0
     n, S, anos, H, G, K = len(op), len(pd_ano), pd_ano.shape[2], df.shape[1], pd_ano.shape[1], C.shape[0]
     cap, razao2, queda, kappa, w2, cmax, meses_baixa = par
     P = pd_pool_saida.shape[1]
@@ -221,6 +236,8 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
         pcond, pfim, pool, poolf = np.zeros(n), np.zeros(n), np.zeros(P), np.zeros(P)
         dg, zg = np.zeros((G, 2)), np.zeros((G, 2))
         f2n, dpi = np.zeros(G), np.zeros((G, K))
+        nc = n if quer else 0
+        cm, cv = np.zeros((nc, 4)), np.zeros((nc, 4))         # média e variância por operação, na ordem de contrib
         o = saida[s]
         o[:, 12], o[:, 13] = 1e300, 1e300
         for i in range(n):
@@ -240,6 +257,8 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                 else:
                     y = x if id_ >= w[s, kk, 0] else max(x, piso_def[ix[i, 1], min(id_, piso_def.shape[1] - 1)] * E)
                 o[h, 11] += max(y - op[i, 3], 0.0)
+                if quer and h == anos - 1:
+                    cm[i, 0], cm[i, 1] = x - op[i, 3], max(y - op[i, 3], 0.0)
                 if id_ >= w[s, kk, 0] or id_ >= meses_baixa:
                     o[h, 16] += y
         for y in range(anos):
@@ -383,6 +402,10 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                                 o[h, 4] += qn * N * z
                                 if not sorteia:
                                     VC[h] += qn * N2 * z * z - (qn * N * z) ** 2
+                                if quer and h == anos - 1:
+                                    cm[i, 3] += qn * N * z
+                                    if not sorteia:
+                                        cv[i, 3] += qn * N2 * z * z - (qn * N * z) ** 2
                                 if id_ >= w[s, kk, d] or id_ >= meses_baixa:
                                     o[h, 8] += qn * N * z
                         Sn -= qn
@@ -395,6 +418,10 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                     b += ng_ * (y + 1)
                     ps[b], ls[b] = qr, n1
                 ac_def += n1
+                if quer:
+                    cm[i, 2] += n1
+                    if not sorteia:
+                        cv[i, 2] += n2 - n1 * n1
                 for h in range(y, anos):
                     if not sorteia:
                         VT[h] += n2 - n1 * n1
@@ -449,6 +476,10 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                     o[y, 1] += T2[i] - T1[i] ** 2
                     o[y, 3] += T2[i] + g2 - (T1[i] + g1) ** 2
                     o[y, 5] += C2[i, y] + p2 - (C1[i, y] + p1) ** 2
+                if quer and y == anos - 1:
+                    cm[i, 0], cm[i, 1] = T1[i] + g1, C1[i, y] + p1
+                    if not sorteia:
+                        cv[i, 0], cv[i, 1] = T2[i] + g2 - (T1[i] + g1) ** 2, C2[i, y] + p2 - (C1[i, y] + p1) ** 2
                 if constante:
                     N = B0 - Sv * be
                     if N > 0:
@@ -472,6 +503,9 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                         o[y, 6] += x
                         o[y, 4] += v
                         o[y, 7] += v
+                        if quer and y == anos - 1:
+                            cm[i, 2] += x
+                            cm[i, 3] += v
                         o[y, 14] += N
                         o[y, 15] += N * ft
             o[y, 0] = ac_def                                  # originais e reposições, acumulado
@@ -488,3 +522,9 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                 o[y, 1] += VT[y]
                 o[y, 3] += VT[y]
                 o[y, 5] += VC[y]
+        if quer:
+            f = o[anos - 1, 17]
+            fe, fc = f / math.sqrt(max(o[anos - 1, 3], 1e-300)), f / math.sqrt(max(o[anos - 1, 5], 1e-300))
+            for i in range(n):
+                contrib[s, i, 0], contrib[s, i, 1] = cm[i, 0] + fe * cv[i, 0], cm[i, 1] + fc * cv[i, 1]
+                contrib[s, i, 2], contrib[s, i, 3] = cm[i, 2] + fe * cv[i, 2], cm[i, 3] + fc * cv[i, 3]

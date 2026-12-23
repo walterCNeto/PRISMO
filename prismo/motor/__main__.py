@@ -12,10 +12,10 @@ import numpy as np
 import pandas as pd
 
 from prismo.base import escala_rating
-from prismo.calibragem import conjunto
+from prismo.calibragem import conjunto, regimes
 from prismo.coleta.comum import DIR_PUBLICOS, RAIZ
 from prismo.config import RodadaConfig, carregar_config
-from prismo.motor import inclinacao, perdas, preparacao, relatorio, simulacao
+from prismo.motor import cauda, inclinacao, perdas, preparacao, relatorio, simulacao
 from prismo.motor.config import MotorConfig
 
 CAPITAL = {"pr": "pr", "capital_principal": "capital_principal", "rwa_credito": "rwa_credito"}
@@ -95,6 +95,10 @@ def rodar(cfg: RodadaConfig, base: pd.DataFrame, escala: pd.DataFrame | None = N
         dist.to_parquet(pasta / f"distribuicao_{nome}.parquet", index=False)
         perdas.contabil_por_ano(dist).to_csv(pasta / f"contabil_{nome}.csv", index=False, encoding="utf-8-sig")
         m.to_csv(pasta / f"medidas_{nome}.csv", index=False, encoding="utf-8-sig")
+        if cenario not in simulacao.ICAAP and cen.n >= 1000:
+            regimes_ = list(regimes.carregar_variante(conj.tabelas, mc.indice_regimes)[2].columns)
+            tr = [cauda.trajetorias(cen, dist, regimes_, h, p).assign(tipo=p) for h in sorted({1, cfg.horizonte_anos}) for p in cauda.PERDAS]
+            pd.concat(tr, ignore_index=True).to_csv(pasta / f"cauda_{nome}.csv", index=False, encoding="utf-8-sig")
         info = {"rodada": nome, "cnpj": cfg.cnpj_banco, "banco": cfg.nome_banco, "segmento": cfg.segmento, "data_base": cfg.data_base.isoformat(),
                 "cenario": cen.nome, "leitura": leitura, "evolucao": cfg.evolucao_carteira, "visao": v, "horizonte_anos": cfg.horizonte_anos, "semente": cfg.semente,
                 "conjunto": conj.manifesto.get("versao", ""), "segundos": round(seg, 3), "operacoes": len(base), "capital": cap,

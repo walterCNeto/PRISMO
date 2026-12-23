@@ -94,6 +94,7 @@ def preparar(base: pd.DataFrame, conj: ConjuntoParametros, cnpj: str, segmento: 
     if o.pd_celula.isna().any():
         raise ValueError(f"células sem PD: {sorted(set(o.celula[o.pd_celula.isna()]))}")
     alvo = np.clip(o.fator * o.pd_celula, 1e-6, mc.pd_maxima).to_numpy()
+    cel, alvo = alvo, np.where((o.estagio == 2) & (mc.multiplicador_estagio2 is not None), np.clip(alvo * (mc.multiplicador_estagio2 or 1.0), 1e-6, mc.pd_maxima), alvo)
     viva, delta = (o.estagio < 3).to_numpy(), np.zeros(len(o))
     if escala_banco is not None:
         q = base.rating_interno.map(escala_banco.assign(p=pd.to_numeric(escala_banco.pd_12m)).set_index("rating_interno").p).to_numpy(float)
@@ -102,7 +103,7 @@ def preparar(base: pd.DataFrame, conj: ConjuntoParametros, cnpj: str, segmento: 
         delta[viva] = (_nivel_mercado(q[viva], alvo[viva], o.saldo.to_numpy()[viva], o.celula.to_numpy()[viva]) if visao == "mercado"
                        else (logit(q) - logit(alvo))[viva])
         delta[sem] = 0.0
-    o["delta"] = delta
+    o["delta"] = delta + logit(alvo) - logit(cel)
     o["pd_inicial"] = expit(logit(alvo) + delta)
     o["nivel"] = migracao.nivel_indice(o.pd_inicial, t["escala"])
 

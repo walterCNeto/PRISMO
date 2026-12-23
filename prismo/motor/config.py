@@ -28,6 +28,11 @@ class MotorConfig(BaseModel):
     arrasto: Literal["nenhum", "cliente", "grupo"] = "cliente"  # quem vai junto a estágio 3 (Res. CMN 4.966)
     arrasto_preserva_pd: bool = True                 # a PD vem da carteira arrastada do SCR: o arrasto junta os defaults sem somar outros
     ancora_focus: bool = True                        # trajetória macro média pelas medianas do Focus
+    indice_regimes: str = "credito"                  # variante do índice de estresse (regimes.variantes_indice da calibragem); credito é a do conjunto
+    multiplicador_estagio2: float | None = Field(default=None, gt=0)   # PD das operações em estágio 2 na data-base / PD da célula; None = a da célula, ordenada pela escala
+    # fontes de risco, para a decomposição do capital: sem fatores setoriais a correlação residual é zero; sem LGD estocástica, a da trajetória média
+    fatores_setoriais: bool = True
+    lgd_estocastica: bool = True
     bloco: int = Field(default=250, gt=0)            # cenários por bloco (memória)
     pd_maxima: float = Field(default=0.95, gt=0, lt=1)
     razao_pd_estagio2: float = Field(default=2.0, gt=1)      # aumento significativo de risco: PD atual / PD da origem

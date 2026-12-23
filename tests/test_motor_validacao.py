@@ -110,3 +110,41 @@ def test_inclinacao_reduz_o_erro_do_var(montar, conj, leitura):
     a, b = r["simples"], r["inclinada"]
     assert b["ep_var"] < a["ep_var"] / 2, (a, b)
     assert abs(a["perda_esperada"] - b["perda_esperada"]) < 4 * np.hypot(a["ep_perda_esperada"], b["ep_perda_esperada"])
+
+
+def test_contribuicoes_de_euler_somam_a_perda_e_o_es(montar):
+    from prismo.motor import cauda
+    for anos, constante in ((1, True), (2, False)):
+        cart, cen, conj, mc = montar(1000, anos)
+        t, R = cauda.recortes(cart.ops)
+        r = simulacao.simular(cart, cen, conj, mc, constante, 42, R)
+        assert np.array_equal(r.saida, simulacao.simular(cart, cen, conj, mc, constante, 42).saida)          # pedir as contribuições não muda a rodada
+        d = perdas.distribuicao(r)
+        e = cauda.euler(r, d, t, .99, 20)                                                                    # confere a soma por cenário
+        g = e.groupby(["perda", "recorte"])[["contribuicao_es", "capital_alocado", "es", "capital"]].agg({"contribuicao_es": "sum", "capital_alocado": "sum", "es": "first", "capital": "first"})
+        assert np.allclose(g.contribuicao_es, g.es) and np.allclose(g.capital_alocado, g.capital)
+        assert (e[(e.recorte == "grupo")].groupby("perda").size() == 21).all()
+
+
+def test_fontes_desligadas(montar):
+    """Sem macro, fatores e grupos só sobra o risco de cada nome; a LGD fixa não varia entre cenários e quase não muda a perda esperada."""
+    from prismo.motor import cauda
+    cart, cen, conj, mc = montar(1000, 1)
+    ref = simulacao.simular(cart, cen, conj, mc, True, 42).saida[:, 0, perdas.POS["default_media"]]
+    fixo, so_nome = mc.model_copy(update={"lgd_estocastica": False}), mc.model_copy(update={"fatores_setoriais": False, "ligar_grupos": False, "fracao_sorteada": 0.0})
+    x = simulacao.simular(cart, cen, conj, fixo, True, 42).saida[:, 0, perdas.POS["default_media"]]
+    assert x.mean() == pytest.approx(ref.mean(), rel=.03) and x.std() < ref.std()
+    y = simulacao.simular(cart, simulacao.macro_medio(cen, cen), conj, so_nome, True, 42).saida[:, 0, perdas.POS["default_media"]]
+    assert np.ptp(y) < 1e-6 * y.mean() and y.mean() == pytest.approx(ref.mean(), rel=.05)
+    from prismo.calibragem import regimes
+    d = perdas.distribuicao(simulacao.simular(cart, cen, conj, mc, True, 42))
+    t = cauda.trajetorias(cen, d, list(regimes.carregar_variante(conj.tabelas, "credito")[2].columns), 1)
+    assert len(t) == 12 and t.perda[:10].is_monotonic_decreasing and t[t.cenario == "média de todos"].perda.iloc[0] == pytest.approx(d.economica.mean())
+
+
+def test_multiplicador_do_estagio_2(montar):
+    a, b = montar(16, 1)[0].ops, montar(16, 1, multiplicador_estagio2=3.0)[0].ops
+    i = a.estagio == 2
+    assert np.allclose(a.pd_inicial[a.estagio == 3], b.pd_inicial[a.estagio == 3]) and i.any()
+    alvo = np.clip(a.fator * a.pd_celula, 1e-6, .95)
+    assert (b.pd_inicial[i] > a.pd_inicial[i]).all() and np.allclose(np.clip(1 / (1 + (1 - alvo) / alvo * np.exp(-b.delta)), 0, 1), b.pd_inicial)

@@ -6,7 +6,7 @@ As primeiras dimensões, de melhor uniformidade, ficam com os fatores que mais p
 from __future__ import annotations
 
 import warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
@@ -48,6 +48,7 @@ class Cenarios:
     passado: tuple[np.ndarray, dict[str, np.ndarray]] | None = None    # incondicional: 13 meses até a partida (n x 13 x variáveis; spreads n x 13)
     pesos: np.ndarray | None = None    # verossimilhança, média 1, quando os choques são inclinados
     estratos: np.ndarray | None = None # componente da mistura de cada cenário
+    fracao_crise: np.ndarray | None = None   # n x H, no lugar do indicador do regime (trajetória macro média)
     choques: np.ndarray | None = None  # n x (setores·anos), normais independentes dos fatores (só com `guardar`)
 
 
@@ -141,7 +142,7 @@ def gerar_cenarios(conj: ConjuntoParametros, mc: MotorConfig, anos: int, semente
     `inclinacao` (prismo.motor.inclinacao) desloca os choques normais e devolve os pesos; `guardar` mantém os dos fatores.
     `modelo` = (VAR, transição, probabilidades) no lugar do modelo do conjunto, nos diagnósticos."""
     t, n, H = conj.tabelas, mc.cenarios, 12 * anos
-    var, P, prob = modelo or regimes.carregar_variante(t, "credito")
+    var, P, prob = modelo or regimes.carregar_variante(t, mc.indice_regimes)
     macro = macro_mensal(conj)
     pontes, K, nR = t["pontes_spread"], len(NUCLEO), len(P)
     series = [c for c, _ in pontes.groupby("serie")]
@@ -201,7 +202,7 @@ def gerar_cenarios(conj: ConjuntoParametros, mc: MotorConfig, anos: int, semente
                 raise ValueError(f"cenário desconhecido: {cenario}; use {', '.join(ICAAP)} ou ngfs_<{'|'.join(sorted(choques.cenario.unique()))}>")
             choque = _choque_ngfs(x, setores, macro.index[-1], anos)
             prem.append(f"NGFS {nome}: choque de probit da PD por seção CNAE e ano-calendário somado às trajetórias macro; a PF não recebe choque.")
-    return Cenarios(n, anos, cenario or "estocastico", np.asarray(Y), np.asarray(reg), sp, N, setores, crise, choque, prem, leitura, passado, pesos, estratos, E if guardar else None)
+    return Cenarios(n, anos, cenario or "estocastico", np.asarray(Y), np.asarray(reg), sp, N, setores, crise, choque, prem, leitura, passado, pesos, estratos, choques=E if guardar else None)
 
 
 def _choque_ngfs(x: pd.DataFrame, setores: list[str], base: pd.Period, anos: int) -> np.ndarray:
@@ -369,6 +370,14 @@ class Resultado:
     provisao_banco: float = 0.0        # provisão existente dos estágios 1 e 2 (informativa)
     pesos: np.ndarray | None = None    # verossimilhança por cenário; None = iguais
     estratos: np.ndarray | None = None
+    contribuicoes: np.ndarray | None = None   # cenários x recortes x 4 (econômica, contábil; as mesmas das reposições), no horizonte final
+
+
+def macro_medio(cen: Cenarios, ref: Cenarios) -> Cenarios:
+    """`cen` com a trajetória macro média (ponderada) de `ref` em todos os cenários; a crise entra pela frequência do regime em cada mês."""
+    w = np.ones(ref.n) if ref.pesos is None else ref.pesos
+    med = lambda x: np.broadcast_to(np.average(x, axis=0, weights=w), (cen.n, *x.shape[1:]))  # noqa: E731
+    return replace(cen, Y=med(ref.Y), spreads={k: med(v) for k, v in ref.spreads.items()}, fracao_crise=med((ref.regime == ref.crise).astype(float)))
 
 
 def _grupos_nacionais(conj: ConjuntoParametros) -> pd.DataFrame:
@@ -394,22 +403,25 @@ def indice_grupos(o: pd.DataFrame, mc: MotorConfig) -> tuple[np.ndarray, np.ndar
     return ordem.astype(np.int64), np.r_[0, corte, len(ordem)].astype(np.int64) if len(ordem) else np.zeros(1, np.int64), ent.astype(np.int64)
 
 
-def provisao_inicial(cart: Carteira, conj: ConjuntoParametros, l0: np.ndarray, mc: MotorConfig, pd_ini: np.ndarray) -> np.ndarray:
-    """Provisão do modelo na partida por cenário; pd_ini: cenários x grupos."""
+def provisao_inicial(cart: Carteira, conj: ConjuntoParametros, l0: np.ndarray, mc: MotorConfig, pd_ini: np.ndarray, por_operacao: bool = False) -> np.ndarray:
+    """Provisão do modelo na partida por cenário; pd_ini: cenários x grupos. `por_operacao`: a de cada operação, no primeiro cenário."""
     o, q = cart.ops, Ccf(**conj.config["ccf"])
     e = o.estagio.to_numpy()
     cc = _ccf(o.ccf_ancora, q.maximo[0], np.minimum(e, 2), 1.0, q.kappa[0], [0.0, q.peso_estagio2[0], 1.0])
     ead = o.saldo + cc * o.limite
-    out = np.zeros(len(pd_ini))
-    nucleo.provisao_partida(pd_ini, o.g.to_numpy(np.int64), o.fator.to_numpy(float), np.exp(o.delta.to_numpy(float)), mc.pd_maxima, np.ascontiguousarray(cart.vida[:, 0]),
+    out = np.zeros(len(o) if por_operacao else len(pd_ini))
+    (nucleo.provisao_operacao if por_operacao else nucleo.provisao_partida)(pd_ini[0].copy() if por_operacao else pd_ini, o.g.to_numpy(np.int64), o.fator.to_numpy(float), np.exp(o.delta.to_numpy(float)), mc.pd_maxima, np.ascontiguousarray(cart.vida[:, 0]),
                             (l0 * ead).to_numpy(float), (o[["piso1", "piso2"]].to_numpy(float) * o.saldo.to_numpy()[:, None]).copy(), e.astype(np.int64), out)
     return out
 
 
-def simular(cart: Carteira, cen: Cenarios, conj: ConjuntoParametros, mc: MotorConfig, constante: bool, semente: int) -> Resultado:
+def simular(cart: Carteira, cen: Cenarios, conj: ConjuntoParametros, mc: MotorConfig, constante: bool, semente: int, recortes=None) -> Resultado:
+    """`recortes`: matriz esparsa recortes x operações; com ela, o resultado traz a perda de cada recorte por cenário no horizonte final (só na leitura condicional)."""
+    if recortes is not None and cen.passado is not None:
+        raise ValueError("contribuições só na leitura condicional: na incondicional a provisão de partida muda por cenário")
     o, anos, H = cart.ops, cen.anos, 12 * cen.anos
     sat, ml, q = Satelites(conj, mc.sensibilidade), ModeloLgd(conj, cart.combos, mc), Ccf(**conj.config["ccf"])
-    rho = rho_por_grupo(conj, o, mc.sensibilidade, cen.leitura)
+    rho = rho_por_grupo(conj, o, mc.sensibilidade, cen.leitura) * mc.fatores_setoriais
     fs = {s: i for i, s in enumerate(cen.setores)}
     f_op = o.setor.map(fs)
     if f_op.isna().any():
@@ -437,7 +449,7 @@ def simular(cart: Carteira, cen: Cenarios, conj: ConjuntoParametros, mc: MotorCo
         C = migracao.neutralizar(C, e[e.nivel != "D"].pd_12m.to_numpy(float))
     par = (mc.pd_maxima, mc.razao_pd_estagio2, mc.queda_niveis_estagio2, q.kappa[0], q.peso_estagio2[0], q.maximo[0], mc.meses_baixa)
     nac = _grupos_nacionais(conj)
-    rho_n = rho_por_grupo(conj, nac, mc.sensibilidade, cen.leitura)
+    rho_n = rho_por_grupo(conj, nac, mc.sensibilidade, cen.leitura) * mc.fatores_setoriais
     cn, fn, wn = nac.celula.map(sat.pos).to_numpy(int), nac.setor.map(fs).to_numpy(int), nac.w.to_numpy(float)
     saida = np.zeros((cen.n, anos, nucleo.N_S))
     pool = np.zeros((cen.n, len(cart.pools), anos), dtype=np.float32)
@@ -445,16 +457,30 @@ def simular(cart: Carteira, cen: Cenarios, conj: ConjuntoParametros, mc: MotorCo
     i_s, i_i = NUCLEO.index("selic_real"), NUCLEO.index("ipca")
     preco, prov0 = cart.preco.astype(np.float64), np.zeros(cen.n)
     normal = np.random.default_rng([semente, 4]).standard_normal(cen.n)     # um choque por cenário, o mesmo em todas as perdas e horizontes
-    for ini in range(0, cen.n, mc.bloco):
-        s = slice(ini, min(ini + mc.bloco, cen.n))
-        ano, fim = pd_do_ano(sat.logit_mensal(cen, s), anos)
-        Z = cen.normais[s]
+    pj, crise = (nac.tipo_pessoa == "PJ").to_numpy(), (cen.regime == cen.crise).astype(float) if cen.fracao_crise is None else cen.fracao_crise
+
+    def agregadas(s: slice, ano: np.ndarray) -> dict[str, np.ndarray]:
+        """PD agregada do sistema por cenário e ano, dados o macro e os fatores: PF, PJ e total."""
         choque = 0.0 if cen.choque is None else cen.choque[fn][None]
         pn = ndtri(np.clip(ano[:, cn], EPS, 1 - EPS)) + choque
-        cond = ndtr((pn - np.sqrt(rho_n)[None, :, None] * Z[:, fn]) / np.sqrt(1 - rho_n)[None, :, None])
-        pj = (nac.tipo_pessoa == "PJ").to_numpy()
-        ag = {"PF": np.einsum("sga,g->sa", cond[:, ~pj], wn[~pj]) / wn[~pj].sum(), "PJ": np.einsum("sga,g->sa", cond[:, pj], wn[pj]) / wn[pj].sum(),
-              "total": np.einsum("sga,g->sa", cond, wn) / wn.sum()}
+        cond = ndtr((pn - np.sqrt(rho_n)[None, :, None] * cen.normais[s][:, fn]) / np.sqrt(1 - rho_n)[None, :, None])
+        return {"PF": np.einsum("sga,g->sa", cond[:, ~pj], wn[~pj]) / wn[~pj].sum(), "PJ": np.einsum("sga,g->sa", cond[:, pj], wn[pj]) / wn[pj].sum(),
+                "total": np.einsum("sga,g->sa", cond, wn) / wn.sum()}
+    blocos = [slice(i, min(i + mc.bloco, cen.n)) for i in range(0, cen.n, mc.bloco)]
+    fixa, w = None, np.ones(cen.n) if cen.pesos is None else cen.pesos
+    if not mc.lgd_estocastica:                                    # LGD na trajetória macro e na PD agregada médias, igual em todos os cenários
+        ags = [agregadas(s, pd_do_ano(sat.logit_mensal(cen, s), anos)[0]) for s in blocos]
+        media_ag = {k: np.average(np.concatenate([a[k] for a in ags]), axis=0, weights=w)[None] for k in ags[0]}
+        fixa = (*ml.coeficientes(np.average(cen.Y, axis=0, weights=w)[None], np.average(crise, axis=0, weights=w)[None], media_ag), ml.piso_fj(media_ag))
+    contribs, prov_op = None, None
+    if recortes is not None:
+        contribs = np.zeros((cen.n, recortes.shape[0], 4))
+        prov_op = provisao_inicial(cart, conj, l0[:, 0], mc, sat.pd_partida(cen, slice(0, 1))[:, cel_g], por_operacao=True)
+    for s in blocos:
+        ini = s.start
+        ano, fim = pd_do_ano(sat.logit_mensal(cen, s), anos)
+        Z = cen.normais[s]
+        ag = agregadas(s, ano)
         ano, fim = ano[:, cel_g], fim[:, cel_g]
         if cen.choque is not None:
             D = cen.choque[f_g.astype(int)][None]
@@ -464,12 +490,16 @@ def simular(cart: Carteira, cen: Cenarios, conj: ConjuntoParametros, mc: MotorCo
         prov0[s] = provisao_inicial(cart, conj, l0[:, 0], mc, p0)
         dm = np.diff(np.concatenate([ndtri(np.clip(p0, EPS, 1 - EPS))[:, :, None], pb], axis=2), axis=2)
         Y = cen.Y[s]
-        A, a, an, c, W = ml.coeficientes(Y, (cen.regime[s] == cen.crise).astype(float), ag)
+        A, a, an, c, W, pfj = (*ml.coeficientes(Y, crise[s], ag), ml.piso_fj(ag)) if fixa is None else (np.repeat(v, len(Y), axis=0) for v in fixa)
+        ct = np.zeros((len(Y) if recortes is not None else 0, len(o), 4))
         curto = np.log1p(np.maximum(Y[:, :, i_s], 0) / 100) + np.log1p(np.maximum(Y[:, :, i_i], 0) / 100)
         df = np.exp(-np.cumsum(curto, axis=1) / 12)
         nucleo.rodar(op, ix, cart.saldo, cart.vida, preco, cart.piso_default, cart.niveis_origem, C, par, constante, mc.modo == "exato", int(semente * 1000003 % 2 ** 31) + ini,
-                     ano, fim, dm, sqZ, np.ascontiguousarray(Z), A, a, an, c, W, ml.piso_fj(ag), l0[:, 1:], GRADE, df, saida[s], pool[s], ordem, ini_g, ent,
-                     mc.correlacao_grupo, mc.arrasto_preserva_pd, p0, normal[s], mc.granular == "sela" and mc.modo != "exato")
+                     ano, fim, dm, sqZ, np.ascontiguousarray(Z), A, a, an, c, W, pfj, l0[:, 1:], GRADE, df, saida[s], pool[s], ordem, ini_g, ent,
+                     mc.correlacao_grupo, mc.arrasto_preserva_pd, p0, normal[s], mc.granular == "sela" and mc.modo != "exato", ct)
+        if recortes is not None:
+            ct[:, :, 1] -= prov_op
+            contribs[s] = np.stack([(recortes @ ct[:, :, k].T).T for k in range(4)], axis=2)
         agreg[s], media[s] = ag["total"], ano
     e3 = o.estagio == 3
-    return Resultado(saida, pool, prov0 if cen.passado is not None else float(prov0[0]), agreg, media, mc.modo == "exato", float(o.provisao[e3].sum()), float(o.saldo[e3].sum()), float(o.provisao[~e3].sum()), cen.pesos, cen.estratos)
+    return Resultado(saida, pool, prov0 if cen.passado is not None else float(prov0[0]), agreg, media, mc.modo == "exato", float(o.provisao[e3].sum()), float(o.saldo[e3].sum()), float(o.provisao[~e3].sum()), cen.pesos, cen.estratos, contribs)

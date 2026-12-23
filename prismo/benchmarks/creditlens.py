@@ -135,7 +135,7 @@ def rodar_prismo(d: pd.DataFrame, rg, rs, M: int, semente: int = 42, modo: str =
                      (1 - 1e-12, 2.0, 3, 0.0, 0.0, 0.0, 24), False, modo == "exato", int(semente * 1000003 % 2 ** 31) + i, np.full((S, F, 1), .5), np.full((S, F, 1), .5),
                      np.zeros((S, F, 1)), np.column_stack([np.zeros(F), np.ones(F), np.arange(F, dtype=float)]), np.ascontiguousarray(Z[i: i + S]), um, nada, nada, nada, um,
                      np.zeros((S, 1, 2, simulacao.GRADE), np.float32), np.zeros((n, 1)), simulacao.GRADE, np.ones((S, H)), saida, np.zeros((S, F, 1), np.float32),
-                     np.zeros(0, np.int64), np.zeros(1, np.int64), np.arange(n), 0.0, True, np.full((S, F), .5), choque[i: i + S], modo != "exato")
+                     np.zeros(0, np.int64), np.zeros(1, np.int64), np.arange(n), 0.0, True, np.full((S, F), .5), choque[i: i + S], modo != "exato", np.zeros((0, 0, 4)))
         x = saida[:, 0]
         out[i: i + S] = x[:, perdas.POS["default_media"]] + np.sqrt(np.maximum(x[:, perdas.POS["default_var"]], 0)) * x[:, perdas.POS["choque"]]
     return np.maximum(out, 0.0)
@@ -162,7 +162,7 @@ def comparar(nome: str, d: pd.DataFrame, M_cl: int, M_pr: int, semente: int = 42
             q = perdas.medidas(y, a)
             linhas.append(e | {"medida": f"VaR {a}", "creditlens": float(v), "ic_inf": i["var_ic_inf"], "ic_sup": i["var_ic_sup"], "prismo": q["var"], "diferenca": q["var"] / v - 1,
                                "ok": bool(i["var_ic_inf"] <= q["var"] <= i["var_ic_sup"])})
-            linhas.append(e | {"medida": f"ES {a}", "creditlens": float(s), "prismo": q["es"], "diferenca": q["es"] / s - 1})
+            linhas.append(e | {"medida": f"ES {a}", "creditlens": float(s), "creditlens_com_a_maior_perda": i["es"], "ep_creditlens": float(x[x >= v].std() / np.sqrt((x >= v).sum())), "prismo": q["es"], "diferenca": q["es"] / s - 1})
     return pd.DataFrame(linhas)
 
 
