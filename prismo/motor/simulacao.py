@@ -388,7 +388,7 @@ def simular(cart: Carteira, cen: Cenarios, conj: ConjuntoParametros, mc: MotorCo
     f_op = f_op.to_numpy(int)
     l0 = ml.lgd_base(o, cart.saldo, H)
     op = np.column_stack([o.saldo, o.limite, o.valor_garantia, o.provisao, o.fator, np.exp(o.delta), np.sqrt(rho), 1 / np.sqrt(1 - rho), o.pd_inicial, o.ccf_ancora,
-                          o.piso1, o.piso2]).astype(float)
+                          o.piso1, o.piso2, o.piso_hoje]).astype(float)
     pes = (o.tipo_pessoa == "PJ").astype(int)
     grande = np.zeros(len(o), dtype=int)
     grande[np.argsort(-(o.saldo + o.limite).to_numpy(), kind="stable")[: int(round(mc.fracao_sorteada * len(o)))]] = 1
@@ -396,7 +396,7 @@ def simular(cart: Carteira, cen: Cenarios, conj: ConjuntoParametros, mc: MotorCo
     em_grupo = np.zeros(len(o), dtype=int)
     em_grupo[ordem] = 1
     grande = np.maximum(grande, em_grupo)
-    ix = np.column_stack([o.g, o.cart, o.k, o.nivel, o.pool, o.estagio, o.dias_atraso // 30, f_op, pes, (o.tipo_garantia != SEM).astype(int), grande, em_grupo]).astype(np.int64)
+    ix = np.column_stack([o.g, o.cart, o.k, o.nivel, o.pool, o.estagio, o.dias_atraso // 30, f_op, pes, (o.tipo_garantia != SEM).astype(int), grande, em_grupo, (o.dias_atraso <= 90).astype(int) * (mc.estoque_problematico == "piso_atual")]).astype(np.int64)
     # correlação do grupo na migração: média das operações vivas, com peso do saldo
     r_g = (pd.Series(rho * o.saldo).groupby(o.g).sum() / o.saldo.groupby(o.g).sum()).reindex(range(len(cart.grupos)), fill_value=0.0)
     f_g = cart.grupos.setor.map(fs).to_numpy(float)

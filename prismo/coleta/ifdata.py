@@ -6,7 +6,8 @@ Armadilhas do serviço (verificadas na API):
   tipo 1 (conglomerado prudencial) a partir de 03/2025;
 - o relatório 8 (nível de risco AA–H) acaba em 12/2024 (Res. CMN 4.966); a partir de 2025 há o
   relatório 16 (carteiras C1–C5, inadimplência e ativos problemáticos);
-- trimestre não publicado responde HTTP 200 com lista vazia.
+- trimestre não publicado responde HTTP 200 com lista vazia;
+- em 09/2025 a API devolve cada linha três vezes: a leitura do cache descarta as repetidas.
 """
 from __future__ import annotations
 
@@ -119,7 +120,8 @@ def valores(ctx: Contexto, anomes: int) -> pd.DataFrame | None:
             partes.append(normalizar_valores(linhas, rel))
         ctx.salvar(pd.concat(partes, ignore_index=True), FONTE, nome, urls, str(anomes),
                    tipo_instituicao=tipo_instituicao(anomes))
-    return ctx.ler(FONTE, nome)
+    # a API devolve linhas repetidas em alguns trimestres (09/2025: cada linha três vezes)
+    return ctx.ler(FONTE, nome).drop_duplicates(["cod_inst", "relatorio", "grupo", "coluna"], ignore_index=True)
 
 
 def ultimo_disponivel(ctx: Contexto, ate: int, max_recuo: int = 6) -> int:

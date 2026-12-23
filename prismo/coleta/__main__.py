@@ -8,7 +8,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from prismo.coleta import (anbima, correcoes, cotahist_hist, cvm, eventos, fator_banco, focus, ifdata, inventario, kmv, ligacao, macro_ext,
+from prismo.coleta import (anbima, correcoes, cotahist_hist, cvm, dre, eventos, fator_banco, focus, ifdata, inventario, kmv, ligacao, macro_ext,
                            perfil_ifdata, reaproveitamento, retornos, scrdata, sgs, snapshot)
 from prismo.coleta.comum import DIR_PUBLICOS, Contexto, ErroColeta
 from prismo.config import carregar_config
@@ -250,6 +250,20 @@ def _reaproveitamento(a) -> int:
     return 1 if erros else 0
 
 
+def _dre(a) -> int:
+    cfg = carregar_config(a.config)
+    ctx = _contexto(a)
+    try:
+        for c, d in dre.coletar(ctx, a.cnpj or [cfg.cnpj_banco], ifdata.ultimo_disponivel(ctx, ifdata.anomes_de(date.today()))).items():
+            am = int(d.anomes.iloc[-1])
+            print(f"{c}: {len(d)} trimestres ({d.anomes.iloc[0]} a {am}); despesa de provisão dos últimos 4: R$ {dre.quatro_trimestres(d, am) / 1e6:,.3f} mi "
+                  f"(com outras operações de concessão: {dre.quatro_trimestres(d, am, coluna='despesa_ampla') / 1e6:,.3f} mi)")
+    except ErroColeta as exc:
+        print(f"ERRO: {exc}")
+        return 1
+    return 0
+
+
 def _status(a) -> int:
     raiz = Path(a.dir)
     manifestos = sorted(raiz.rglob("*.manifest.json"))
@@ -315,6 +329,10 @@ def main(argv=None) -> int:
     r.add_argument("--config", required=True)
     r.add_argument("--ate", type=int, help="último trimestre (YYYYMM) de capital e fator")
     r.set_defaults(f=_reaproveitamento)
+    e = sub.add_parser("dre", parents=[comum], help="despesa de provisão da DRE trimestral do IF.data")
+    e.add_argument("--config", required=True)
+    e.add_argument("--cnpj", nargs="+", help="raízes de CNPJ (substituem a do config)")
+    e.set_defaults(f=_dre)
     s = sub.add_parser("status", parents=[comum], help="lista o cache e as datas-base")
     s.set_defaults(f=_status)
     a = ap.parse_args(argv)

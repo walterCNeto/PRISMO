@@ -128,7 +128,7 @@ def provisao_partida(pd_ini, g, fator, delta, cap, vida, base, piso, estagio, ou
 @nb.njit(parallel=True, **OPC)
 def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, semente0, pd_ano, pd_fim, macro_m, sqZ, Z, A, a, an, c, w, piso_fj, lgd0,
           fj_grade, df, saida, pd_pool_saida, ordem, ini_g, ent, gama, preserva, pd_ini):
-    """op: n x 12 (float64) e ix: n x 12 (int64), montados em simulacao.simular. pd_*: S x G x anos; Z: S x F x anos; A..w: S x K x H; piso_fj: S x anos x 2 x grade; pd_ini: S x G, PD anual da célula na partida."""
+    """op: n x 13 (float64) e ix: n x 13 (int64), montados em simulacao.simular. pd_*: S x G x anos; Z: S x F x anos; A..w: S x K x H; piso_fj: S x anos x 2 x grade; pd_ini: S x G, PD anual da célula na partida."""
     n, S, anos, H, G, K = len(op), len(pd_ano), pd_ano.shape[2], df.shape[1], pd_ano.shape[1], C.shape[0]
     cap, razao2, queda, kappa, w2, cmax, meses_baixa = par
     P = pd_pool_saida.shape[1]
@@ -166,7 +166,10 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
             for h in range(anos):
                 o[h, 10] += x
                 id_ = ix[i, 6] + 12 * (h + 1)
-                y = x if id_ >= w[s, kk, 0] else max(x, piso_def[ix[i, 1], min(id_, piso_def.shape[1] - 1)] * E)
+                if ix[i, 12] == 1:                            # problemático não inadimplido: o piso não avança como o do inadimplido
+                    y = max(x, op[i, 12] * E)
+                else:
+                    y = x if id_ >= w[s, kk, 0] else max(x, piso_def[ix[i, 1], min(id_, piso_def.shape[1] - 1)] * E)
                 o[h, 11] += max(y - op[i, 3], 0.0)
                 if id_ >= w[s, kk, 0] or id_ >= meses_baixa:
                     o[h, 16] += y

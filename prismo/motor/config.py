@@ -12,6 +12,7 @@ class MotorConfig(BaseModel):
     modo: Literal["condicional", "exato"] = "condicional"
     sensibilidade: Literal["padrao", "setores_residual", "residual_amostra", "residual_cobertura", "elasticidade_encolhida", "varejo_basileia"] = "padrao"
     leituras: list[Literal["condicional", "incondicional"]] = Field(default=["condicional", "incondicional"], min_length=1)   # estado inicial da economia
+    estoque_problematico: Literal["inadimplido", "piso_atual"] = "inadimplido"   # estágio 3 da data-base sem atraso acima de 90 dias
     fracao_sorteada: float = Field(default=0.05, ge=0, le=1) # maiores operações sorteadas também no modo condicional
     # grupos econômicos: latente X = √ρ·Z + √(1-ρ)·(√γ·G + √(1-γ)·e), G do grupo e γ a correlação intragrupo dado o setor e o macro
     ligar_grupos: bool = True

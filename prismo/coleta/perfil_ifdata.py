@@ -238,11 +238,13 @@ def _estagios(ctx, anomes, segmento, pessoa: dict, do_banco, do_segmento) -> tup
 
 # ----------------------------------------------- construção
 
-def construir(cnpj: str, data_base: date, ctx: Contexto | None = None) -> Resultado:
+def construir(cnpj: str, data_base: date, ctx: Contexto | None = None, segmento: str | None = None) -> Resultado:
+    """`segmento`: usado quando o cadastro da data não traz o segmento prudencial (antes de 2017)."""
     ctx = ctx or Contexto()
     anomes = ifdata.ultimo_disponivel(ctx, ifdata.anomes_de(data_base))
     cad = ifdata.cadastro(ctx, anomes)
     banco = ifdata.resolver(cad, cnpj, anomes)
+    banco.segmento = banco.segmento or segmento
     if not banco.segmento:
         raise ErroColeta(f"{banco.nome}: sem segmento prudencial no cadastro IF.data {anomes}")
     seg = banco.segmento

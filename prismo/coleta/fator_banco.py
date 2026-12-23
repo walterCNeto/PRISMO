@@ -124,9 +124,10 @@ def _estatisticas(p: pd.DataFrame, meia_vida: float | None) -> pd.DataFrame:
     return pd.DataFrame(linhas)
 
 
-def fatores(p: pd.DataFrame, entidade: str, meia_vida: float | None = MEIA_VIDA) -> pd.DataFrame:
-    """Uma linha por modalidade do banco, com o fator encolhido e o intervalo. `meia_vida=None`: média simples."""
-    e = _estatisticas(p, meia_vida)
+def fatores(p: pd.DataFrame, entidade: str, meia_vida: float | None = MEIA_VIDA, estatisticas: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Uma linha por modalidade do banco, com o fator encolhido e o intervalo. `meia_vida=None`: média simples.
+    `estatisticas` reaproveita as de todos os bancos, já calculadas com o mesmo painel."""
+    e = _estatisticas(p, meia_vida) if estatisticas is None else estatisticas
     out = []
     for mod, g in e.groupby("modalidade"):
         if entidade not in set(g.entidade):
