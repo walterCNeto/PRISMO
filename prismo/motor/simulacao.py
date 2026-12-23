@@ -279,6 +279,12 @@ def pd_do_ano(z: np.ndarray, anos: int) -> tuple[np.ndarray, np.ndarray]:
 
 
 # ------------------------------------------------------------------ LGD
+def reversao_taxa_real(conj: ConjuntoParametros, meia_vida: float | None = None) -> tuple[float, float]:
+    """(média histórica da Selic real, fração ao ano; persistência mensal do desvio). Sem `meia_vida`, a persistência é a autocorrelação de 12 meses elevada a 1/12."""
+    x = macro_mensal(conj).selic_real.dropna()
+    return float(x.mean()) / 100, 0.5 ** (1 / meia_vida) if meia_vida else float(np.clip(x.autocorr(12), 0.0, 1.0)) ** (1 / 12)
+
+
 class ModeloLgd:
     """Coeficientes A, a, c e prazo da LGD por combinação (garantia, segmento), nas premissas centrais da calibragem (lgd.calcular)."""
 
@@ -287,6 +293,7 @@ class ModeloLgd:
         self.cfg, self.combos, self.ponte, self.mc = Lgd(**conj.config["lgd"]), combos, t["lgd_ponte_transportes"], mc
         b = t["lgd_macro"].set_index("cenario").loc["base"]
         self.base = {"PF": float(b.pd_PF), "PJ": float(b.pd_PJ), "total": float(b.pd_total)}
+        self.taxa_media, self.taxa_phi = reversao_taxa_real(conj, mc.meia_vida_taxa_real) if mc.taxa_real_apos_horizonte == "media_historica" else (0.0, 1.0)
         self.Y0 = L.caminho_icaap(t["cenarios_icaap"], "base", list(NUCLEO), 60 + FOLGA)
 
     def coeficientes(self, Y: np.ndarray, crise: np.ndarray, pds: dict[str, np.ndarray]) -> tuple[np.ndarray, ...]:
@@ -297,7 +304,7 @@ class ModeloLgd:
         pd_m = {k: v[:, mes] for k, v in pds.items()}
         x = np.maximum(np.log(pd_m["total"] / self.base["total"]), 0.0)
         i = np.maximum(Y[:, :, NUCLEO.index("selic_real")] / 100, 0.0)
-        i = np.concatenate([i, np.repeat(i[:, -1:], FOLGA, axis=1)], axis=1)
+        i = np.concatenate([i, self.taxa_media + (i[:, -1:] - self.taxa_media) * self.taxa_phi ** np.arange(1, FOLGA + 1)], axis=1)
         acum = np.concatenate([np.zeros((S, 1)), np.cumsum(np.log1p(i + cfg.premio_desconto[0]), axis=1) / 12], axis=1)
         idx = L.indices(Y, list(NUCLEO), self.ponte)
         fj = lambda v, p: L.frye_jacobs(v, self.base[p], pd_m[p])  # noqa: E731
@@ -338,8 +345,9 @@ class ModeloLgd:
 
     def lgd_base(self, o: pd.DataFrame, B: np.ndarray, H: int) -> np.ndarray:
         """n x (anos + 1): LGD da operação no cenário base: na data-base (coluna 0) e no meio de cada ano, com a cobertura do saldo da data."""
-        um = {k: np.full((1, H // 12), v) for k, v in self.base.items()}
-        A, a, _, c, _ = self.coeficientes(self.Y0[:, :H], np.zeros((1, H)), um)
+        T = self.Y0.shape[1] - FOLGA                                       # sempre o caminho inteiro: a LGD base não depende do horizonte da rodada
+        um = {k: np.full((1, T // 12), v) for k, v in self.base.items()}
+        A, a, _, c, _ = self.coeficientes(self.Y0[:, :T], np.zeros((1, T)), um)
         k, out = o.k.to_numpy(), []
         for d in [0, *range(5, H, 12)]:
             b = np.where(B[:, d] > 0, B[:, d], B[:, 0])

@@ -200,4 +200,20 @@ def test_gradiente_do_macro_por_caminho_de_regimes():
 
 def test_problematico_nao_inadimplido_na_config():
     from prismo.motor.config import MotorConfig
-    assert MotorConfig().estoque_problematico == "inadimplido"                              # correção proposta, desligada por padrão
+    assert MotorConfig().estoque_problematico == "piso_atual"                               # adotada na 4d
+
+
+def test_taxa_real_volta_a_media_depois_do_horizonte():
+    """Sem macro novo, o fator de desconto depois do último mês segue m + (r - m)·φ^k; com ultimo_mes, repete a taxa."""
+    from types import SimpleNamespace
+    m = pd.DataFrame({"mes": [str(p) for p in pd.period_range("2010-01", periods=120, freq="M")], "selic_real": 5 + 3 * np.sin(np.arange(120) / 12)})
+    c = SimpleNamespace(tabelas={"macro_mensal": m})
+    media, phi = simulacao.reversao_taxa_real(c)
+    assert media == pytest.approx(m.selic_real.mean() / 100) and phi == pytest.approx(m.selic_real.autocorr(12) ** (1 / 12))
+    assert simulacao.reversao_taxa_real(c, 24)[1] ** 24 == pytest.approx(.5)
+
+
+def test_medidas_por_ano():
+    d = pd.DataFrame({"horizonte_anos": np.repeat([1, 2], 500), "peso": 1., "estrato": 0, **{k: np.r_[np.arange(500.), 2 * np.arange(500.)] for k in perdas.MEDIDAS}})
+    t = perdas.tabela_medidas(d, [.99], {}).set_index(["horizonte_anos", "perda"])
+    assert t.loc[(2, "economica"), "var_anual"] == pytest.approx(t.loc[(1, "economica"), "var"]) and (t.perda_esperada_anual * t.index.get_level_values(0) == t.perda_esperada).all()

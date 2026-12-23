@@ -11,6 +11,16 @@ from prismo.base.provisao_regulatoria import PREMISSAS as NORMATIVAS
 from prismo.calibragem.conjunto import ConjuntoParametros
 from prismo.motor.config import MotorConfig
 from prismo.motor.preparacao import Carteira
+from prismo.motor.simulacao import reversao_taxa_real
+
+
+def _taxa_real(conj: ConjuntoParametros, mc: MotorConfig) -> str:
+    n = lambda x: f"{x:.3f}".replace(".", ",")  # noqa: E731
+    if mc.taxa_real_apos_horizonte == "ultimo_mes":
+        return "Taxa real depois do fim do horizonte, no desconto das recuperações: repete a do último mês simulado."
+    m, phi = reversao_taxa_real(conj, mc.meia_vida_taxa_real)
+    return (f"Taxa real depois do fim do horizonte, no desconto das recuperações: volta à média histórica da série ({n(100 * m)}% ao ano) com meia-vida de {n(np.log(0.5) / np.log(phi))} meses"
+            + (", premissa." if mc.meia_vida_taxa_real else ", a da autocorrelação de 12 meses.") + f" Em 24 meses resta {n(100 * phi ** 24)}% do desvio.")
 
 
 def premissas(conj: ConjuntoParametros, mc: MotorConfig) -> list[str]:
@@ -46,8 +56,7 @@ def premissas(conj: ConjuntoParametros, mc: MotorConfig) -> list[str]:
         "rating da concessão; quem já está em estágio 2 não volta.",
         "LGD: premissas centrais da calibragem com o macro do mês; o congestionamento e a venda forçada seguem o regime do mês e a taxa de default agregada do sistema na "
         "trajetória, com os fatores residuais.",
-        "Taxa real depois do fim do horizonte, no desconto das recuperações: repete a do último mês simulado, sem voltar à média. Na leitura incondicional, o VaR de 99,9% de 1 ano "
-        "de uma rodada só de 1 ano fica de 3% a 5% acima do lido na rodada de 5 anos, que é o de referência; na condicional não se vê diferença além do erro-padrão.",
+        _taxa_real(conj, mc),
         "EAD: saldo programado mais CCF vezes limite, pelo estágio no início do ano e pela piora da PD. Limite de modalidade sem produto na calibragem: CCF de "
         + n(mc.ccf_ancora_sem_produto) + ".",
         "Amortização: BULLET e ROTATIVO pagam o principal no vencimento; a taxa_aa é a taxa nominal total, sem correção do saldo por indexador ou câmbio.",
@@ -65,15 +74,16 @@ def premissas(conj: ConjuntoParametros, mc: MotorConfig) -> list[str]:
         "Perda econômica medida contra o valor contábil líquido: o estágio 3 da data-base entra pela perda econômica menos a provisão existente (pode ser negativa). A provisão "
         "dos estágios 1 e 2 não é abatida e aparece à parte.",
         "Baixas a prejuízo pelo valor da perda, líquido da recuperação; a despesa de provisão é o que falta para a perda contábil do ano.",
-        "Perda contábil não inclui receita de juros nem margem.",
         f"Modo condicional: as {n(100 * mc.fracao_sorteada)}% maiores operações e as de grupos com mais de uma operação são sorteadas; no restante, soma exata dos valores esperados condicionais e "
         + ("perda de default pelo ponto de sela (Lugannani-Rice) da soma das perdas independentes, com um quantil sorteado por cenário. A perda total usa o desvio padronizado da perda "
            "de default." if mc.granular == "sela" else "variância idiossincrática pela normal."),
         *(["Amostragem por importância: " + n(mc.parcela_neutra) + " dos cenários sem inclinação e o resto com os choques macro e setoriais deslocados na direção da cauda do 1º ano e do horizonte final, "
            f"na intensidade que leva a perda média ao VaR de 99,9% de um piloto de {mc.cenarios_piloto} cenários. As medidas usam os pesos de verossimilhança; os regimes não são inclinados. "
            "O erro-padrão é por bootstrap dos cenários com os pesos."] if mc.inclinacao else []),
-        *(["Estágio 3 da data-base sem atraso acima de 90 dias: o piso contábil fica no do ativo problemático não inadimplido, em vez de avançar como o do inadimplido."]
-          if mc.estoque_problematico == "piso_atual" else []),
+        "Estágio 3 da data-base sem atraso acima de 90 dias: " + ("o piso contábil fica no do ativo problemático não inadimplido, em vez de avançar como o do inadimplido. Limitação: a escolha vem do "
+        "backtest contra a despesa publicada de 2025 em diante, com poucas datas e só três com os 4 trimestres seguintes." if mc.estoque_problematico == "piso_atual" else
+        "tratado como inadimplido, com o piso avançando com os meses de atraso (sensibilidade)."),
+        "Perdas sem margem financeira: nem a econômica nem a contábil abatem juros ou margem. A anualizada é a acumulada dividida pelo número de anos.",
         "Cenários NGFS: só a PJ recebe choque.",
     ]
 
@@ -105,6 +115,15 @@ def _extras(pasta: Path, i: dict) -> list[str]:
     return ["Estoque inadimplido na data-base:", "", tab(q), "", "Perda contábil por ano (fluxo do ano):", "", tab(c), ""]
 
 
+def _esperada_negativa(m: pd.DataFrame, i: dict) -> list[str]:
+    """Explica a perda econômica esperada negativa."""
+    x, e = m[(m.perda == "economica") & (m.perda_esperada < 0)].drop_duplicates("horizonte_anos"), i["estoque_inadimplido"]
+    if x.empty:
+        return []
+    return [f"Perda econômica esperada negativa em {', '.join(f'{h} ano' + 's' * (h > 1) for h in x.horizonte_anos)}: a provisão existente do estágio 3 (R$ {num(e['provisao'] / 1e6)} mi) passa da perda econômica "
+            f"estimada dele (R$ {num(e['perda_economica'] / 1e6)} mi). O excesso, de R$ {num(-e['perda_liquida'] / 1e6)} mi, entra como ganho e supera as perdas esperadas da carteira viva no período.", ""]
+
+
 def _leituras(pasta: Path, infos: list[dict]) -> list[str]:
     """As duas leituras do capital lado a lado, em % do saldo."""
     linhas = []
@@ -133,7 +152,8 @@ def gravar(pasta: Path, conj: ConjuntoParametros, mc: MotorConfig) -> Path:
     for i in infos:
         m = pd.read_csv(pasta / f"medidas_{i['rodada']}.csv", encoding="utf-8-sig")
         t = pd.DataFrame({"Anos": m.horizonte_anos, "Perda": m.perda, "Nível": m.nivel})
-        for k, r in (("perda_esperada", "Esperada"), ("var", "VaR"), ("var_ic_inf", "VaR, IC inf."), ("var_ic_sup", "VaR, IC sup."), ("ep_var", "VaR, erro-padrão"), ("es", "ES"), ("capital", "Capital")):
+        for k, r in (("perda_esperada", "Esperada"), ("var", "VaR"), ("var_ic_inf", "VaR, IC inf."), ("var_ic_sup", "VaR, IC sup."), ("ep_var", "VaR, erro-padrão"), ("es", "ES"), ("capital", "Capital"),
+                     ("perda_esperada_anual", "Esperada, por ano"), ("var_anual", "VaR, por ano")):
             if k in m:
                 t[r] = m[k] / 1e6
         for k, r in (("pr", "PR"), ("capital_principal", "capital principal"), ("rwa_credito", "RWA de crédito")):
@@ -141,6 +161,7 @@ def gravar(pasta: Path, conj: ConjuntoParametros, mc: MotorConfig) -> Path:
         c = i["resumo_carteira"]
         out += [f"## {i['rodada']}", "", f"- {i['motor']['cenarios']} cenários, modo {i['motor']['modo']}, conjunto {i['conjunto']}, {num(i['segundos'])} s.",
                 f"- Saldo R$ {num(c['saldo'] / 1e6)} mi, estágio 3 R$ {num(c['saldo_estagio3'] / 1e6)} mi; PD média inicial {num(c['pd_media_inicial'])}.", "", tab(t), "",
+                "Perdas sem margem financeira. Por ano: acumulada dividida pelo número de anos.", "", *_esperada_negativa(m, i),
                 *([f"Amostragem por importância: amostra efetiva de {num(i['amostra_efetiva'])} cenários para a média.", ""] if i.get("amostra_efetiva") else []), *_extras(pasta, i)]
     out += ["## Premissas do motor", "", *[f"- {p}" for p in prem], "", "## Premissas normativas", "", *[f"- {p}" for p in NORMATIVAS], ""]
     (pasta / "resumo.md").write_text("\n".join(out), encoding="utf-8")

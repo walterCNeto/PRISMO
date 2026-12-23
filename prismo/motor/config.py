@@ -17,7 +17,10 @@ class MotorConfig(BaseModel):
     inclinacao: bool = True
     parcela_neutra: float = Field(default=0.25, gt=0, lt=1)   # cenários sem inclinação na mistura: limita os pesos e preserva a perda esperada
     cenarios_piloto: int = Field(default=1000, ge=200)
-    estoque_problematico: Literal["inadimplido", "piso_atual"] = "inadimplido"   # estágio 3 da data-base sem atraso acima de 90 dias
+    estoque_problematico: Literal["inadimplido", "piso_atual"] = "piso_atual"   # estágio 3 da data-base sem atraso acima de 90 dias; inadimplido = até a 4c
+    # taxa real no desconto das recuperações depois do último mês simulado: volta à média histórica, com a meia-vida em meses (None = a da autocorrelação de 12 meses da série)
+    taxa_real_apos_horizonte: Literal["media_historica", "ultimo_mes"] = "media_historica"
+    meia_vida_taxa_real: float | None = Field(default=None, gt=0)
     fracao_sorteada: float = Field(default=0.05, ge=0, le=1) # maiores operações sorteadas também no modo condicional
     # grupos econômicos: latente X = √ρ·Z + √(1-ρ)·(√γ·G + √(1-γ)·e), G do grupo e γ a correlação intragrupo dado o setor e o macro
     ligar_grupos: bool = True

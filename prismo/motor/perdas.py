@@ -112,14 +112,14 @@ def erros(x: np.ndarray, nivel: float, pesos: np.ndarray | None = None, estrato:
 
 
 def tabela_medidas(dist: pd.DataFrame, niveis: list[float], capital: dict[str, float]) -> pd.DataFrame:
-    """Medidas por horizonte, perda e nível, em R$ e em % do PR, do capital principal e do RWA de crédito (vazio quando o banco não publica)."""
+    """Medidas por horizonte, perda e nível, acumuladas e anualizadas (acumulada / nº de anos; perdas sem margem financeira), em R$ e em % do PR, do capital principal e do RWA de crédito (vazio quando o banco não publica)."""
     linhas = []
     for h, g in dist.groupby("horizonte_anos"):
         for m in MEDIDAS:
             for a in niveis:
                 v = medidas(g[m].to_numpy(), a, g.peso.to_numpy())
                 v = erros(g[m].to_numpy(), a, g.peso.to_numpy(), g.estrato.to_numpy()) | v
-                linha = {"horizonte_anos": h, "perda": m, "nivel": a, **v}
+                linha = {"horizonte_anos": h, "perda": m, "nivel": a, **v, **{f"{k}_anual": v[k] / h for k in ("perda_esperada", "var", "es", "capital")}}
                 for nome, ref in capital.items():
                     ok = ref is not None and np.isfinite(ref) and ref > 0
                     linha |= {f"{k}_pct_{nome}": 100 * v[k] / ref if ok else np.nan for k in ("perda_esperada", "var", "es", "capital")}

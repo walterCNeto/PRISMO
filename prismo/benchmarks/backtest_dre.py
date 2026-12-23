@@ -77,13 +77,13 @@ def _rodada(cfg: RodadaConfig, base: pd.DataFrame, escala, conj, data_regra, cen
     cen = simulacao.gerar_cenarios(conj, mc, 1, cfg.semente)
     r = simulacao.simular(cart, cen, conj, mc, True, cfg.semente)
     d = perdas.distribuicao(r)
-    # correção proposta para o estágio 3 sem atraso acima de 90 dias, à parte
-    prop = simulacao.simular(cart, cen, conj, mc.model_copy(update={"estoque_problematico": "piso_atual"}), True, cfg.semente)
-    dp = perdas.distribuicao(prop)
+    # versão até a 4c (todo o estágio 3 como inadimplido), à parte
+    ant = simulacao.simular(cart, cen, conj, mc.model_copy(update={"estoque_problematico": "inadimplido"}), True, cfg.semente)
+    dp = perdas.distribuicao(ant)
     e3 = cart.ops[cart.ops.estagio == 3]
     v = cart.ops[cart.ops.estagio < 3]
     return {"saldo": float(cart.ops.saldo.sum()), "estagio3": float(e3.saldo.sum()), "estagio3_sem_atraso_90": float(e3.saldo[e3.dias_atraso <= 90].sum()),
-            "contabil_proposta": float(dp.contabil.mean()), "complemento_proposta": float(dp.estoque_contabil.mean()), "provisao": float(cart.ops.provisao.sum()),
+            "contabil_anterior": float(dp.contabil.mean()), "complemento_anterior": float(dp.estoque_contabil.mean()), "provisao": float(cart.ops.provisao.sum()),
             "pd_media": float(np.average(v.pd_inicial, weights=v.saldo)), "contabil": float(d.contabil.mean()), "p05": float(d.contabil.quantile(.05)), "p95": float(d.contabil.quantile(.95)),
             "baixas": float(d.baixas.mean()), "complemento_estoque": float(d.estoque_contabil.mean()),
             "variacao_provisao_1_2": float((r.saida[:, 0, perdas.POS["provisao"]] - r.provisao_inicial).mean()), "economica": float(d.economica.mean())}
@@ -119,8 +119,8 @@ def comparar(d: pd.DataFrame, serie: pd.DataFrame) -> pd.DataFrame:
     O erro em R$ é o erro em p.p. sobre essa carteira: a despesa publicada cobre o exterior e o motor, só a doméstica."""
     d = d.copy()
     d["motor_pct"] = 100 * d.contabil / d.saldo
-    if "contabil_proposta" in d:
-        d["proposta_pct"] = 100 * d.contabil_proposta / d.saldo
+    if "contabil_anterior" in d:
+        d["anterior_pct"] = 100 * d.contabil_anterior / d.saldo
     for k, seg in (("anteriores", False), ("seguintes", True)):
         for col, suf in (("despesa", ""), ("despesa_ampla", "_ampla")):
             d[f"dre_{k}{suf}"] = [dre.quatro_trimestres(serie, a, seg, col) for a in d.anomes]
@@ -129,8 +129,8 @@ def comparar(d: pd.DataFrame, serie: pd.DataFrame) -> pd.DataFrame:
         d[f"dre_{k}_ampla_pct"] = 100 * d[f"dre_{k}_ampla"] / media
         d[f"erro_{k}"] = d.motor_pct - d[f"dre_{k}_pct"]
         d[f"erro_{k}_mi"] = d[f"erro_{k}"] / 100 * media / 1e6
-        if "proposta_pct" in d:
-            d[f"erro_proposta_{k}"] = d.proposta_pct - d[f"dre_{k}_pct"]
+        if "anterior_pct" in d:
+            d[f"erro_anterior_{k}"] = d.anterior_pct - d[f"dre_{k}_pct"]
     return d
 
 
@@ -144,7 +144,7 @@ def resumo(d: pd.DataFrame) -> pd.DataFrame:
                 e = g[f"erro_{k}"]
                 linhas.append({"comparacao": k, "periodo": nome, "datas": len(g), "motor_pct": g.motor_pct.mean(), "dre_pct": g[f"dre_{k}_pct"].mean(), "erro_medio": e.mean(),
                                "erro_absoluto": e.abs().mean(), "erro_medio_mi": g[f"erro_{k}_mi"].mean(), "erro_absoluto_mi": g[f"erro_{k}_mi"].abs().mean(),
-                               **({"proposta_pct": g.proposta_pct.mean(), "erro_medio_proposta": g[f"erro_proposta_{k}"].mean(), "erro_absoluto_proposta": g[f"erro_proposta_{k}"].abs().mean()} if "proposta_pct" in g else {}),
+                               **({"anterior_pct": g.anterior_pct.mean(), "erro_medio_anterior": g[f"erro_anterior_{k}"].mean(), "erro_absoluto_anterior": g[f"erro_anterior_{k}"].abs().mean()} if "anterior_pct" in g else {}),
                                "razao": g.motor_pct.mean() / g[f"dre_{k}_pct"].mean(), "correlacao": g.motor_pct.corr(g[f"dre_{k}_pct"]) if len(g) > 4 else np.nan})
     return pd.DataFrame(linhas)
 
