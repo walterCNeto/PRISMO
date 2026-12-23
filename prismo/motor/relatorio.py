@@ -64,8 +64,14 @@ def premissas(conj: ConjuntoParametros, mc: MotorConfig) -> list[str]:
         "dos estágios 1 e 2 não é abatida e aparece à parte.",
         "Baixas a prejuízo pelo valor da perda, líquido da recuperação; a despesa de provisão é o que falta para a perda contábil do ano.",
         "Perda contábil não inclui receita de juros nem margem.",
-        f"Modo condicional: as {n(100 * mc.fracao_sorteada)}% maiores operações e as de grupos com mais de uma operação são sorteadas; no restante, soma exata dos valores esperados condicionais e variância "
-        "idiossincrática pela normal.",
+        f"Modo condicional: as {n(100 * mc.fracao_sorteada)}% maiores operações e as de grupos com mais de uma operação são sorteadas; no restante, soma exata dos valores esperados condicionais e "
+        + ("perda de default pelo ponto de sela (Lugannani-Rice) da soma das perdas independentes, com um quantil sorteado por cenário. A perda total usa o desvio padronizado da perda "
+           "de default." if mc.granular == "sela" else "variância idiossincrática pela normal."),
+        *(["Amostragem por importância: " + n(mc.parcela_neutra) + " dos cenários sem inclinação e o resto com os choques macro e setoriais deslocados na direção da cauda do 1º ano e do horizonte final, "
+           f"na intensidade que leva a perda média ao VaR de 99,9% de um piloto de {mc.cenarios_piloto} cenários. As medidas usam os pesos de verossimilhança; os regimes não são inclinados. "
+           "O erro-padrão é por bootstrap dos cenários com os pesos."] if mc.inclinacao else []),
+        *(["Estágio 3 da data-base sem atraso acima de 90 dias: o piso contábil fica no do ativo problemático não inadimplido, em vez de avançar como o do inadimplido."]
+          if mc.estoque_problematico == "piso_atual" else []),
         "Cenários NGFS: só a PJ recebe choque.",
     ]
 
@@ -125,14 +131,15 @@ def gravar(pasta: Path, conj: ConjuntoParametros, mc: MotorConfig) -> Path:
     for i in infos:
         m = pd.read_csv(pasta / f"medidas_{i['rodada']}.csv", encoding="utf-8-sig")
         t = pd.DataFrame({"Anos": m.horizonte_anos, "Perda": m.perda, "Nível": m.nivel})
-        for k, r in (("perda_esperada", "Esperada"), ("var", "VaR"), ("var_ic_inf", "VaR, IC inf."), ("var_ic_sup", "VaR, IC sup."), ("es", "ES"), ("capital", "Capital")):
-            t[r] = m[k] / 1e6
+        for k, r in (("perda_esperada", "Esperada"), ("var", "VaR"), ("var_ic_inf", "VaR, IC inf."), ("var_ic_sup", "VaR, IC sup."), ("ep_var", "VaR, erro-padrão"), ("es", "ES"), ("capital", "Capital")):
+            if k in m:
+                t[r] = m[k] / 1e6
         for k, r in (("pr", "PR"), ("capital_principal", "capital principal"), ("rwa_credito", "RWA de crédito")):
             t[f"Capital, % {r}"] = m[f"capital_pct_{k}"].astype(float)
         c = i["resumo_carteira"]
         out += [f"## {i['rodada']}", "", f"- {i['motor']['cenarios']} cenários, modo {i['motor']['modo']}, conjunto {i['conjunto']}, {num(i['segundos'])} s.",
                 f"- Saldo R$ {num(c['saldo'] / 1e6)} mi, estágio 3 R$ {num(c['saldo_estagio3'] / 1e6)} mi; PD média inicial {num(c['pd_media_inicial'])}.", "", tab(t), "",
-                *_extras(pasta, i)]
+                *([f"Amostragem por importância: amostra efetiva de {num(i['amostra_efetiva'])} cenários para a média.", ""] if i.get("amostra_efetiva") else []), *_extras(pasta, i)]
     out += ["## Premissas do motor", "", *[f"- {p}" for p in prem], "", "## Premissas normativas", "", *[f"- {p}" for p in NORMATIVAS], ""]
     (pasta / "resumo.md").write_text("\n".join(out), encoding="utf-8")
     return pasta / "resumo.md"

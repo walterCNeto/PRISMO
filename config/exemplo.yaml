@@ -15,6 +15,9 @@ motor:
   cenarios: 10000
   modo: condicional           # condicional | exato
   leituras: [condicional, incondicional]   # estado inicial da economia: o da data-base ou sorteado da distribuição estacionária
+  inclinacao: true            # amostragem por importância na cauda
+  granular: sela              # sela | normal: distribuição da parte não sorteada, dados os fatores
+  estoque_problematico: inadimplido   # inadimplido | piso_atual: estágio 3 da data-base sem atraso acima de 90 dias (correção proposta no backtest)
   sensibilidade: padrao       # padrao | setores_residual | residual_amostra | residual_cobertura | elasticidade_encolhida | varejo_basileia
   correlacao_grupo: 0.80      # entre operações do mesmo grupo econômico, dados macro e setor (premissa; sensibilidade 0,500 a 1,000)
   arrasto: cliente            # nenhum | cliente | grupo: quem vai junto a estágio 3

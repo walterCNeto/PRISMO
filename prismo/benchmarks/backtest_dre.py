@@ -76,10 +76,10 @@ def _rodada(cfg: RodadaConfig, base: pd.DataFrame, escala, conj, data_regra, cen
     cart = preparacao.preparar(base, conj, cfg.cnpj_banco, cfg.segmento, data_regra, 1, mc, "mercado", escala, curva, ettj)
     cen = simulacao.gerar_cenarios(conj, mc, 1, cfg.semente)
     r = simulacao.simular(cart, cen, conj, mc, True, cfg.semente)
-    d = perdas.distribuicao(r, cfg.semente)
+    d = perdas.distribuicao(r)
     # correção proposta para o estágio 3 sem atraso acima de 90 dias, à parte
     prop = simulacao.simular(cart, cen, conj, mc.model_copy(update={"estoque_problematico": "piso_atual"}), True, cfg.semente)
-    dp = perdas.distribuicao(prop, cfg.semente)
+    dp = perdas.distribuicao(prop)
     e3 = cart.ops[cart.ops.estagio == 3]
     v = cart.ops[cart.ops.estagio < 3]
     return {"saldo": float(cart.ops.saldo.sum()), "estagio3": float(e3.saldo.sum()), "estagio3_sem_atraso_90": float(e3.saldo[e3.dias_atraso <= 90].sum()),

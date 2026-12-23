@@ -113,7 +113,7 @@ def comparar_modos(cart, cen, conj, mc, constante: bool = True, semente: int = 4
     d = {}
     for m, s in (("exato", semente), ("condicional", semente + 1)):
         r = simulacao.simular(cart, cen, conj, mc.model_copy(update={"modo": m}), constante, s)
-        d[m] = perdas.distribuicao(r, s).assign(economica=lambda x, r=r: x.economica + r.provisao_estoque)
+        d[m] = perdas.distribuicao(r).assign(economica=lambda x, r=r: x.economica + r.provisao_estoque)
     linhas = [{"horizonte_anos": h, "perda": p, "nivel": q, "exato": (e := float(np.quantile(d["exato"][d["exato"].horizonte_anos == h][p], q))),
                "condicional": (k := float(np.quantile(d["condicional"][d["condicional"].horizonte_anos == h][p], q))), "diferenca": k / e - 1, "tolerancia": tol,
                "ok": abs(k / e - 1) <= tol} for h in range(1, cen.anos + 1) for p in perdas.MEDIDAS for q, tol in TOL_MODOS.items()]
@@ -142,7 +142,7 @@ def validar(cfg, base: pd.DataFrame, escala: pd.DataFrame | None, n_amostra: int
     r2 = simulacao.simular(cart, cen, conj, curto, True, cfg.semente)
     cob, res = cobertura_pd(cart, r)
     testes = [esperada_analitica(cart, cen, conj, curto, cfg.semente), vasicek(conj, mc.model_copy(update={"cenarios": 8192}), 5000, cfg.semente), res,
-              {"teste": "reprodutibilidade pela semente", "ok": bool(np.array_equal(r.saida, r2.saida))}, sinais(r, perdas.distribuicao(r, cfg.semente), cart)]
+              {"teste": "reprodutibilidade pela semente", "ok": bool(np.array_equal(r.saida, r2.saida))}, sinais(r, perdas.distribuicao(r), cart)]
     am = base.sample(min(n_amostra, len(base)), random_state=1).reset_index(drop=True)
     modos, res = comparar_modos(*prep(am, anos_modos, mc), conj, mc, True, cfg.semente)
     return {"banco": cfg.nome_banco, "cnpj": cfg.cnpj_banco, "testes": [*testes, res]}, {"cobertura_celulas": cob, "modos": modos}

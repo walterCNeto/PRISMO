@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 from scipy.special import ndtr, ndtri
 
-from prismo.motor import migracao, nucleo, perdas, preparacao, simulacao
+from prismo.motor import inclinacao, migracao, nucleo, perdas, preparacao, simulacao
 
 NIV = pd.DataFrame({"nivel": [f"P{i:02d}" for i in range(1, 21)] + ["D"], "pd_12m": [*np.geomspace(.0003, .18, 20), 1.]})
 
@@ -79,7 +79,7 @@ def test_perda_economica_liquida_e_abertura_contabil():
     s[:, :, P["contabil_media"]] = [[20., 30.]] * 4
     s[:, 1, P["baixas"]], s[:, :, P["estoque_baixas"]] = 12., 5.
     r = simulacao.Resultado(s, np.zeros((4, 1, 2)), 3., np.zeros((4, 2)), np.zeros((4, 1, 2)), True, provisao_estoque=70., saldo_estoque=100.)
-    d = perdas.distribuicao(r, 1)
+    d = perdas.distribuicao(r)
     assert np.allclose(d.economica, 10 + 50 - 70) and np.allclose(d.despesa_provisao + d.baixas, d.contabil)
     e = perdas.estoque_inadimplido(r)
     assert e["perda_liquida"] == pytest.approx(-20) and e["saldo"] == 100
@@ -134,3 +134,70 @@ def test_fatores_setoriais_reducao_e_persistencia():
     c0, c1 = np.corrcoef(N[..., 0].T), np.corrcoef(N[..., 1].T)
     assert c0[0, 1] == pytest.approx(.6, abs=.01) and c1[0, 1] == pytest.approx(.09 * .6 + .91 * .25 * .6, abs=.01)
     assert np.corrcoef(N[:, 0, 0], N[:, 0, 1])[0, 1] == pytest.approx(.3, abs=.01)
+
+
+def test_ponto_de_sela_reproduz_a_distribuicao_exata():
+    """Quantis da soma de defaults independentes de tamanhos diferentes contra a convolução; a normal erra na cauda."""
+    rng = np.random.default_rng(0)
+    x, p = np.rint(np.exp(rng.normal(2, 1, 300)).clip(1, 400)), rng.uniform(.005, .2, 300)
+    f = np.zeros(int(x.sum()) + 1)
+    f[0] = 1
+    for a, b in zip(p, x.astype(int)):
+        g = f * (1 - a)
+        g[b:] += a * f[:-b]
+        f = g
+    F, m, s = np.cumsum(f), p @ x, np.sqrt((p * (1 - p)) @ x ** 2)
+    for e in (-2.5, -1., 0., 1., 2., 3.09, 3.7):
+        exato = np.searchsorted(F, ndtr(e))
+        assert m + s * nucleo.choque_sela(p.copy(), x.copy(), len(x), e) == pytest.approx(exato, rel=.006, abs=1.5)
+    assert abs(m + s * 3.09 - np.searchsorted(F, ndtr(3.09))) > .05 * np.searchsorted(F, ndtr(3.09))
+    assert nucleo.choque_sela(np.zeros(3), np.ones(3), 0, 1.7) == 1.7                       # carteira toda sorteada: nada granular
+
+
+def test_medidas_ponderadas_e_inclinacao():
+    x = np.random.default_rng(3).normal(size=10000)
+    w = np.where(np.arange(10000) % 2 == 0, 1 + 1e-9, 1.)                                   # pesos quase iguais = estatística de ordem
+    a, b = perdas.medidas(x, .999), perdas.medidas(x, .999, w)
+    assert all(a[k] == pytest.approx(b[k], rel=1e-6, abs=1e-6) for k in ("perda_esperada", "var", "es", "capital"))
+    # soma de 20 normais: mistura com 25% sem inclinação e deslocamento até o quantil de 99,9%
+    d, n = np.full(20, 3.09 / np.sqrt(20)), 4000
+    inc, rng, var = inclinacao.Inclinacao.mistura(.25, [d]), np.random.default_rng(1), []
+    assert inc.tamanhos(n).tolist() == [1000, 3000]
+    for _ in range(20):
+        xi, _, w = inc.aplicar(rng.normal(size=(n, 20)), np.zeros((n, 0, 1)), None, None, np.repeat([0, 1], inc.tamanhos(n)))
+        assert w.mean() == pytest.approx(1) and w.max() < 4.4
+        y = xi.sum(axis=1) / np.sqrt(20)
+        m, e = perdas.medidas(y, .999, w), perdas.erros(y, .999, w, np.repeat([0, 1], inc.tamanhos(n)), 100)
+        var.append((m["var"], e["ep_var"], m["perda_esperada"]))
+    v = np.array(var)
+    assert v[:, 0].mean() == pytest.approx(ndtri(.999), abs=.03) and v[:, 2].mean() == pytest.approx(0, abs=.02)
+    assert .5 < v[:, 1].mean() / v[:, 0].std(ddof=1) < 1.8                                   # o bootstrap mede a dispersão entre sementes
+    simples = perdas.erros(rng.normal(size=n), .999, reamostragens=200)["ep_var"]
+    assert v[:, 1].mean() < simples / 2
+
+
+def test_gradiente_do_macro_por_caminho_de_regimes():
+    """O índice Σ c_m·Y_m é linear nos choques, dado o caminho: gradiente contra diferenças finitas, e a perda esperada com os pesos bate com a simples."""
+    from types import SimpleNamespace
+    from prismo.calibragem import regimes
+    rng, K, T = np.random.default_rng(5), 3, 15
+    S = np.stack([np.eye(K) + .3, 4 * (np.eye(K) + .1)])
+    var = SimpleNamespace(variaveis=["a", "b", "c"], p=2, c=rng.normal(size=(2, K)), S=S, A=np.stack([np.hstack([.6 * np.eye(K), .1 * np.eye(K)]), np.hstack([.8 * np.eye(K) + .05, 0 * np.eye(K)])]))
+    P, p0, n = np.array([[.8, .2], [.3, .7]]), np.array([.5, .5]), 6
+    u, z, c, h = rng.random((n, T + 1)), rng.normal(size=(n, T, K)), rng.normal(size=(T, K)), np.zeros((n, 2, K))
+    f = lambda q: np.einsum("nmk,mk->n", regimes.simular(var, P, h, np.broadcast_to(p0, (n, 2)), T, None, (u, q))[0], c)  # noqa: E731
+    reg = regimes.caminho(P, np.broadcast_to(p0, (n, 2)), u)
+    assert np.array_equal(reg, regimes.simular(var, P, h, np.broadcast_to(p0, (n, 2)), T, None, (u, z))[1])
+    g, d = inclinacao.gradiente(var, reg, c), rng.normal(size=(n, T, K))
+    assert np.allclose(f(z + d) - f(z), (g * d).sum(axis=(1, 2)))
+    n, inc = 20000, inclinacao.Inclinacao.mistura(.25, [np.full(4, .5)], [.3 * c / np.abs(c).max()])
+    u, z, e = rng.random((n, T + 1)), rng.normal(size=(n, T, K)), rng.normal(size=(n, 4))
+    reg, h = regimes.caminho(P, np.broadcast_to(p0, (n, 2)), u), np.zeros((n, 2, K))
+    e2, z2, w = inc.aplicar(e, z, reg, var, np.repeat([0, 1], inc.tamanhos(n)))
+    y = lambda q: regimes.simular(var, P, h, np.broadcast_to(p0, (n, 2)), T, None, (u, q))[0][:, -1, 0]  # noqa: E731
+    assert w.max() < 4.5 and np.average(y(z2), weights=w) == pytest.approx(y(z).mean(), abs=.2) and np.average(e2, axis=0, weights=w) == pytest.approx(0, abs=.05)
+
+
+def test_problematico_nao_inadimplido_na_config():
+    from prismo.motor.config import MotorConfig
+    assert MotorConfig().estoque_problematico == "inadimplido"                              # correção proposta, desligada por padrão

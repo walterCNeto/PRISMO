@@ -3,7 +3,8 @@
 - mês d = 0..H-1; o default do mês d usa o saldo do fim do mês anterior e o macro do mês d + 1 do cenário;
 - LGD em reais: min(EAD, max(A·max(EAD - V·a, 0) + c·EAD, piso_FJ·EAD)); A, a e c por combinação de garantia e segmento, cenário e mês;
 - os dois modos usam as mesmas PDs, hazards, LGDs, estágios e pisos; só muda a soma: esperança e variância, ou sorteio. No condicional,
-  as maiores exposições e as operações de grupos com mais de uma operação (ix[:, 10] = 1) também são sorteadas: a aproximação normal só vale para a parte granular da carteira.
+  a perda granular fica em média + desvio x choque, com o choque da soma de perdas independentes no ponto de sela (Lugannani-Rice) ou da normal, e
+  as maiores exposições e as operações de grupos com mais de uma operação (ix[:, 10] = 1) também são sorteadas: a aproximação só vale para a parte granular da carteira.
 Saídas por cenário e horizonte: ver SAIDAS.
 """
 from __future__ import annotations
@@ -14,7 +15,7 @@ import numba as nb
 import numpy as np
 
 SAIDAS = ["default_media", "default_var", "economica_media", "economica_var", "contabil_media", "contabil_var", "migracao_media", "provisao", "baixas",
-          "ead_default", "estoque_economica", "estoque_contabil", "min_perda", "min_folga_piso", "saldo_vivo", "saldo_estagio2", "estoque_baixas"]
+          "ead_default", "estoque_economica", "estoque_contabil", "min_perda", "min_folga_piso", "saldo_vivo", "saldo_estagio2", "estoque_baixas", "choque"]
 N_S = len(SAIDAS)
 OPC = dict(fastmath=True, cache=True, error_model="numpy")
 RAIZ2 = math.sqrt(2.0)
@@ -40,6 +41,57 @@ def ppf(p):
               - 3.066479806614716e+01) * r + 2.506628277459239e+00) * q
             / (((((-5.447609879822406e+01 * r + 1.615858368580409e+02) * r - 1.556989798598866e+02) * r + 6.680131188771972e+01) * r
                 - 1.328068155288572e+01) * r + 1.0))
+
+
+@nb.njit(**OPC)
+def _cumulantes(p, x, n, t):
+    """(K, K', K'') em t da soma de n Bernoulli independentes de probabilidade p e tamanho x."""
+    k = k1 = k2 = 0.0
+    for i in range(n):
+        u = math.exp(t * x[i]) - 1
+        a = p[i] * (1 + u) / (1 + p[i] * u)
+        k += math.log(1 + p[i] * u)
+        k1 += a * x[i]
+        k2 += a * (1 - a) * x[i] * x[i]
+    return k, k1, k2
+
+
+@nb.njit(**OPC)
+def normal_da_sela(t, m, k, k1, k2):
+    """Φ⁻¹(P(L <= K'(t))) pela fórmula de Lugannani-Rice; m = K'(0). Calculada na cauda mais curta, para não perder precisão."""
+    r = math.copysign(math.sqrt(max(2 * (t * k1 - k), 0.0)), t)
+    v = t * math.sqrt(k2)
+    cauda = cdf(-abs(r)) + math.exp(-0.5 * r * r) / math.sqrt(2 * math.pi) * (1 / v - 1 / r) * (1 if t > 0 else -1)
+    return -ppf(cauda) if t > 0 else ppf(cauda)
+
+
+@nb.njit(**OPC)
+def choque_sela(p, x, n, e):
+    """Desvio padronizado (L - média)/desvio da soma de n perdas independentes no quantil Φ(e). Resolve a fórmula de Lugannani-Rice em t por Newton; perto da média, onde
+    ela é uma razão 0/0, usa a expansão de Cornish-Fisher. Altera x, que passa a unidades de desvio-padrão."""
+    v = 0.0
+    for i in range(n):
+        v += p[i] * (1 - p[i]) * x[i] * x[i]
+    if v <= 0:
+        return e
+    s, m, c3 = 1 / math.sqrt(v), 0.0, 0.0
+    for i in range(n):
+        x[i] *= s
+        m += p[i] * x[i]
+        c3 += p[i] * (1 - p[i]) * (1 - 2 * p[i]) * x[i] ** 3
+    y = e + (e * e - 1) * c3 / 6                              # Cornish-Fisher
+    if abs(y) < 0.05:
+        return y
+    t = y / (1 + max(c3 * y, -0.5) / 2)
+    for _ in range(12):
+        k, k1, k2 = _cumulantes(p, x, n, t)
+        z = normal_da_sela(t, m, k, k1, k2)
+        d = e - z
+        if abs(d) < 3e-3:
+            return k1 - m + d * math.sqrt(k2)
+        novo = t + min(max(d / math.sqrt(k2), -1.0), 1.0)
+        t = novo if novo * y > 0 else t / 2                    # a raiz fica do lado de y
+    return y
 
 
 @nb.njit(**OPC)
@@ -127,8 +179,9 @@ def provisao_partida(pd_ini, g, fator, delta, cap, vida, base, piso, estagio, ou
 
 @nb.njit(parallel=True, **OPC)
 def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, semente0, pd_ano, pd_fim, macro_m, sqZ, Z, A, a, an, c, w, piso_fj, lgd0,
-          fj_grade, df, saida, pd_pool_saida, ordem, ini_g, ent, gama, preserva, pd_ini):
-    """op: n x 13 (float64) e ix: n x 13 (int64), montados em simulacao.simular. pd_*: S x G x anos; Z: S x F x anos; A..w: S x K x H; piso_fj: S x anos x 2 x grade; pd_ini: S x G, PD anual da célula na partida."""
+          fj_grade, df, saida, pd_pool_saida, ordem, ini_g, ent, gama, preserva, pd_ini, normal, sela):
+    """op: n x 13 (float64) e ix: n x 13 (int64), montados em simulacao.simular. pd_*: S x G x anos; Z: S x F x anos; A..w: S x K x H; piso_fj: S x anos x 2 x grade; pd_ini: S x G, PD anual da célula na partida;
+    normal: S, o choque idiossincrático da parte granular; sela: distribui a perda de default dela pelo ponto de sela, em vez da normal."""
     n, S, anos, H, G, K = len(op), len(pd_ano), pd_ano.shape[2], df.shape[1], pd_ano.shape[1], C.shape[0]
     cap, razao2, queda, kappa, w2, cmax, meses_baixa = par
     P = pd_pool_saida.shape[1]
@@ -137,6 +190,11 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
     for i in range(n):
         if ix[i, 5] < 3:
             peso_pool[ix[i, 4]] += op[i, 0]
+    pos_gran, ng_ = np.full(n, -1), 0
+    for i in range(n):
+        if not exato and ix[i, 5] < 3 and ix[i, 10] == 0:
+            pos_gran[i] = ng_
+            ng_ += 1
     for s in nb.prange(S):
         np.random.seed(semente0 + s)
         Q, D, D2 = np.zeros((G, K, K)), np.zeros((G, K, K)), np.zeros((K, K))
@@ -146,6 +204,8 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
         viva, T1, T2 = np.ones(n), np.zeros(n), np.zeros(n)
         C1, C2 = np.zeros((n, anos)), np.zeros((n, anos))
         VT, VC = np.zeros(anos), np.zeros(anos)              # variância das reposições
+        tam = ng_ * (anos + 1) if sela else 0                 # parte granular: bloco 0 = originais; bloco y + 1 = reposições do ano y
+        ps, ls, pt, xt = np.zeros(tam), np.zeros(tam), np.zeros(tam), np.zeros(tam)
         f2 = np.zeros(n)
         nivel = ix[:, 3].copy()
         mes = np.full(n, -1)
@@ -264,7 +324,7 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                         u = np.random.random()
                         if u < pn:
                             mn = min(int(math.log(1 - u) / math.log(1 - hn)), 11)
-                n1, n2 = 0.0, 0.0
+                n1, n2, qs, qr = 0.0, 0.0, 0.0, 0.0
                 for m in range(12):
                     d = 12 * y + m
                     bd = B[i, d]
@@ -280,6 +340,7 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                             ld = x * df[s, d]
                             o[y, 12] = min(o[y, 12], x)
                             T1[i] += q * ld
+                            qs += q
                             T2[i] += q * ld * ld
                             ac_def += q * ld
                             ac_ead += q * E
@@ -302,6 +363,7 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                             N2 = B0 * B0 - 2 * B0 * Sb + Sb * bd          # E[N²]
                             ld = x * df[s, d]
                             n1 += qn * N * ld
+                            qr += qn
                             n2 += qn * N2 * ld * ld
                             ac_ead += qn * N * ex
                             for h in range(y, anos):
@@ -317,6 +379,12 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                         Sn -= qn
                     Sv -= q
                 viva[i] = Sv
+                if sela and pos_gran[i] >= 0:
+                    b = pos_gran[i]
+                    ps[b] += qs
+                    ls[b] = T1[i]
+                    b += ng_ * (y + 1)
+                    ps[b], ls[b] = qr, n1
                 ac_def += n1
                 for h in range(y, anos):
                     if not sorteia:
@@ -399,6 +467,14 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                         o[y, 15] += N * ft
             o[y, 0] = ac_def                                  # originais e reposições, acumulado
             o[y, 9] = ac_ead
+            o[y, 17] = normal[s]
+            if sela:
+                nt = 0
+                for b in range(ng_ * (y + 2)):
+                    if ps[b] > 0 and ls[b] > 0:
+                        pt[nt], xt[nt] = min(ps[b], 1 - 1e-12), ls[b] / ps[b]
+                        nt += 1
+                o[y, 17] = choque_sela(pt, xt, nt, normal[s])
             if not exato:
                 o[y, 1] += VT[y]
                 o[y, 3] += VT[y]

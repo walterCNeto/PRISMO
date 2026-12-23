@@ -23,7 +23,7 @@ from prismo.calibragem.ccf import ccf as _ccf
 from prismo.calibragem.config import Ccf
 from prismo.calibragem.conjunto import ConjuntoParametros
 from prismo.calibragem.sensibilidades import CLASSES, HABITACIONAL, ROTATIVO, demais_varejo
-from prismo.motor import perdas, preparacao, simulacao
+from prismo.motor import inclinacao, perdas, preparacao, simulacao
 from prismo.motor.config import MotorConfig
 
 PD_MINIMA = 0.0005
@@ -90,15 +90,17 @@ def recortar(cart: preparacao.Carteira, i: np.ndarray) -> preparacao.Carteira:
 def capital_motor(cart: preparacao.Carteira, conj: ConjuntoParametros, mc: MotorConfig, semente: int, constante: bool = True, nivel: float = 0.999,
                   leitura: str = "condicional") -> dict[str, float]:
     """Capital econômico de 1 ano por tipo de pessoa e total, em % do saldo."""
-    cen, out = simulacao.gerar_cenarios(conj, mc, 1, semente, leitura=leitura), {}
+    out = {}
     tipos = cart.ops.tipo_pessoa.to_numpy()
     for k in ("PF", "PJ", "Total"):
         i = np.ones(len(tipos), bool) if k == "Total" else tipos == k
         if not i.any():
             continue
         c = recortar(cart, i)
-        x = perdas.distribuicao(simulacao.simular(c, cen, conj, mc, constante, semente), semente).economica
-        out[k] = 100 * perdas.medidas(x.to_numpy(), nivel)["capital"] / c.ops.saldo.sum()
+        inc = inclinacao.escolher(c, conj, mc, constante, semente, leitura, 1) if mc.inclinacao else None
+        cen = simulacao.gerar_cenarios(conj, mc, 1, semente, leitura=leitura, inclinacao=inc)
+        d = perdas.distribuicao(simulacao.simular(c, cen, conj, mc, constante, semente))
+        out[k] = 100 * perdas.medidas(d.economica.to_numpy(), nivel, d.peso.to_numpy())["capital"] / c.ops.saldo.sum()
     return out
 
 

@@ -231,6 +231,17 @@ def estacionaria(P: np.ndarray) -> np.ndarray:
     return p / p.sum()
 
 
+def caminho(P: np.ndarray, prob_inicial: np.ndarray, U: np.ndarray) -> np.ndarray:
+    """Regimes N x meses com os mesmos sorteios de `simular` (uniformes N x (meses + 1)); não dependem do macro."""
+    ac_P, R = np.cumsum(P, axis=1), len(P)
+    s = np.minimum((U[:, :1] > np.cumsum(prob_inicial, axis=1)).sum(axis=1), R - 1)
+    E = np.empty((len(U), U.shape[1] - 1), dtype=np.int8)
+    for t in range(E.shape[1]):
+        s = np.minimum((U[:, t + 1, None] > ac_P[s]).sum(axis=1), R - 1)
+        E[:, t] = s
+    return E
+
+
 def simular(var: VarRegimes, P: np.ndarray, historico: np.ndarray, prob_inicial: np.ndarray, meses: int,
             rng: np.random.Generator | None, sorteios: tuple[np.ndarray, np.ndarray] | None = None) -> tuple[np.ndarray, np.ndarray]:
     """(trajetórias N x meses x K, regimes N x meses). `historico`: N x p x K, do mais antigo ao mais recente;
@@ -283,9 +294,9 @@ def ancoras_focus(focus_vigente: pd.DataFrame, macro: pd.DataFrame, cambio_mensa
     return pd.DataFrame(linhas)
 
 
-def ancorar(Y: np.ndarray, var: VarRegimes, alvos: pd.DataFrame, base: pd.Period) -> tuple[np.ndarray, np.ndarray]:
-    """(trajetórias ancoradas, deslocamento meses x K)."""
-    media, T = Y.mean(axis=0), Y.shape[1]
+def ancorar(Y: np.ndarray, var: VarRegimes, alvos: pd.DataFrame, base: pd.Period, pesos: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """(trajetórias ancoradas, deslocamento meses x K). `pesos`: verossimilhança, quando as trajetórias vêm de choques inclinados."""
+    media, T = np.average(Y, axis=0, weights=pesos), Y.shape[1]
     rho = min(raio(var.A_media), 0.99)
     D = np.zeros((T, Y.shape[2]))
     for v, a in alvos.groupby("variavel"):

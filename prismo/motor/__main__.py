@@ -15,7 +15,7 @@ from prismo.base import escala_rating
 from prismo.calibragem import conjunto
 from prismo.coleta.comum import DIR_PUBLICOS, RAIZ
 from prismo.config import RodadaConfig, carregar_config
-from prismo.motor import perdas, preparacao, relatorio, simulacao
+from prismo.motor import inclinacao, perdas, preparacao, relatorio, simulacao
 from prismo.motor.config import MotorConfig
 
 CAPITAL = {"pr": "pr", "capital_principal": "capital_principal", "rwa_credito": "rwa_credito"}
@@ -77,13 +77,15 @@ def rodar(cfg: RodadaConfig, base: pd.DataFrame, escala: pd.DataFrame | None = N
     pasta = saida or RAIZ / "saida" / "motor" / f"{cfg.cnpj_banco}_{cfg.data_base.isoformat()}"
     pasta.mkdir(parents=True, exist_ok=True)
     leituras = ["condicional"] if cenario in simulacao.ICAAP else mc.leituras
-    cens = {q: simulacao.gerar_cenarios(conj, mc, cfg.horizonte_anos, cfg.semente, cenario, ngfs, leitura=q) for q in leituras}
     cap, partes = capital_do_banco(cfg.cnpj_banco, cfg.data_base), []
-    for v, (leitura, cen) in itertools.product(visoes, cens.items()):
+    for v, leitura in itertools.product(visoes, leituras):
         t0 = time.perf_counter()
         cart = preparacao.preparar(base, conj, cfg.cnpj_banco, cfg.segmento, cfg.data_base, cfg.horizonte_anos, mc, v, escala, curva, ettj)
-        r = simulacao.simular(cart, cen, conj, mc, cfg.evolucao_carteira == "constante", cfg.semente)
-        dist = perdas.distribuicao(r, cfg.semente)
+        constante = cfg.evolucao_carteira == "constante"
+        inc = inclinacao.escolher(cart, conj, mc, constante, cfg.semente, leitura, cfg.horizonte_anos) if mc.inclinacao and cenario not in simulacao.ICAAP else None
+        cen = simulacao.gerar_cenarios(conj, mc, cfg.horizonte_anos, cfg.semente, cenario, ngfs, leitura=leitura, inclinacao=inc)
+        r = simulacao.simular(cart, cen, conj, mc, constante, cfg.semente)
+        dist = perdas.distribuicao(r)
         seg = time.perf_counter() - t0
         nome = "_".join([cen.nome, cfg.evolucao_carteira, v] + ([mc.modo] if mc.modo != "condicional" else [])
                         + ([mc.sensibilidade] if mc.sensibilidade != "padrao" else []) + ([leitura] if leitura != "condicional" else []))
@@ -96,9 +98,10 @@ def rodar(cfg: RodadaConfig, base: pd.DataFrame, escala: pd.DataFrame | None = N
         info = {"rodada": nome, "cnpj": cfg.cnpj_banco, "banco": cfg.nome_banco, "segmento": cfg.segmento, "data_base": cfg.data_base.isoformat(),
                 "cenario": cen.nome, "leitura": leitura, "evolucao": cfg.evolucao_carteira, "visao": v, "horizonte_anos": cfg.horizonte_anos, "semente": cfg.semente,
                 "conjunto": conj.manifesto.get("versao", ""), "segundos": round(seg, 3), "operacoes": len(base), "capital": cap,
-                "provisao_inicial_modelo": float(np.mean(r.provisao_inicial)), "provisao_existente_estagios_1_2": r.provisao_banco, "estoque_inadimplido": perdas.estoque_inadimplido(r), "motor": mc.model_dump(), "resumo_carteira": relatorio.resumo_carteira(cart),
+                "provisao_inicial_modelo": float(np.average(np.broadcast_to(r.provisao_inicial, cen.n), weights=r.pesos)), "provisao_existente_estagios_1_2": r.provisao_banco, "estoque_inadimplido": perdas.estoque_inadimplido(r), "motor": mc.model_dump(), "resumo_carteira": relatorio.resumo_carteira(cart),
                 "minima_perda_default": float(r.saida[:, :, perdas.POS["min_perda"]].min()),
-                "minima_folga_piso": float(r.saida[:, :, perdas.POS["min_folga_piso"]].min()), "premissas_cenario": cen.premissas}
+                "minima_folga_piso": float(r.saida[:, :, perdas.POS["min_folga_piso"]].min()), "premissas_cenario": cen.premissas,
+                "inclinacao": None if inc is None else inc.diagnostico.to_dict("records"), "amostra_efetiva": None if inc is None else float(1 / np.mean(r.pesos ** 2) * cen.n)}
         (pasta / f"rodada_{nome}.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
         cart.ops.to_parquet(pasta / f"carteira_{v}.parquet", index=False)
         partes.append(m)

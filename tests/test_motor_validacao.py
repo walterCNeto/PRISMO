@@ -7,7 +7,7 @@ import pytest
 
 from prismo.calibragem import conjunto
 from prismo.coleta.comum import DIR_PUBLICOS, RAIZ
-from prismo.motor import perdas, preparacao, simulacao, validacao as V
+from prismo.motor import inclinacao, perdas, preparacao, simulacao, validacao as V
 from prismo.motor.config import MotorConfig
 
 DB, CNPJ = date(2026, 9, 30), "37395399"
@@ -22,11 +22,13 @@ def conj():
 
 @pytest.fixture(scope="module")
 def montar(conj):
-    b = pd.read_csv(BASE, dtype={"cnpj_raiz": str, "cnae": str}).sample(5000, random_state=1).reset_index(drop=True)
+    toda = pd.read_csv(BASE, dtype={"cnpj_raiz": str, "cnae": str})
+    amostra = toda.sample(5000, random_state=1).reset_index(drop=True)
     e = pd.read_csv(BASE.with_name(BASE.stem + "_escala_rating.csv"))
     curva, ettj = pd.read_parquet(DIR_PUBLICOS / "spreads" / "curva.parquet"), pd.read_parquet(DIR_PUBLICOS / "anbima" / "ettj_vertices.parquet")
 
-    def f(n, anos, visao="mercado", cenario=None, **k):
+    def f(n, anos, visao="mercado", cenario=None, inteira=False, **k):
+        b = toda if inteira else amostra
         mc = MotorConfig(cenarios=n, **k)
         ng = pd.read_parquet(DIR_PUBLICOS / "climatico" / "choques_secao.parquet") if cenario else None
         return preparacao.preparar(b, conj, CNPJ, "S5", DB, anos, mc, visao, e, curva, ettj), simulacao.gerar_cenarios(conj, mc, anos, 42, cenario, ng), conj, mc
@@ -55,7 +57,7 @@ def test_cobertura_sinais_e_reprodutibilidade(montar):
     assert np.array_equal(cen.Y, montar(512, 5)[1].Y)
     t, r = V.cobertura_pd(cart, a)
     assert r["ok"], t[~t.coberta].to_string()
-    d = perdas.distribuicao(a, 42)
+    d = perdas.distribuicao(a)
     assert V.sinais(a, d, cart)["ok"]
     assert (d.groupby("cenario").default.diff().dropna() >= 0).all()
     # carteira constante: saldo vivo igual ao saldo inicial dos estágios 1 e 2; runoff só cai
@@ -91,3 +93,20 @@ def test_leitura_incondicional_parte_do_estado_sorteado(montar, conj):
     assert np.ndim(x.provisao_inicial) == 0 and y.provisao_inicial.shape == (512,) and y.provisao_inicial.std() > 0
     z = np.log(b).mean(axis=1)                                      # provisão de partida segue a PD do estado sorteado
     assert np.corrcoef(z, y.provisao_inicial)[0, 1] > .5
+
+
+@pytest.mark.parametrize("leitura", ["condicional", "incondicional"])
+def test_inclinacao_reduz_o_erro_do_var(montar, conj, leitura):
+    """Aceite da 4c, na base inteira: erro-padrão do VaR de 99,9% pelo menos pela metade, com a mesma perda esperada; pesos limitados pela parcela sem inclinação.
+    Em carteira pequena o ganho é menor (razão de 0,6 a 0,8 com 5.000 operações): a parte de cada nome não é inclinada."""
+    cart, _, _, mc = montar(2000, 1, inteira=True)
+    inc = inclinacao.escolher(cart, conj, mc, True, 42, leitura, 1)
+    r = {}
+    for nome, i in (("simples", None), ("inclinada", inc)):
+        d = perdas.distribuicao(simulacao.simular(cart, simulacao.gerar_cenarios(conj, mc, 1, 43, leitura=leitura, inclinacao=i), conj, mc, True, 43))
+        x, w, k = d.economica.to_numpy(), d.peso.to_numpy(), d.estrato.to_numpy()
+        r[nome] = perdas.medidas(x, .999, w) | perdas.erros(x, .999, w, k)
+        assert w.mean() == pytest.approx(1) and w.max() < 1.2 / mc.parcela_neutra
+    a, b = r["simples"], r["inclinada"]
+    assert b["ep_var"] < a["ep_var"] / 2, (a, b)
+    assert abs(a["perda_esperada"] - b["perda_esperada"]) < 4 * np.hypot(a["ep_perda_esperada"], b["ep_perda_esperada"])
