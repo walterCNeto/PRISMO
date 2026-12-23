@@ -62,36 +62,45 @@ def normal_da_sela(t, m, k, k1, k2):
     r = math.copysign(math.sqrt(max(2 * (t * k1 - k), 0.0)), t)
     v = t * math.sqrt(k2)
     cauda = cdf(-abs(r)) + math.exp(-0.5 * r * r) / math.sqrt(2 * math.pi) * (1 / v - 1 / r) * (1 if t > 0 else -1)
+    cauda = min(max(cauda, 1e-300), 1 - 1e-16)
     return -ppf(cauda) if t > 0 else ppf(cauda)
 
 
 @nb.njit(**OPC)
 def choque_sela(p, x, n, e):
     """Desvio padronizado (L - média)/desvio da soma de n perdas independentes no quantil Φ(e). Resolve a fórmula de Lugannani-Rice em t por Newton; perto da média, onde
-    ela é uma razão 0/0, usa a expansão de Cornish-Fisher. Altera x, que passa a unidades de desvio-padrão."""
+    ela é uma razão 0/0, usa a expansão de Cornish-Fisher. A perda não passa de zero para baixo: com menos de um default esperado, o quantil baixo é a perda
+    nula, em que a fórmula não tem solução. Altera x, que passa a unidades de desvio-padrão."""
     v = 0.0
     for i in range(n):
         v += p[i] * (1 - p[i]) * x[i] * x[i]
     if v <= 0:
         return e
-    s, m, c3 = 1 / math.sqrt(v), 0.0, 0.0
+    s, m, c3, xm = 1 / math.sqrt(v), 0.0, 0.0, 0.0
     for i in range(n):
         x[i] *= s
         m += p[i] * x[i]
+        xm = max(xm, x[i])
         c3 += p[i] * (1 - p[i]) * (1 - 2 * p[i]) * x[i] ** 3
     y = e + (e * e - 1) * c3 / 6                              # Cornish-Fisher
+    if y * (e - c3 / 6) <= 0:                                 # e = c3/6 na média: com assimetria forte a expansão não é monótona e troca o lado da raiz
+        y = e - c3 / 6
     if abs(y) < 0.05:
         return y
+    lim = 500 / xm                                            # exp(t·x) sem estouro
     t = y / (1 + max(c3 * y, -0.5) / 2)
     for _ in range(12):
+        t = min(max(t, -lim), lim)
         k, k1, k2 = _cumulantes(p, x, n, t)
+        if k2 < 1e-10:
+            return max(k1 - m, -m)
         z = normal_da_sela(t, m, k, k1, k2)
         d = e - z
         if abs(d) < 3e-3:
-            return k1 - m + d * math.sqrt(k2)
+            return max(k1 - m + d * math.sqrt(k2), -m)
         novo = t + min(max(d / math.sqrt(k2), -1.0), 1.0)
         t = novo if novo * y > 0 else t / 2                    # a raiz fica do lado de y
-    return y
+    return max(y, -m)
 
 
 @nb.njit(**OPC)

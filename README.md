@@ -132,6 +132,7 @@ Outras opções de `rodar`: `--cnpj` (troca o banco do config; nome e segmento v
 | `inclinacao.py` | amostragem por importância: direção, intensidade e pesos |
 | `estudos.py` | efeito dos grupos econômicos sobre o VaR (`--sementes`) e erro-padrão com e sem inclinação (`--precisao`) |
 | `../benchmarks/asrf.py` | capital por Basileia e pelo Vasicek com a correlação do filme, contra o motor |
+| `../benchmarks/creditlens.py` | reprodução do CreditLens gaussiano de dois níveis pelo núcleo do PRISMO |
 | `../benchmarks/backtest_dre.py` | perda contábil esperada contra a despesa de provisão publicada |
 
 Saída em `saida/motor/<cnpj>_<data_base>/` (fora do repositório): `medidas_*.csv`, `distribuicao_*.parquet` (uma linha por cenário e horizonte), `carteira_*.parquet`, `rodada_*.json`, `premissas.json` e `resumo.md`. As premissas estão em `prismo/motor/relatorio.py` e os parâmetros em `prismo/motor/config.py` (bloco `motor` do config).
@@ -156,6 +157,12 @@ O modo exato sorteia cada operação. O condicional soma os valores esperados da
 python -m prismo.benchmarks.asrf --config config/exemplo.yaml --base <arquivo> --cnpj <raiz>
 python -m prismo.motor.estudos --config config/exemplo.yaml --base <arquivo> --cnpj <raiz> [--sementes 42 43 44] [--precisao]
 python -m prismo.benchmarks.backtest_dre --config config/exemplo.yaml --base <arquivo> --cnpj <raiz>   # depois da coleta `dre`
+```
+
+**Reprodução do CreditLens.** `creditlens.py` lê um clone do repositório `walterCNeto/creditlens` (somente leitura; por padrão `../CreditLens/CreditLens`, ou `--creditlens` / `PRISMO_CREDITLENS_DIR`) e roda a mesma carteira nos dois motores: um período, sem macro nem regimes, LGD e EAD fixas e as correlações de ativo da calibragem do CreditLens. Critério: perda esperada a menos de 0,5% e VaR de 99% e 99,9% dentro do intervalo de 95% do Monte Carlo. As diferenças de definição estão em `DIFERENCAS`; a única com efeito visível é o ES do CreditLens, que não inclui a maior perda da amostra (de 0,3% a 0,7% no ES de 99,9% com 60.000 cenários).
+
+```
+python -m prismo.benchmarks.creditlens --config config/exemplo.yaml --base <arquivo> --cnpj <raiz> [--so sintetica|base]
 ```
 
 ## Coleta de mercado
