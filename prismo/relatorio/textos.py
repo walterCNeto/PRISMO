@@ -96,19 +96,38 @@ def achados(b: Banco) -> str:
     e = e[e.perda == "economica"]
     pessoa = e[e.recorte == "tipo_pessoa"].sort_values("pct_es", ascending=False).iloc[0]
     mod = e[e.recorte == "modalidade"].sort_values("pct_es", ascending=False).iloc[0]
-    t = _tornado(b).set_index("premissa").dif_capital_pct
-    basileia, amostra = t["Correlação de PF pelo varejo de Basileia"], t["Correlação residual da 4a (residual_amostra)"]
     itens = [
         f"\\textbf{{Origem do capital.}} {nomes[o.index[0]].capitalize()} respondem por {pct(o.iloc[0])} do capital econômico de um ano e {nomes[o.index[1]]} por {pct(o.iloc[1])}. "
         f"Desligar o macro e os regimes altera o capital em {pct(f['Macro e regimes'])}.",
         f"\\textbf{{Concentração da cauda.}} {'Pessoas físicas' if pessoa.categoria == 'PF' else 'Pessoas jurídicas'} concentram {pct(pessoa.pct_es)} do ES de 99,9\\% com {pct(pessoa.pct_saldo)} do saldo. "
         f"A modalidade de maior contribuição é {esc(rotulos.categoria('modalidade', mod.categoria))}, com {pct(mod.pct_es)} do ES e {pct(mod.pct_saldo)} do saldo.",
-        f"\\textbf{{Risco de modelo.}} A correlação de PF pelo varejo de Basileia altera o capital em {pct(basileia)} e a correlação residual medida na amostra, em {pct(amostra)}."]
+        f"\\textbf{{Risco de modelo.}} {_risco_de_modelo(_tornado(b))}"]
     return "\n".join([r"\begin{itemize}", *[r"\item " + i for i in itens], r"\end{itemize}"])
 
 
 def _minuscula(s: str) -> str:
     return s if s[:3] in ("LGD", "CCF", "PD ") else s[0].lower() + s[1:]
+
+
+def _nome(x: pd.Series) -> str:
+    return _minuscula(rotulos.premissa(x.premissa, x.valor))
+
+
+def _de_correlacao(t: pd.DataFrame) -> pd.Series:
+    return t.premissa.str.startswith("Correlação") & ~t.premissa.str.contains("intragrupo")
+
+
+def _risco_de_modelo(t: pd.DataFrame) -> str:
+    """O que domina o risco de modelo e as duas maiores variações do capital, pelo ranking de `_tornado`."""
+    corr = _de_correlacao(t)
+    a, b = t.iloc[0], t.iloc[1]
+    if not corr.iloc[0]:
+        abre = f"A premissa que domina o risco de modelo é {_nome(a)}. "
+    elif corr.iloc[1]:
+        abre = "As premissas de correlação dominam o risco de modelo. "
+    else:
+        abre = f"As premissas de correlação estão entre as que mais pesam no risco de modelo, com {int(corr.iloc[:4].sum())} das quatro primeiras posições. "
+    return abre + f"As duas maiores variações do capital vêm de {_nome(a)} ({pct(a.dif_capital_pct)}) e de {_nome(b)} ({pct(b.dif_capital_pct)})."
 
 
 # ------------------------------------------------------------------ resultados
@@ -290,16 +309,11 @@ def visoes(b: Banco) -> str:
 
 def sensibilidades(b: Banco) -> str:
     t = _tornado(b)
-    corr = t.premissa.str.startswith("Correlação") & ~t.premissa.str.contains("intragrupo")
-    a, bb = t.iloc[0], t.iloc[1]
+    corr = _de_correlacao(t)
     outro = t[~corr].iloc[0]
-    n = int(corr.iloc[:4].sum())
-    abre = ("As premissas de correlação dominam o risco de modelo. " if corr.iloc[0] and corr.iloc[1] else
-            f"As premissas de correlação estão entre as que mais pesam no risco de modelo, com {n} das quatro primeiras posições. ")
     c = t[corr]
-    return (abre + f"As duas maiores variações vêm de {_minuscula(rotulos.premissa(a.premissa, a.valor))} ({pct(a.dif_capital_pct)}) e de {_minuscula(rotulos.premissa(bb.premissa, bb.valor))} "
-            f"({pct(bb.dif_capital_pct)}). Entre as premissas de correlação, o intervalo vai de {pct(c.dif_capital_pct.min())} a {pct(c.dif_capital_pct.max())}. Fora delas, a maior variação é de "
-            f"{pct(outro.dif_capital_pct)}, em {_minuscula(rotulos.premissa(outro.premissa, outro.valor))}. A correlação residual não é observável em dados públicos com a precisão que o quantil de 99,9\\% "
+    return (f"{_risco_de_modelo(t)} Entre as premissas de correlação, o intervalo vai de {pct(c.dif_capital_pct.min())} a {pct(c.dif_capital_pct.max())}. Fora delas, a maior variação é de "
+            f"{pct(outro.dif_capital_pct)}, em {_nome(outro)}. A correlação residual não é observável em dados públicos com a precisão que o quantil de 99,9\\% "
             "exige, e por isso o capital deve ser lido junto com essa faixa. Cada premissa varia sozinha, e as correlações residuais não são recalibradas a cada variação.")
 
 
