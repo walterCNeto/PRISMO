@@ -5,8 +5,8 @@ import re
 from pathlib import Path
 
 from prismo.coleta.comum import RAIZ
-from prismo.relatorio import figuras, latex, rotulos, textos
-from prismo.relatorio.dados import Banco, Calibragem, ler_json
+from prismo.relatorio import figuras, latex, textos
+from prismo.relatorio.dados import Banco, Calibragem, ler_json, lgd_por_garantia
 from prismo.relatorio.formato import esc, figura, inteiro, num, tabela
 
 FONTES = RAIZ / "docs" / "metodologia"
@@ -39,16 +39,7 @@ def marcas(cal: Calibragem, todos: list[Banco]) -> dict[str, str]:
     corr = tabela(["Pessoa", "Filme", "IC inf.", "IC sup.", "Implícita no motor", "Células no IC", "Agregada", "Agregada, filme"],
                   [[x.tipo_pessoa, num(x.rho_total), num(x.ic_inf), num(x.ic_sup), num(x.implicita_depois), num(x.celulas_dentro_depois), num(x.agregada_depois), num(x.agregada_filme)]
                    for x in ci.itertuples()], "Correlação implícita no primeiro ano contra o filme", "lrrrrrrr")
-    lg = cal["lgd"]
-    lg = lg.drop_duplicates(["tipo_garantia", "segmento"] if "segmento" in lg else ["tipo_garantia"])
-    linhas, vistos = [], set()
-    for x in lg.to_dict("records"):
-        sem = x["tipo_garantia"] == "SEM_GARANTIA"
-        nome = rotulos.GARANTIAS.get(x["tipo_garantia"], x["tipo_garantia"]) + (f", {x['segmento']}" if sem else "")
-        if nome in vistos:
-            continue
-        vistos.add(nome)
-        linhas.append([nome, x["carteira_352"], num(100 * x["piso_mes_0"]), num(100 * x["lgd_base"]), num(100 * x["lgd_crise"]), num(100 * x["lgd_icaap"])])
+    linhas = [[nome, x["carteira_352"], num(100 * x["piso_mes_0"]), num(100 * x["lgd_base"]), num(100 * x["lgd_crise"]), num(100 * x["lgd_icaap"])] for nome, x in lgd_por_garantia(cal)]
     lgd = tabela(["Garantia", "Carteira", "Piso no 91\\textordmasculine{} dia", "Base", "Crise", "ICAAP estresse"], linhas, "LGD por tipo de garantia, em \\%", "llrrrr")
     cc = cal["ccf"]
     ccf = tabela(["Produto", "Estágio 1", "Estágio 1, PD 5$\\times$", "Estágio 2", "Estágio 3"],

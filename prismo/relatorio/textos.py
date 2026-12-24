@@ -201,7 +201,7 @@ def _serie(valores, casas_pct: bool = True) -> tuple[str, str, int, int]:
 
 
 def narrativa(b: Banco, anos: int, k: int) -> str:
-    """Parágrafo do k-ésimo cenário de maior peso no ES."""
+    """Parágrafo do k-ésimo cenário de maior peso no ES. O relatório narra três; o app, qualquer um dos gravados."""
     c = b.cauda
     c = c[(c.tipo == "economica") & (c.horizonte_anos == anos)]
     s = c[c.cenario == f"E{k}"].sort_values("ano")
@@ -210,7 +210,9 @@ def narrativa(b: Banco, anos: int, k: int) -> str:
     cabeca = f"\\textbf{{Cenário {k} de {anos} ano{'s' if anos > 1 else ''}.}} "
     perda = [f"Com perda de {reais(r.perda)}, {vezes(r.perda, pe)} vezes a esperada, este é o cenário de maior peso no ES.",
              f"O segundo cenário em peso produz {reais(r.perda)} de perda, ou {vezes(r.perda, pe)} vezes a perda esperada.",
-             f"No terceiro, a carteira perde {reais(r.perda)}, um múltiplo de {vezes(r.perda, pe)} sobre o valor esperado."][k - 1]
+             f"No terceiro, a carteira perde {reais(r.perda)}, um múltiplo de {vezes(r.perda, pe)} sobre o valor esperado."][k - 1] if k <= 3 else (
+                 f"O cenário na posição {k} de peso produz {reais(r.perda)} de perda, ou {vezes(r.perda, pe)} vezes a perda esperada.")
+    modelo = (k - 1) % 3
     perda += f" A probabilidade de uma perda igual ou maior é de {pct(r.prob_excedencia_pct)}."
     if anos == 1:
         corpo = [(f"O regime predominante é {'o normal' if r.regime == 'normal' else 'o de ' + r.regime}, {com_crise(r.meses_em_crise)}. O desemprego médio fica em {pct(r.desemprego)}, a atividade varia {pct(r.atividade)}, "
@@ -221,7 +223,7 @@ def narrativa(b: Banco, anos: int, k: int) -> str:
                   f"O choque setorial soma {num(r.fator_PF)} desvios-padrão nas famílias e {num(r.fator_PJ)} nas empresas."),
                  (f"Os fatores setoriais, de {num(r.fator_PF)} (pessoa física) e {num(r.fator_PJ)} (pessoa jurídica) desvios-padrão, acompanham um ano de {um_regime(r.regime)}, "
                   f"{com_crise(r.meses_em_crise)}. Selic real de {pct(r.selic_real)}, desemprego de {pct(r.desemprego)}, atividade de {pct(r.atividade)}, "
-                  f"câmbio de {pct(r.cambio)}, imóveis de {pct(r.imoveis)} e spread de {num(r.spread)} pontos percentuais completam o quadro.")][k - 1]
+                  f"câmbio de {pct(r.cambio)}, imóveis de {pct(r.imoveis)} e spread de {num(r.spread)} pontos percentuais completam o quadro.")][modelo]
         return cabeca + perda + " " + corpo
     regs = lista([f"{x.regime} no {ORDINAL[x.ano]} ano" for x in s.itertuples()])
     d0, d1, _, dx = _serie(s.desemprego)
@@ -252,7 +254,7 @@ def narrativa(b: Banco, anos: int, k: int) -> str:
          f"A Selic real média é de {pct(s.selic_real.mean())}, com máximo de {pct(s.selic_real.max())} {ano(jx)}.",
          f"O câmbio acumula variações anuais entre {pct(s.cambio.min())} e {pct(s.cambio.max())}, os imóveis reais entre {pct(s.imoveis.min())} e {pct(s.imoveis.max())} "
          f"e o spread fica entre {num(s.spread.min())} e {num(s.spread.max())} pontos percentuais.",
-         ((f"Há {meses(total)} em crise" if total else "Não há meses em crise") + f", e os fatores setoriais têm média de {num(fpf.mean())} (pessoa física) e {num(fpj.mean())} (pessoa jurídica).")]][k - 1]
+         ((f"Há {meses(total)} em crise" if total else "Não há meses em crise") + f", e os fatores setoriais têm média de {num(fpf.mean())} (pessoa física) e {num(fpj.mean())} (pessoa jurídica).")]][modelo]
     return cabeca + perda + " " + " ".join(frases)
 
 

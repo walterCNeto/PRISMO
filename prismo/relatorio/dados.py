@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 
 from prismo.coleta.comum import DIR_PUBLICOS, RAIZ
-from prismo.relatorio import insumos
+from prismo.relatorio import insumos, rotulos
 
 RODADAS = {("constante", "condicional"): "estocastico_constante_mercado", ("constante", "incondicional"): "estocastico_constante_mercado_incondicional",
            ("runoff", "condicional"): "estocastico_runoff_mercado", ("runoff", "incondicional"): "estocastico_runoff_mercado_incondicional"}
@@ -113,6 +113,67 @@ class Banco:
     @property
     def insumos(self) -> Path:
         return insumos.pasta_insumos(self.cnpj, self.data_base)
+
+
+# ------------------------------------------------------------------ agregações que o relatório e o app mostram
+def secoes(o: pd.DataFrame) -> pd.Series:
+    """Seção CNAE de cada operação da carteira, com as pessoas físicas em uma categoria própria."""
+    return o.setor.where(o.tipo_pessoa == "PJ", "PF").astype(str).str.replace("PJ|", "", regex=False)
+
+
+def composicao(o: pd.DataFrame, chave: pd.Series, ordenar_por_chave: bool = False) -> pd.DataFrame:
+    """Saldo, operações e provisão por categoria, em ordem de saldo."""
+    g = o.groupby(chave).agg(saldo=("saldo", "sum"), n=("saldo", "size"), prov=("provisao", "sum")).sort_values("saldo", ascending=False)
+    return g.sort_index() if ordenar_por_chave else g
+
+
+def concentracao(o: pd.DataFrame) -> list[tuple[str, float]]:
+    """Participação no saldo, em %, dos maiores grupos econômicos."""
+    total = o.saldo.sum()
+    grupos = o.groupby("grupo_economico").saldo.sum().sort_values(ascending=False)
+    pj = o[o.tipo_pessoa == "PJ"].groupby("grupo_economico").saldo.sum().sort_values(ascending=False)
+    return [("10 maiores grupos", 100 * grupos.head(10).sum() / total), ("50 maiores grupos", 100 * grupos.head(50).sum() / total),
+            ("100 maiores grupos", 100 * grupos.head(100).sum() / total), ("20 maiores grupos PJ, na carteira PJ", 100 * pj.head(20).sum() / pj.sum())]
+
+
+def fator_banco(cal: Calibragem, cnpj: str) -> pd.DataFrame:
+    fb = cal["fator_banco"]
+    return fb[fb.cnpj.astype(str).str.zfill(8) == cnpj].sort_values("saldo", ascending=False)
+
+
+def maiores_contribuintes(b: Banco, perda: str = "economica") -> tuple[pd.DataFrame, pd.Series]:
+    """Devedores do recorte por grupo, em ordem de contribuição ao ES, e a linha com os demais."""
+    e = b.csv("euler_1a")
+    g = e[(e.perda == perda) & (e.recorte == "grupo")]
+    resto = g.categoria.str.startswith("Demais")
+    return g[~resto].sort_values("contribuicao_es", ascending=False), g[resto].iloc[0]
+
+
+def lgd_por_garantia(cal: Calibragem) -> list[tuple[str, dict]]:
+    """Uma linha por garantia, com o segmento separado só na operação sem garantia."""
+    lg = cal["lgd"]
+    lg = lg.drop_duplicates(["tipo_garantia", "segmento"] if "segmento" in lg else ["tipo_garantia"])
+    linhas, vistos = [], set()
+    for x in lg.to_dict("records"):
+        sem = x["tipo_garantia"] == "SEM_GARANTIA"
+        nome = rotulos.GARANTIAS.get(x["tipo_garantia"], x["tipo_garantia"]) + (f", {x['segmento']}" if sem else "")
+        if nome not in vistos:
+            vistos.add(nome)
+            linhas.append((nome, x))
+    return linhas
+
+
+def reproducao_creditlens(b: Banco, todos: list[Banco]) -> tuple[Banco | None, list[tuple[str, str, pd.DataFrame]]]:
+    """A instituição que tem a reprodução gravada (de preferência a própria) e as medidas comparadas por carteira e modo."""
+    dono = next((x for x in [b, *todos] if x.tem("creditlens_base.csv")), None)
+    if dono is None:
+        return None, []
+    grupos = []
+    for arq in ("creditlens_sintetica", "creditlens_base"):
+        t = dono.csv(arq)
+        for (cart, modo), g in t[t.medida.isin(list(rotulos.MEDIDA_CREDITLENS))].groupby(["carteira", "modo_prismo"], sort=False):
+            grupos.append((cart.capitalize() if cart.startswith("sint") else "Base hipotética", modo, g))
+    return dono, grupos
 
 
 def bancos(data_base: str, cnpjs: list[str] | None = None, anonimo: bool = True) -> list[Banco]:

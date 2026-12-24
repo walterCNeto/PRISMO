@@ -21,6 +21,8 @@ dependencies = [
     "requests",
     "numba",
 ]
+[project.optional-dependencies]
+app = ["streamlit>=1.50", "plotly"]
 
 [tool.setuptools.packages.find]
 include = ["prismo*"]

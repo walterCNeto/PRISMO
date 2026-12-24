@@ -34,6 +34,9 @@ _PREMISSAS = {
     "Multiplicador do estágio 2": "Multiplicador de PD no estágio 2",
 }
 DESCARTADA = "Correlação residual pela cobertura"
+NOTA_DESCARTADA = ("inflava a correlação residual pela cobertura do teste condicional. Ela nasceu de uma leitura errada do sinal desse teste, em que os satélites superestimaram a PD em 2015-16, "
+                   "e não entra na análise.")
+MEDIDA_CREDITLENS = {"perda esperada": "Perda esperada", "VaR 0.99": "VaR 99%", "VaR 0.999": "VaR 99,9%"}
 _VALORES = {"nivel": "componente principal em nível", "d12": "variações em 12 meses", "d12_spread": "variações e spread", "3var": "três variáveis",
             "todas_d12": "todas, em variação", "todas_nivel": "todas, em nível"}
 

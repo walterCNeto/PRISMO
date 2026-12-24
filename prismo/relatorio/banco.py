@@ -8,7 +8,8 @@ import numpy as np
 import pandas as pd
 
 from prismo.relatorio import figuras, formato, latex, premissas, rotulos, textos
-from prismo.relatorio.dados import RODADAS, Banco, Calibragem
+from prismo.relatorio.dados import (RODADAS, Banco, Calibragem, composicao, concentracao, fator_banco, maiores_contribuintes, reproducao_creditlens,
+                                    secoes)
 from prismo.relatorio.formato import esc, figura, inteiro, mi, nota_unidade, num, pct, tabela
 
 TITULO_RODADA = {("constante", "condicional"): "Carteira constante, leitura condicional", ("constante", "incondicional"): "Carteira constante, leitura incondicional",
@@ -61,9 +62,7 @@ def sumario(b: Banco) -> str:
 
 # ------------------------------------------------------------------ 2. carteira
 def _composicao(o: pd.DataFrame, chave: pd.Series, titulo: str, rotulo, legenda: str, ordenar_por_chave: bool = False) -> str:
-    g = o.groupby(chave).agg(saldo=("saldo", "sum"), n=("saldo", "size"), prov=("provisao", "sum")).sort_values("saldo", ascending=False)
-    if ordenar_por_chave:
-        g = g.sort_index()
+    g = composicao(o, chave, ordenar_por_chave)
     total = o.saldo.sum()
     linhas = [[esc(rotulo(k)), mi(r.saldo), num(100 * r.saldo / total), inteiro(r.n), num(100 * r.prov / r.saldo)] for k, r in g.iterrows()]
     linhas.append(["Total", mi(total), num(100.0), inteiro(len(o)), num(100 * o.provisao.sum() / total)])
@@ -73,11 +72,8 @@ def _composicao(o: pd.DataFrame, chave: pd.Series, titulo: str, rotulo, legenda:
 def carteira(b: Banco, cal: Calibragem) -> str:
     o, p = b.carteira, b.perfil
     total = o.saldo.sum()
-    secao = o.setor.where(o.tipo_pessoa == "PJ", "PF").astype(str).str.replace("PJ|", "", regex=False)
-    grupos = o.groupby("grupo_economico").saldo.sum().sort_values(ascending=False)
-    pj = o[o.tipo_pessoa == "PJ"].groupby("grupo_economico").saldo.sum().sort_values(ascending=False)
-    conc = [["10 maiores grupos", num(100 * grupos.head(10).sum() / total)], ["50 maiores grupos", num(100 * grupos.head(50).sum() / total)],
-            ["100 maiores grupos", num(100 * grupos.head(100).sum() / total)], ["20 maiores grupos PJ, na carteira PJ", num(100 * pj.head(20).sum() / pj.sum())]]
+    secao = secoes(o)
+    conc = [[nome, num(v)] for nome, v in concentracao(o)]
     mod = o.groupby("modalidade").saldo.sum() / total
     pub = p["modalidade"]
     comp = [[esc(rotulos.categoria("modalidade", k)), num(100 * pub[k]), num(100 * mod.get(k, 0.0))] for k in sorted(pub, key=pub.get, reverse=True)]
@@ -86,8 +82,7 @@ def carteira(b: Banco, cal: Calibragem) -> str:
                 "provisao_total": "Provisão", "tipo_garantia": "Garantia", "estagio": "Estágio"}
     proc = [[nomes_ab.get(k, k), esc(_virgula(v).replace("AA–H", "AA--H"))] for k, v in p["procedencia"].items()]
     cc = [[nomes_ab.get(r.abertura, esc(r.abertura)), _data(str(r.data_base)), mi(r.soma_original), mi(r.total_referencia), num(r.diferenca_pct)] for r in b.conciliacao.itertuples()]
-    fb = cal["fator_banco"]
-    fb = fb[fb.cnpj.astype(str).str.zfill(8) == b.cnpj].sort_values("saldo", ascending=False)
+    fb = fator_banco(cal, b.cnpj)
     fat = [[esc(rotulos.categoria("modalidade", r.modalidade)), num(r.fator), num(r.ic_inf), num(r.ic_sup), num(r.fator_media)] for r in fb.itertuples()]
     info = b.principal["resumo_carteira"]
     texto = (f"A carteira é uma base hipotética de {inteiro(len(o))} operações gerada a partir do perfil público da instituição na data-base. Saldo total, composição por tipo de pessoa, modalidade, "
@@ -170,16 +165,8 @@ def _euler(b: Banco, perda: str) -> str:
 
 
 def cauda(b: Banco, pasta_fig: str) -> str:
-    e = b.csv("euler_1a")
-    g = e[(e.perda == "economica") & (e.recorte == "grupo")].copy()
-    g = pd.concat([g[g.categoria.str.startswith("Demais")], g[~g.categoria.str.startswith("Demais")].sort_values("contribuicao_es", ascending=False)])
-    gl, i = [], 0
-    for r in g.itertuples():
-        if r.categoria.startswith("Demais"):
-            continue
-        i += 1
-        gl.append([f"Devedor {i:02d}", inteiro(r.operacoes), mi(r.saldo), mi(r.contribuicao_es), num(r.pct_es), mi(r.capital_alocado), num(r.pct_capital)])
-    resto = g[g.categoria.str.startswith("Demais")].iloc[0]
+    g, resto = maiores_contribuintes(b)
+    gl = [[f"Devedor {i:02d}", inteiro(r.operacoes), mi(r.saldo), mi(r.contribuicao_es), num(r.pct_es), mi(r.capital_alocado), num(r.pct_capital)] for i, r in enumerate(g.itertuples(), 1)]
     gl.append(["Demais, com as reposições", inteiro(resto.operacoes), mi(resto.saldo), mi(resto.contribuicao_es), num(resto.pct_es), mi(resto.capital_alocado), num(resto.pct_capital)])
     f = b.csv("fontes_1a")
     fontes = []
@@ -268,26 +255,21 @@ def sensibilidades(b: Banco, pasta_fig: str) -> str:
         textos.sensibilidades(b),
         figura(f"{pasta_fig}/tornado.pdf", "Quinze maiores sensibilidades do capital econômico de um ano"),
         tabela(["Premissa", "Capital", "Variação", "Erro-padrão", "Variação, \\%"], linhas, "Sensibilidades do capital econômico de 99,9\\%, um ano",
-               r">{\raggedright\arraybackslash}p{7.4cm}rrrr", nota=nota_unidade() + " O erro-padrão é o da diferença pareada. A variante descartada, na última linha, inflava a correlação residual pela cobertura do teste condicional. "
-               "Ela nasceu de uma leitura errada do sinal desse teste, em que os satélites superestimaram a PD em 2015-16, e não entra na análise.", longa=True,
+               r">{\raggedright\arraybackslash}p{7.4cm}rrrr", nota=nota_unidade() + " O erro-padrão é o da diferença pareada. A variante descartada, na última linha, " + rotulos.NOTA_DESCARTADA, longa=True,
                separadores={len(linhas) - 1})])
 
 
 # ------------------------------------------------------------------ 9. validação
 def _creditlens(b: Banco, todos: list[Banco]) -> str:
-    dono = next((x for x in [b, *todos] if x.tem("creditlens_base.csv")), None)
+    dono, grupos = reproducao_creditlens(b, todos)
     if dono is None:
         return "A reprodução do CreditLens não foi rodada para esta data-base."
     linhas, sep = [], set()
     onde = "da própria instituição" if dono.cnpj == b.cnpj else f"da {dono.nome}"
-    for arq in ("creditlens_sintetica", "creditlens_base"):
-        t = dono.csv(arq)
-        for (cart, modo), g in t[t.medida.isin(["perda esperada", "VaR 0.99", "VaR 0.999"])].groupby(["carteira", "modo_prismo"], sort=False):
-            sep.add(len(linhas))
-            nome = cart.capitalize() if cart.startswith("sint") else "Base hipotética"
-            for r in g.itertuples():
-                med = {"perda esperada": "Perda esperada", "VaR 0.99": "VaR 99\\%", "VaR 0.999": "VaR 99,9\\%"}[r.medida]
-                linhas.append([nome, modo, med] + ([] if formato.normalizado() else [mi(r.creditlens), mi(r.prismo)]) + [num(100 * r.diferenca)])
+    for nome, modo, g in grupos:
+        sep.add(len(linhas))
+        for r in g.itertuples():
+            linhas.append([nome, modo, esc(rotulos.MEDIDA_CREDITLENS[r.medida])] + ([] if formato.normalizado() else [mi(r.creditlens), mi(r.prismo)]) + [num(100 * r.diferenca)])
     texto = ("Em modo degenerado, com um período, sem macro nem regimes, LGD e exposição fixas e as correlações de ativo do próprio CreditLens, o núcleo do PRISMO reproduz um modelo gaussiano de dois "
              f"níveis desenvolvido de forma independente. O teste usa duas carteiras sintéticas e a base hipotética {onde}.")
     n = formato.normalizado()

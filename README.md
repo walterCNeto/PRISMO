@@ -10,6 +10,7 @@ Motor de VaR de crédito (PF e PJ, horizonte de 1 a 5 anos) calibrado apenas com
 
 ```
 prismo/{config,base,coleta,calibragem,motor,benchmarks,relatorio}/   pacote Python
+app/                         app Streamlit de visualização
 prismo/base/layout.yaml      fonte única do layout da base interna
 config/                      YAMLs de rodada (exemplo.yaml)
 docs/layout.md               dicionário do layout (gerado)
@@ -188,6 +189,17 @@ Gera em `saida/relatorio/` um PDF por instituição com rodada gravada na data-b
 Com `--normalizar`, os valores em reais viram índice com a carteira doméstica = 100 (% da exposição), sem PR, e saem só os relatórios por instituição (`*_normalizado.pdf`).
 
 A anonimização (padrão) troca o nome pelo segmento. Os valores em reais e em % do patrimônio de referência continuam no PDF e permitem identificar a instituição.
+
+## App
+
+Visualização interativa das saídas já gravadas. O app só lê `saida/motor/`, `saida/calibragem/`, `saida/relatorio/` e os perfis públicos, sem rodar motor nem calibragem.
+
+```bash
+pip install -e ".[app]"
+streamlit run app/prismo_app.py
+```
+
+A barra lateral escolhe a instituição (sempre anônima), carteira, leitura, horizonte, perda e nível. Com **Normalizar** ligado (padrão), os valores aparecem em % da exposição, sem reais e sem PR. A distribuição do ICAAP estresse, o leque das trajetórias e os PDFs vêm do relatório (seção Relatório), que precisa ter sido gerado antes.
 
 ## Coleta de mercado
 

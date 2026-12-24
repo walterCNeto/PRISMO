@@ -120,13 +120,15 @@ def euler(b: Banco, arq: Path) -> None:
         _salvar(fig, arq)
 
 
+# fontes que somam até o capital sem o fator da instituição, com o nome curto do eixo
+FONTES_CASCATA = {"Macro e regimes": "Macro e\nregimes", "Fatores setoriais": "Fatores\nsetoriais", "Grupos econômicos": "Grupos", "LGD estocástica": "LGD", "CCF dinâmico": "CCF",
+                  "Migração (só econômica)": "Migração", "Risco de cada nome e interação entre as fontes": "Nomes e\ninteração"}
+
+
 def cascata(b: Banco, arq: Path) -> None:
     """Capital econômico de 1 ano por fonte; o fator da instituição entra à parte, como ajuste de nível."""
     f = b.csv("fontes_1a")
     f = f[f.perda == "economica"].set_index("fonte").efeito * formato.valor(1)
-    partes = ["Macro e regimes", "Fatores setoriais", "Grupos econômicos", "LGD estocástica", "CCF dinâmico", "Migração (só econômica)",
-              "Risco de cada nome e interação entre as fontes"]
-    nomes = ["Macro e\nregimes", "Fatores\nsetoriais", "Grupos", "LGD", "CCF", "Migração", "Nomes e\ninteração"]
     total, fator = f["Capital completo"], f["Fator do banco"]
     with plt.rc_context(ESTILO):
         fig, ax = plt.subplots(figsize=(LARGURA, 3.4))
@@ -136,7 +138,7 @@ def cascata(b: Banco, arq: Path) -> None:
         def barra(i, ini, val, cor):
             ax.bar(i, val, bottom=ini, color=cor, edgecolor=PRETO, lw=0.5, width=0.7)
             ax.annotate(br(val), (i, max(ini, ini + val)), xytext=(0, 2), textcoords="offset points", ha="center", va="bottom", fontsize=6)
-        for p, n in zip(partes, nomes):
+        for p, n in FONTES_CASCATA.items():
             barra(i, base, f[p], CLARO)
             base += f[p]
             alto = max(alto, base)
