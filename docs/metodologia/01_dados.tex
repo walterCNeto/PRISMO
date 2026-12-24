@@ -1,0 +1,31 @@
+\section{Dados e fontes}
+
+O PRISMO usa somente dados públicos. A calibragem é comum a todas as instituições e a carteira de cada uma é uma base hipotética construída a partir do seu perfil publicado. O quadro abaixo resume as fontes.
+
+\begin{table}[H]
+\centering
+\caption{Fontes de dados}
+{\footnotesize
+\begin{tabular}{p{4.2cm}p{10.6cm}}
+\toprule
+Fonte & Uso \\
+\midrule
+IF.data (BCB) & Perfil de cada instituição, com carteira por tipo de pessoa, modalidade, porte, seção CNAE, região, prazo, indexador, nível de risco, provisão e capital. \\
+SCR.data (BCB) & Taxas de inadimplência por célula ao longo do tempo, estágio 2 por atraso e repartições que o IF.data não traz. \\
+SGS (BCB) & Séries macroeconômicas, spreads por modalidade e índice de valor de imóveis. \\
+Focus (BCB) & Medianas de IPCA, Selic, câmbio e PIB que ancoram a trajetória média. \\
+CVM & Cadastro de companhias, inclusive canceladas, composição do capital e eventos de default. \\
+B3 e ANBIMA & Preços de ações, estrutura a termo e debêntures. \\
+EDF de companhias listadas & Probabilidade de default de mercado por modelo estrutural, usada no nível das PD de pessoa jurídica e na escala. \\
+Normas & Res. CMN 4.966, Res. BCB 352 e Res. BCB 229. \\
+\bottomrule
+\end{tabular}\par}
+\end{table}
+
+\subsection{Perímetro e tratamento}
+
+O perímetro é a carteira doméstica. O IF.data não publica os estágios da Res. CMN 4.966, e a distribuição por nível de risco de AA a H só existe até dezembro de 2024. O estágio 3 é aproximado pelos ativos problemáticos sobre a carteira doméstica. O estágio 2 é o vencido acima de 15 dias que excede a inadimplência arrastada, medido no SCR.data por segmento e tipo de cliente, e funciona como um piso por atraso. O IF.data também não informa garantia nem concentração, que são imputadas pelo gerador da base.
+
+\subsection{Carteira hipotética}
+
+O gerador sorteia operações que reproduzem, dentro de tolerâncias, o saldo total, as participações por modalidade, porte, seção, região e prazo, a concentração do segmento e os estágios aproximados. Cada operação recebe garantia conforme a modalidade, um cliente e um grupo econômico, e é enquadrada nas carteiras C1 a C5 da Res. BCB 352, com os pisos de provisão do art. 76 e, nos segmentos S4 e S5, do art. 78. As bases são hipotéticas e não representam carteira de instituição alguma.

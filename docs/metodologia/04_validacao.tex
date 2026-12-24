@@ -1,0 +1,31 @@
+\section{Validação}
+
+\subsection{Testes do núcleo}
+
+Para cada base, o motor confere a perda esperada exata contra a analítica, o caso de um fator com macro fixo contra a fórmula de Vasicek, a cobertura da PD das células, a reprodutibilidade pela semente, os limites de perda e provisão e o modo condicional contra o exato, que sorteia cada operação.
+
+\subsection{Reprodução de um motor independente}
+
+Em modo degenerado, com um período, sem macro nem regimes, LGD e exposição fixas, o núcleo reproduz um modelo gaussiano de dois níveis desenvolvido à parte. A tabela traz as carteiras sintéticas.
+
+<<tab_creditlens>>
+
+\subsection{Backtest contra a despesa de provisão}
+
+O motor é refeito em cada data-base desde 2014 com a carteira da época, e a perda contábil esperada de um ano é comparada com a despesa de provisão publicada nos quatro trimestres seguintes. Os parâmetros são os da data-base final, o que limita o alcance do teste. Os resultados são específicos de cada instituição e constam dos respectivos relatórios.
+
+\subsection{EDF fora da amostra}
+
+A EDF é testada com os eventos de default fora da estimação do mapa entre distância ao default e frequência. A amostra estrita tem poucos eventos e o poder do teste é baixo.
+
+<<tab_edf>>
+
+\subsection{Teste condicional dos satélites}
+
+Os satélites são reestimados até o fim de 2014 e de 2019 e projetam os dois anos seguintes com o macro realizado. Em 2015-16 superestimam a PD, sobretudo na pessoa jurídica, e a sensibilidade de elasticidade encolhida mede o efeito.
+
+<<tab_teste>>
+
+\subsection{Correlação implícita e precisão}
+
+A correlação implícita na taxa de default simulada deve ficar no intervalo da estimada no filme, no primeiro ano e no acumulado até cinco anos. A precisão da cauda é medida pelo erro-padrão do VaR com reamostragem dos cenários e pelo desvio entre sementes, com e sem inclinação.

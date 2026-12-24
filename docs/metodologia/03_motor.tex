@@ -1,0 +1,39 @@
+\section{Motor}
+
+O motor simula a carteira mês a mês por um a cinco anos em cenários de regimes, macroeconomia, fatores residuais e defaults. O resultado é a distribuição da perda econômica e da perda contábil, da qual saem perda esperada, VaR, ES e capital, este igual ao VaR menos a perda esperada.
+
+\subsection{PD condicional}
+
+Em cada cenário, o satélite dá a PD anual média da célula dada a trajetória macro, $\overline{PD}_{c,t}$, e o fator residual do setor desloca essa PD na escala do probit,
+\[
+PD_{c,t}(Z) = \Phi\!\left(\frac{\Phi^{-1}(\overline{PD}_{c,t}) - \sqrt{\rho_c}\,Z_{s,t}}{\sqrt{1-\rho_c}}\right),
+\]
+com valores negativos de $Z$ indicando piora. A taxa de default mensal é constante dentro do ano. Operações do mesmo grupo econômico têm latentes correlacionadas, na lógica de um modelo de cópula, e o default de uma leva as demais do cliente a estágio 3.
+
+\subsection{Migração}
+
+As operações sobreviventes migram entre os vinte níveis por uma matriz estimada no painel de EDF, condicionada ao fator setorial e à variação da PD macro do ano, no esquema de limiares de Gupton, Finger e Bhatia (1997). A matriz é deslocada para preservar a PD esperada de cada nível de partida.
+
+\subsection{Perda econômica}
+
+A perda econômica soma as perdas de default descontadas, a variação de valor dos sobreviventes pela migração e a perda do estoque em estágio 3 líquida da provisão existente, contra o valor contábil líquido na data-base. O preço dos sobreviventes desconta os fluxos remanescentes pela curva prefixada mais o spread do nível. A perda não desconta margem financeira. Quando a provisão do estoque excede a perda estimada dele, a perda esperada pode ser negativa.
+
+\subsection{Perda contábil}
+
+A perda contábil soma a variação da provisão dos estágios 1 e 2, os defaults e o complemento do estoque, e se divide em despesa de provisão e baixas a prejuízo. A provisão segue a Res. CMN 4.966, com o piso de perda incorrida da Res. BCB 352 por meses de atraso.
+
+\subsection{Duas leituras e duas carteiras}
+
+A leitura condicional parte do estado da economia na data-base e das expectativas do Focus. A incondicional sorteia o estado inicial da distribuição estacionária, sem âncora, e remarca a PD e a provisão de partida ao estado sorteado. A correlação residual é recalibrada para que a total não mude. Cada leitura é calculada com carteira constante, em que as operações são repostas, e em runoff.
+
+\subsection{Amostragem por importância e ponto de sela}
+
+O quantil de 99,9\% depende de poucos cenários numa simulação simples. Os choques macro e os fatores setoriais são inclinados na direção da cauda, com a intensidade que leva a perda média ao VaR de um piloto, e um quarto dos cenários fica sem inclinação. Cada cenário recebe o peso de verossimilhança, como em Glasserman e Li (2005). No modo condicional, as maiores exposições e os grupos são sorteados e a parte granular é representada pelo quantil da soma de perdas independentes, obtido pela aproximação de ponto de sela de Lugannani e Rice (1980). Com menos de um default esperado o quantil baixo é a perda nula, e perto de poucos defaults a aproximação perde precisão.
+
+\subsection{Decomposição da cauda}
+
+A contribuição de Euler de cada parcela ao ES de 99,9\% é a média da sua perda nos cenários em que a carteira supera o VaR, na linha da alocação de capital de Gordy (2003) e da literatura de CreditRisk+ (CSFB, 1997). O capital por fonte de risco é a diferença entre o capital completo e o capital com a fonte desligada.
+
+\subsection{Cenários e réguas}
+
+Os cenários ICAAP base e estresse impõem uma trajetória macro única. Os quatro cenários do NGFS somam choques por seção CNAE às trajetórias estocásticas. A régua ASRF aplica a fórmula de Basileia III com a PD, a LGD e o prazo da própria carteira, e o Vasicek-filme troca a correlação regulatória pela estimada nas séries.

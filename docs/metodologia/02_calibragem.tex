@@ -1,0 +1,67 @@
+\section{Calibragem}
+
+A calibragem produz um conjunto versionado de parâmetros, cada um com erro-padrão ou intervalo. Na data-base de <<data_base>> são <<n_parametros>> parâmetros. A semente é fixa e o conjunto é reprodutível a partir do cache de dados.
+
+\subsection{Probabilidade de default por célula}
+
+As células cruzam, na pessoa física, a modalidade e, na pessoa jurídica, a seção CNAE e o porte, com agrupamento das células pequenas. São <<n_celulas>> células. O SCR.data informa o estoque de operações inadimplidas sobre a carteira, e não o fluxo de novos defaults. Em regime estacionário o estoque é o fluxo vezes o tempo médio de permanência, de modo que
+\[
+PD_{12m} = \text{taxa de estoque} \times \frac{12}{\text{permanência em meses}} .
+\]
+A permanência é premissa, de 9 meses na pessoa física e 12 na jurídica. A Res. CMN 4.966 alterou o nível das taxas de estoque em janeiro de 2025. Nas células em que a quebra é significativa, o salto local de três meses é descontado, e a piora gradual posterior permanece na série como risco de crédito.
+
+\subsection{PD de mercado e ancoragem}
+
+Para as companhias listadas, a distância ao default de um modelo estrutural é convertida em frequência esperada de default, a EDF. Na pessoa jurídica o nível da célula é ancorado na EDF pela razão entre a média da mediana da EDF e a média da taxa de estoque nas datas comuns. A taxa de estoque dá a dinâmica e a EDF dá o nível. Seções sem companhias suficientes recebem o fator agregado, encolhido em logaritmo.
+
+\subsection{Escala de vinte níveis}
+
+A escala P01 a P20, mais o nível de default, ordena todas as operações. Os níveis usam a mediana da EDF, encolhida para uma curva log-linear quando há poucas observações, com piso de 0,030\%. A PD de cada operação é a da célula, ordenada dentro dela pela escala.
+
+<<tab_escala>>
+
+\subsection{Estágios}
+
+A PD por estágio parte da PD média da célula. O estágio 2 recebe três vezes essa PD nas leituras de escala, com faixa de 2 a 5, sem dado público de migração entre estágios. No motor, a PD da operação em estágio 2 na data-base é a da célula, e o multiplicador fica como sensibilidade. O estágio 3 é default.
+
+\subsection{Fator específico da instituição}
+
+A razão entre o atraso acima de 15 dias da instituição e o do sistema, por modalidade, é ponderada com decaimento exponencial de meia-vida de quatro trimestres e encolhida para um. O fator multiplica a PD de mercado da célula. A média simples desde 2014 é a sensibilidade.
+
+\subsection{Modelos satélite}
+
+O logit da PD mensal de cada célula é explicado por variáveis macroeconômicas defasadas de zero a doze meses, com no máximo quatro variáveis escolhidas pelo critério de informação bayesiano e sinais econômicos impostos. O modelo é aceito quando todas as variáveis têm sinal e estatística t suficientes e o erro fora da amostra, com o macro realizado, é menor que o da média histórica. A célula sem modelo aceito herda as inclinações do agregado do mesmo tipo de pessoa. São <<n_proprios>> células com modelo próprio. A PD do satélite é a média condicional ao macro.
+
+\subsection{Regimes orientados a crédito}
+
+O índice de estresse é a soma das séries macroeconômicas ponderadas pelo efeito de cada uma sobre a PD agregada. Um modelo de Markov com troca de regimes sobre o índice define expansão, normal e crise, na linha de Hamilton (1989). O número de regimes é o de menor critério de informação entre os que cumprem um critério econômico de aceite, que exige PD agregada mais alta, desemprego e spread em alta, atividade em queda e a inclusão da recessão de 2015-16. Cada regime tem um vetor autorregressivo próprio, encolhido para o agrupado, e a trajetória média é ancorada nas medianas do Focus.
+
+<<tab_regimes>>
+
+<<tab_transicao>>
+
+<<fig_regimes>>
+
+A recessão de 2015-16 é identificada como crise. Os episódios de 2008-09 e 2020 não são, porque os estímulos seguraram a inadimplência.
+
+\subsection{Correlações}
+
+A correlação de ativos total de cada célula é estimada na série histórica de inadimplência pelo ajuste de Vasicek, chamado aqui de filme. O motor já gera correlação pela trajetória macro, e o fator residual cobre apenas a diferença. Sua correlação é calibrada dentro do próprio motor para que a correlação implícita na taxa de default simulada no primeiro ano iguale a do filme. Nas pessoas jurídicas grandes há um piso dado pela correlação dos retornos de ativo das listadas. O fator residual segue um processo autorregressivo anual e a correlação entre setores é a das taxas observadas.
+
+<<tab_correlacao>>
+
+\subsection{Perda dado o default}
+
+Não há dado público de recuperação por operação. A LGD é construída por tipo de garantia a partir de desconto de venda, custos, prazo de recuperação e depreciação, com o valor da garantia deflacionado e descontado pela Selic real da trajetória mais um prêmio. A LGD na recessão soma venda forçada no regime de crise e congestionamento da cobrança quando a PD agregada sobe. Nas recuperações que dependem de crédito, a LGD responde à PD pela relação de Frye e Jacobs, derivada da linha de Frye (2000).
+
+<<tab_lgd>>
+
+\subsection{Fator de conversão de crédito}
+
+A exposição no default é o saldo mais o CCF vezes o limite não utilizado. A âncora de cada produto vem do art. 21 da Res. BCB 229, e o CCF cresce com o estágio e com a piora da PD até um máximo no default,
+\[
+CCF = c_0 + (c_{max} - c_0)\,\bigl[1 - (1 - w_s)\,e^{-\kappa \max(\ln(PD_t/PD_0),\,0)}\bigr] .
+\]
+A forma, o máximo, a sensibilidade e o peso do estágio 2 são premissas.
+
+<<tab_ccf>>
