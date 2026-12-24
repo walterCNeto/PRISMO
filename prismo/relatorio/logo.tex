@@ -1,0 +1,8 @@
+% Símbolo do PRISMO em preto: um feixe entra no prisma e sai como um leque de linhas.
+\begin{tikzpicture}[line cap=round, line join=round]
+  \draw[line width=1.6pt] (0,0) -- (3,0) -- (1.5,2.598) -- cycle;
+  \draw[line width=1.6pt] (-1.9,0.55) -- (0.62,1.07);
+  \draw[line width=0.5pt] (0.62,1.07) -- (2.33,1.16);
+  \foreach \y/\w in {2.10/1.5pt, 1.62/1.2pt, 1.14/0.9pt, 0.66/0.7pt, 0.18/0.5pt}
+    \draw[line width=\w] (2.33,1.16) -- (4.9,\y);
+\end{tikzpicture}
