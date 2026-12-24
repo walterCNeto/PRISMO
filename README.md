@@ -180,10 +180,12 @@ python -m prismo.motor.tornado --config config/exemplo.yaml --base <arquivo> --c
 ## Relatório
 
 ```
-python -m prismo.relatorio gerar --config config/exemplo.yaml [--no-anonimizar] [--cnpj <raiz> ...]
+python -m prismo.relatorio gerar --config config/exemplo.yaml [--no-anonimizar] [--normalizar] [--cnpj <raiz> ...]
 ```
 
 Gera em `saida/relatorio/` um PDF por instituição com rodada gravada na data-base e o volume de metodologia (textos em `docs/metodologia/`). Precisa de LaTeX (pdflatex). Só lê as saídas do motor e da calibragem. A distribuição do ICAAP estresse e as trajetórias macro mensais, que o motor não grava, são reconstruídas em `saida/relatorio/insumos/` chamando o motor com a mesma semente, e conferidas contra `cenarios.csv` e `cauda_*.csv` (cerca de 6 minutos por instituição, uma vez).
+
+Com `--normalizar`, os valores em reais viram índice com a carteira doméstica = 100 (% da exposição), sem PR, e saem só os relatórios por instituição (`*_normalizado.pdf`).
 
 A anonimização (padrão) troca o nome pelo segmento. Os valores em reais e em % do patrimônio de referência continuam no PDF e permitem identificar a instituição.
 

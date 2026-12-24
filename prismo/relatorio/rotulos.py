@@ -19,7 +19,7 @@ CENARIOS = {"estocastico": "Estocástico", "icaap_base": "ICAAP base", "icaap_es
 
 _PREMISSAS = {
     "Correlação residual da 4a (residual_amostra)": "Correlação residual medida dentro da amostra",
-    "Correlação residual pela cobertura": "Correlação residual inflada pela cobertura condicional",
+    "Correlação residual pela cobertura": "Variante descartada",
     "Correlação entre setores só pelos resíduos": "Correlação entre setores só pelos resíduos",
     "Correlação de PF pelo varejo de Basileia": "Correlação de PF pelo varejo de Basileia",
     "Fator do banco pela média desde 2014": "Fator da instituição pela média desde 2014",
@@ -33,6 +33,7 @@ _PREMISSAS = {
     "Índice de estresse": "Índice de estresse",
     "Multiplicador do estágio 2": "Multiplicador de PD no estágio 2",
 }
+DESCARTADA = "Correlação residual pela cobertura"
 _VALORES = {"nivel": "componente principal em nível", "d12": "variações em 12 meses", "d12_spread": "variações e spread", "3var": "três variáveis",
             "todas_d12": "todas, em variação", "todas_nivel": "todas, em nível"}
 

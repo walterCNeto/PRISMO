@@ -38,11 +38,11 @@ PREAMBULO = r"""\documentclass[11pt,a4paper]{%(classe)s}
 """
 
 
-def capa(titulo: str, subtitulo: str, data_base: str, aviso: str | None) -> str:
+def capa(titulo: str, subtitulo: str, data_base: str, aviso: str | None, linha: str | None = None) -> str:
     bloco = r"\vspace{1.2cm}\fbox{\parbox{0.82\textwidth}{\centering\itshape " + esc(aviso) + r"}}\par" if aviso else ""
     return "\n".join([r"\begin{titlepage}", r"\centering", r"\vspace*{2.5cm}", r"\input{logo.tex}\par", r"\vspace{1.2cm}", r"{\fontsize{34}{40}\selectfont PRISMO\par}",
                       r"\vspace{0.3cm}", r"{\small Public-data Risk Integrated Scenario MOdel\par}", r"\vspace{1.6cm}", r"{\LARGE\bfseries " + esc(titulo) + r"\par}",
-                      r"\vspace{0.5cm}", r"{\large " + esc(subtitulo) + r"\par}", bloco, r"\vfill", r"{\large Data-base " + esc(data_base) + r"\par}", r"\end{titlepage}"])
+                      r"\vspace{0.5cm}", r"{\large " + esc(subtitulo) + r"\par}", r"\vspace{0.3cm}{\large\itshape " + esc(linha) + r"\par}" if linha else "", bloco, r"\vfill", r"{\large Data-base " + esc(data_base) + r"\par}", r"\end{titlepage}"])
 
 
 def documento(classe: str, titulo: str, cabeca: str, corpo: str) -> str:

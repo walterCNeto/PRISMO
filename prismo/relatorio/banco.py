@@ -7,11 +7,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from prismo.relatorio import figuras, latex, premissas, rotulos, textos
+from prismo.relatorio import figuras, formato, latex, premissas, rotulos, textos
 from prismo.relatorio.dados import RODADAS, Banco, Calibragem
-from prismo.relatorio.formato import esc, figura, inteiro, mi, num, pct, tabela
+from prismo.relatorio.formato import esc, figura, inteiro, mi, nota_unidade, num, pct, tabela
 
-NOTA_RS = "Valores em R\\$ milhões."
 TITULO_RODADA = {("constante", "condicional"): "Carteira constante, leitura condicional", ("constante", "incondicional"): "Carteira constante, leitura incondicional",
                  ("runoff", "condicional"): "Carteira em runoff, leitura condicional", ("runoff", "incondicional"): "Carteira em runoff, leitura incondicional"}
 
@@ -32,17 +31,19 @@ def _quadro_sumario(b: Banco) -> str:
     colunas = [(1, "condicional"), (1, "incondicional"), (h, "condicional"), (h, "incondicional")]
     linhas = []
     for perda in ("economica", "contabil"):
-        linhas.append([r"\multicolumn{9}{l}{\itshape Perda " + rotulos.PERDA[perda].lower() + "}"])
+        linhas.append([r"\multicolumn{%d}{l}{\itshape Perda " % (5 if formato.normalizado() else 9) + rotulos.PERDA[perda].lower() + "}"])
         for nome, k in (("Perda esperada", "perda_esperada"), ("VaR 99,9\\%", "var"), ("ES 99,9\\%", "es"), ("Capital 99,9\\%", "capital")):
             linha = [nome]
             for anos, leitura in colunas:
                 m = b.m(anos, perda, leitura=leitura)
-                linha += [mi(m[k]), num(m[f"{k}_pct_pr"])]
+                linha += [mi(m[k])] if formato.normalizado() else [mi(m[k]), num(m[f"{k}_pct_pr"])]
             linhas.append(linha)
-    cab = [""] + [rf"\multicolumn{{2}}{{c}}{{{a} ano{'s' if a > 1 else ''}, {'cond.' if l == 'condicional' else 'incond.'}}}" for a, l in colunas]
-    sub = [r"\midrule"] and ["Medida"] + ["R\\$ mi", "\\% PR"] * 4
-    t = tabela(cab, [sub] + linhas, "Medidas de risco a 99,9\\%, carteira constante, visão de mercado", "l" + "r" * 8, tamanho="scriptsize", sep="3pt", separadores={1, 2, 7},
-               nota=f"Perdas acumuladas no horizonte, sem margem financeira. PR é o patrimônio de referência publicado na data-base, de R\\$ {mi(b.pr)} milhões.")
+    n = 1 if formato.normalizado() else 2
+    cab = [""] + [rf"\multicolumn{{{n}}}{{c}}{{{a} ano{'s' if a > 1 else ''}, {'cond.' if l == 'condicional' else 'incond.'}}}" for a, l in colunas]
+    sub = ["Medida"] + (["\\% exp."] if n == 1 else ["R\\$ mi", "\\% PR"]) * 4
+    nota = "Perdas acumuladas no horizonte, sem margem financeira. "
+    nota += nota_unidade() if formato.normalizado() else f"PR é o patrimônio de referência publicado na data-base, de R\\$ {mi(b.pr)} milhões."
+    t = tabela(cab, [sub] + linhas, "Medidas de risco a 99,9\\%, carteira constante, visão de mercado", "l" + "r" * (4 * n), tamanho="scriptsize", sep="3pt", separadores={1, 2, 7}, nota=nota)
     return t
 
 
@@ -59,12 +60,14 @@ def sumario(b: Banco) -> str:
 
 
 # ------------------------------------------------------------------ 2. carteira
-def _composicao(o: pd.DataFrame, chave: pd.Series, titulo: str, rotulo, legenda: str) -> str:
+def _composicao(o: pd.DataFrame, chave: pd.Series, titulo: str, rotulo, legenda: str, ordenar_por_chave: bool = False) -> str:
     g = o.groupby(chave).agg(saldo=("saldo", "sum"), n=("saldo", "size"), prov=("provisao", "sum")).sort_values("saldo", ascending=False)
+    if ordenar_por_chave:
+        g = g.sort_index()
     total = o.saldo.sum()
     linhas = [[esc(rotulo(k)), mi(r.saldo), num(100 * r.saldo / total), inteiro(r.n), num(100 * r.prov / r.saldo)] for k, r in g.iterrows()]
     linhas.append(["Total", mi(total), num(100.0), inteiro(len(o)), num(100 * o.provisao.sum() / total)])
-    return tabela([titulo, "Saldo", "\\% do saldo", "Operações", "Provisão, \\%"], linhas, legenda, separadores={len(linhas) - 1}, nota="Saldo em R\\$ milhões.", longa=len(linhas) > 30)
+    return tabela([titulo, "Saldo", "\\% do saldo", "Operações", "Provisão, \\%"], linhas, legenda, separadores={len(linhas) - 1}, nota=nota_unidade(), longa=len(linhas) > 30)
 
 
 def carteira(b: Banco, cal: Calibragem) -> str:
@@ -103,7 +106,7 @@ def carteira(b: Banco, cal: Calibragem) -> str:
         _composicao(o, o.tipo_pessoa, "Tipo de pessoa", rotulos.PESSOA.get, "Composição por tipo de pessoa"),
         _composicao(o, o.modalidade, "Modalidade", lambda k: rotulos.categoria("modalidade", k), "Composição por modalidade"),
         _composicao(o, secao, "Seção CNAE", lambda k: rotulos.categoria("secao_cnae", k), "Composição por seção CNAE"),
-        _composicao(o, o.estagio, "Estágio", lambda k: f"Estágio {k}", "Composição por estágio"),
+        _composicao(o, o.estagio, "Estágio", lambda k: f"Estágio {k}", "Composição por estágio", ordenar_por_chave=True),
         _composicao(o, o.tipo_garantia, "Garantia", lambda k: rotulos.GARANTIAS.get(k, k), "Composição por garantia"),
         tabela(["Grupos econômicos", "\\% do saldo"], conc, "Concentração"),
         r"\subsection{Aberturas imputadas}", "\\begin{itemize}\n" + "\n".join(imput) + "\n\\end{itemize}",
@@ -112,7 +115,7 @@ def carteira(b: Banco, cal: Calibragem) -> str:
         "A primeira tabela compara a participação das modalidades no perfil publicado com a da base gerada. A segunda compara a soma de cada abertura publicada com o total de referência, "
         "e as diferenças são redistribuídas proporcionalmente antes da geração.",
         tabela(["Modalidade", "IF.data, \\%", "Base hipotética, \\%"], comp, "Participação das modalidades"),
-        tabela(["Abertura", "Data-base", "Soma publicada", "Referência", "Diferença, \\%"], cc, "Conciliação das aberturas", nota=NOTA_RS),
+        tabela(["Abertura", "Data-base", "Soma publicada", "Referência", "Diferença, \\%"], cc, "Conciliação das aberturas", nota=nota_unidade()),
         r"\subsection{Fator específico da instituição}",
         "O fator multiplica a PD de mercado de cada célula pela razão histórica entre o atraso da instituição e o do sistema na modalidade, com decaimento exponencial e encolhimento para um.",
         tabela(["Modalidade", "Fator", "IC 95\\% inf.", "IC 95\\% sup.", "Média desde 2014"], fat, "Fator da instituição por modalidade")])
@@ -127,7 +130,7 @@ def _tabelas_rodada(b: Banco, chave: tuple[str, str]) -> str:
     for suf, nome in (("", "perda acumulada"), ("_anual", "perda anualizada")):
         linhas = [[inteiro(r.horizonte_anos), rotulos.PERDA[r.perda], num(100 * r.nivel) + "\\%", mi(getattr(r, "perda_esperada" + suf)), mi(getattr(r, "var" + suf)), mi(getattr(r, "es" + suf)),
                    mi(getattr(r, "capital" + suf))] for r in x.itertuples()]
-        out.append(tabela(["Anos", "Perda", "Nível", "Esperada", "VaR", "ES", "Capital"], linhas, f"{TITULO_RODADA[chave]}, {nome}", "rllrrrr", nota=NOTA_RS,
+        out.append(tabela(["Anos", "Perda", "Nível", "Esperada", "VaR", "ES", "Capital"], linhas, f"{TITULO_RODADA[chave]}, {nome}", "rllrrrr", nota=nota_unidade(),
                           separadores={4}))
     return "\n".join(out)
 
@@ -145,7 +148,7 @@ def resultados(b: Banco) -> str:
         *[_tabelas_rodada(b, k) for k in RODADAS],
         r"\subsection{Estoque inadimplido na data-base}", textos.estoque(b),
         tabela(["Rodada", "Saldo", "Provisão", "Perda estimada", "Diferença", "Provisão 1 e 2"], est, "Estoque em estágio 3 na data-base",
-               r">{\raggedright\arraybackslash}p{5.2cm}rrrrr", nota=NOTA_RS + " A diferença é a perda econômica estimada menos a provisão existente.")])
+               r">{\raggedright\arraybackslash}p{5.2cm}rrrrr", nota=nota_unidade() + " A diferença é a perda econômica estimada menos a provisão existente.")])
 
 
 # ------------------------------------------------------------------ 4. cauda
@@ -160,7 +163,8 @@ def _euler(b: Banco, perda: str) -> str:
         sep.add(len(linhas))
         linhas.append([r"\multicolumn{7}{l}{\itshape " + titulo + "}"])
         linhas += [[esc(rotulos.categoria(rec, r.categoria)), num(r.pct_saldo), mi(r.perda_esperada), mi(r.contribuicao_es), num(r.pct_es), mi(r.capital_alocado), num(r.pct_capital)] for r in g.itertuples()]
-    nota = NOTA_RS + " Nas seções CNAE aparecem as de contribuição de ao menos meio por cento do ES, em módulo. As reposições da carteira constante têm linha própria no recorte por estágio."
+    nota = nota_unidade() + " Nas seções CNAE aparecem as de contribuição de ao menos meio por cento do ES, em módulo. As reposições da carteira constante têm linha própria no recorte por estágio. "
+    nota += "Na perda econômica, as contribuições negativas vêm do excesso de provisão do estágio 3, abatido da perda."
     return tabela(["Categoria", "\\% saldo", "Esperada", "Contrib. ES", "\\% ES", "Capital aloc.", "\\% capital"], linhas,
                   f"Contribuições de Euler ao ES de 99,9\\%, um ano, perda {rotulos.PERDA[perda].lower()}", r">{\raggedright\arraybackslash}p{5.4cm}rrrrrr", nota=nota, longa=True, separadores=sep, sep="3.5pt")
 
@@ -191,16 +195,17 @@ def cauda(b: Banco, pasta_fig: str) -> str:
         "As contribuições de Euler medem a perda média de cada parcela da carteira nos cenários além do VaR de 99,9\\%, e a sua soma é o ES. O capital alocado reparte o capital na proporção da "
         "contribuição ao ES que excede a perda esperada. Esta seção e a decomposição por fonte usam 4.000 cenários de um ano, de modo que o capital total difere do da rodada principal pela amostragem.",
         textos.cauda_um_e_cinco(b),
+        textos.reposicoes(b),
         figura(f"{pasta_fig}/euler.pdf", "Decomposição do ES de 99,9\\% por tipo de pessoa e por seção CNAE, um ano, perda econômica", largura=r"0.95\textwidth"),
         _euler(b, "economica"), _euler(b, "contabil"),
         tabela(["Devedor", "Operações", "Saldo", "Contrib. ES", "\\% ES", "Capital aloc.", "\\% capital"], gl, "Vinte maiores contribuintes da cauda, um ano, perda econômica",
-               separadores={len(gl) - 1}, nota=NOTA_RS + " Os devedores são hipotéticos e aparecem numerados pela ordem de contribuição."),
+               separadores={len(gl) - 1}, nota=nota_unidade() + " Os devedores são hipotéticos e aparecem numerados pela ordem de contribuição."),
         r"\subsection{Decomposição por fonte de risco}",
         "Cada fonte é desligada uma por vez e o efeito é a diferença entre o capital completo e o capital sem ela. As fontes interagem, e a parcela que não se reparte, junto com o risco de cada "
         "nome, sai em linha própria. O fator da instituição é um ajuste de nível sobre a PD de todas as células e aparece à parte na figura.",
-        figura(f"{pasta_fig}/cascata.pdf", "Capital econômico de um ano por fonte de risco (R\\$ milhões)"),
+        figura(f"{pasta_fig}/cascata.pdf", f"Capital econômico de um ano por fonte de risco ({formato.rotulo_tex()})"),
         tabela(["Fonte", "Capital sem a fonte", "Efeito", "Erro-padrão", "\\% do capital"], fontes, "Capital de 99,9\\% por fonte de risco, um ano", r">{\raggedright\arraybackslash}p{6cm}rrrr",
-               separadores=sep, nota=NOTA_RS)])
+               separadores=sep, nota=nota_unidade())])
 
 
 # ------------------------------------------------------------------ 5. cenários narrados
@@ -213,7 +218,7 @@ def narrados(b: Banco, pasta_fig: str) -> str:
         out += [rf"\subsection{{Horizonte de {anos} ano{'s' if anos > 1 else ''}}}",
                 figura(f"{pasta_fig}/leque_{anos}.pdf", f"Leque das trajetórias macro em {12 * anos} meses, mediana e faixas de 50\\% e 90\\%, com os dez cenários de maior peso no ES",
                        largura=r"0.94\textwidth")]
-        out += [textos.narrativa(b, anos, k) for k in (1, 2, 3)]
+        out += [textos.narrativa(b, anos, k) for k in (1, 2, 3)] + [textos.narrativa_crise(b, anos)]
     return "\n\n".join(out)
 
 
@@ -237,7 +242,7 @@ def deterministicos(b: Banco, pasta_fig: str) -> str:
         "Nas figuras, a densidade estocástica é a da rodada principal e a área sombreada marca as perdas além do seu VaR.",
         textos.cenarios(b), *figs,
         tabela(["Cenário", "Anos", "Perda", "Esperada", "VaR 99,9\\%", "Capital", "VaR/est.", "Capital/est.", "Percentil"], linhas, "Cenários determinísticos contra o estocástico, carteira constante",
-               "lrlrrrrrr", nota=NOTA_RS + " O percentil é o da perda esperada do cenário na distribuição estocástica.", tamanho="scriptsize", separadores=sep, sep="3pt")])
+               "lrlrrrrrr", nota=nota_unidade() + " O percentil é o da perda esperada do cenário na distribuição estocástica.", tamanho="scriptsize", separadores=sep, sep="3pt")])
 
 
 def visao(b: Banco) -> str:
@@ -246,7 +251,7 @@ def visao(b: Banco) -> str:
               for r in v.sort_values(["horizonte_anos", "perda", "visao"], ascending=[True, False, False]).itertuples()]
     return "\n\n".join([r"\section{Visão interna e visão de mercado}", textos.visoes(b),
                         tabela(["Visão", "Anos", "Perda", "PD média", "Esperada", "VaR 99,9\\%", "Capital", "Capital/mercado"], linhas,
-                               "Visão de mercado e visão interna de exemplo", "lrlrrrrr", nota=NOTA_RS + " A escala interna é de exemplo.", separadores={2, 4, 6})])
+                               "Visão de mercado e visão interna de exemplo", "lrlrrrrr", nota=nota_unidade() + " A escala interna é de exemplo.", separadores={2, 4, 6})])
 
 
 # ------------------------------------------------------------------ 8. sensibilidades
@@ -254,15 +259,18 @@ def sensibilidades(b: Banco, pasta_fig: str) -> str:
     t = b.csv("tornado")
     t = t[t.perda == "economica"]
     t = t.loc[t.dif_capital.abs().sort_values(ascending=False).index]
+    t = pd.concat([t[t.premissa != rotulos.DESCARTADA], t[t.premissa == rotulos.DESCARTADA]])
     linhas = [[esc(rotulos.premissa(r.premissa, r.valor)), mi(r.capital), mi(r.dif_capital), mi(r.ep_dif_capital), num(r.dif_capital_pct)] for r in t.itertuples()]
     return "\n\n".join([
         r"\section{Sensibilidades e risco de modelo}",
         f"Cada premissa vai aos extremos da faixa registrada, uma por vez, no capital econômico de um ano da carteira constante. A bateria usa 4.000 cenários e o capital de referência é de "
-        f"R\\$ {mi(t.capital_padrao.iloc[0])} milhões.",
+        f"{formato.reais(t.capital_padrao.iloc[0])}.",
         textos.sensibilidades(b),
         figura(f"{pasta_fig}/tornado.pdf", "Quinze maiores sensibilidades do capital econômico de um ano"),
         tabela(["Premissa", "Capital", "Variação", "Erro-padrão", "Variação, \\%"], linhas, "Sensibilidades do capital econômico de 99,9\\%, um ano",
-               r">{\raggedright\arraybackslash}p{7.4cm}rrrr", nota=NOTA_RS + " O erro-padrão é o da diferença pareada.", longa=True)])
+               r">{\raggedright\arraybackslash}p{7.4cm}rrrr", nota=nota_unidade() + " O erro-padrão é o da diferença pareada. A variante descartada, na última linha, inflava a correlação residual pela cobertura do teste condicional. "
+               "Ela nasceu de uma leitura errada do sinal desse teste, em que os satélites superestimaram a PD em 2015-16, e não entra na análise.", longa=True,
+               separadores={len(linhas) - 1})])
 
 
 # ------------------------------------------------------------------ 9. validação
@@ -279,11 +287,12 @@ def _creditlens(b: Banco, todos: list[Banco]) -> str:
             nome = cart.capitalize() if cart.startswith("sint") else "Base hipotética"
             for r in g.itertuples():
                 med = {"perda esperada": "Perda esperada", "VaR 0.99": "VaR 99\\%", "VaR 0.999": "VaR 99,9\\%"}[r.medida]
-                linhas.append([nome, modo, med, mi(r.creditlens), mi(r.prismo), num(100 * r.diferenca)])
+                linhas.append([nome, modo, med] + ([] if formato.normalizado() else [mi(r.creditlens), mi(r.prismo)]) + [num(100 * r.diferenca)])
     texto = ("Em modo degenerado, com um período, sem macro nem regimes, LGD e exposição fixas e as correlações de ativo do próprio CreditLens, o núcleo do PRISMO reproduz um modelo gaussiano de dois "
              f"níveis desenvolvido de forma independente. O teste usa duas carteiras sintéticas e a base hipotética {onde}.")
-    return texto + "\n\n" + tabela(["Carteira", "Modo", "Medida", "CreditLens", "PRISMO", "Diferença, \\%"], linhas, "Reprodução do CreditLens",
-                                   r">{\raggedright\arraybackslash}p{4.2cm}llrrr", nota=NOTA_RS, longa=True, separadores=sep)
+    n = formato.normalizado()
+    return texto + "\n\n" + tabela(["Carteira", "Modo", "Medida"] + ([] if n else ["CreditLens", "PRISMO"]) + ["Diferença, \\%"], linhas, "Reprodução do CreditLens",
+                                   r">{\raggedright\arraybackslash}p{4.2cm}ll" + ("r" if n else "rrr"), nota="" if n else nota_unidade(), longa=True, separadores=sep)
 
 
 def validacao(b: Banco, cal: Calibragem, todos: list[Banco], pasta_fig: str) -> str:
@@ -316,13 +325,14 @@ def validacao(b: Banco, cal: Calibragem, todos: list[Banco], pasta_fig: str) -> 
         tabela(["Comparação", "Período", "Datas", "Motor", "Publicado", "Erro médio", "Erro abs.", "Razão", "Correl."], bt, "Backtest contra a despesa de provisão, em \\% da carteira",
                "llrrrrrrr", tamanho="scriptsize", sep="3pt", separadores={3}, nota="Comparação com os quatro trimestres seguintes ou anteriores. Erros em pontos percentuais."),
         r"\subsection{EDF fora da amostra}",
-        "A amostra estrita contém só os eventos fora da estimação do mapa entre distância ao default e EDF. Tem poucos defaults, e o poder do teste é baixo. A amostra completa mede o nível e não é "
+        "A amostra estrita contém só os eventos fora da estimação do mapa entre distância ao default e EDF. Tem poucos defaults, e o poder do teste é baixo. A amostra completa não é "
         "fora da amostra.",
+        textos.edf_nivel(vc),
         tabela(["Amostra", "Frequência", "Obs.", "Defaults", "AUC", "Acurácia", "IC inf.", "IC sup."], edf, "Discriminação da EDF no horizonte de um ano", "llrrrrrr"),
         tabela(["Amostra", "Período", "Companhias-ano", "Defaults", "PD prevista, \\%", "Observada, \\%", "p binomial"], nivel, "Nível da EDF pela escala", "llrrrrr", separadores={4}),
         r"\subsection{Teste condicional dos satélites}",
         "Os satélites são reestimados até o fim de 2014 e de 2019 e projetam, com o macro realizado, os dois anos seguintes. Em 2015-2016 superestimam a PD, e por isso a elasticidade macro "
-        "encolhida figura entre as sensibilidades.",
+        "encolhida figura entre as sensibilidades. A coluna Último valor é o erro absoluto de repetir a última PD observada no treino, o passeio aleatório.",
         tabela(["Janela", "Pessoa", "Peso", "Células", "Erro médio", "Erro abs.", "Cobertura", "Último valor"], cond, "Teste condicional, erros em pontos percentuais da PD anual", "lllrrrrr",
                separadores={4, 8}),
         r"\subsection{Correlação implícita e filme}",
@@ -330,13 +340,13 @@ def validacao(b: Banco, cal: Calibragem, todos: list[Banco], pasta_fig: str) -> 
         tabela(["Pessoa", "Filme", "IC inf.", "IC sup.", "Implícita", "Células no IC", "Agregada", "Agregada, filme"], corr, "Correlação implícita no motor contra o filme", "lrrrrrrr"),
         r"\subsection{Precisão da cauda}", textos.precisao(b),
         tabela(["Leitura", "Perda", "Método", "EP do VaR", "Desvio entre sementes", "Razão do EP"], prec, "Erro-padrão do VaR de 99,9\\% em um ano, com e sem inclinação", "lllrrr",
-               nota=NOTA_RS, tamanho="scriptsize", separadores={3, 6, 9})])
+               nota=nota_unidade(), tamanho="scriptsize", separadores={3, 6, 9})])
 
 
 # ------------------------------------------------------------------ apêndice
 def apendice(b: Banco) -> str:
     out = [r"\appendix", r"\begin{landscape}", r"\section{Tabelas completas por rodada}",
-           "Valores em R\\$ milhões. O intervalo de 95\\% e o erro-padrão do VaR vêm de reamostragem dos cenários com os pesos da amostragem por importância."]
+           nota_unidade() + " O intervalo de 95\\% e o erro-padrão do VaR vêm de reamostragem dos cenários com os pesos da amostragem por importância."]
     for k in RODADAS:
         m = b.medidas[k]
         m = m.sort_values(["perda", "nivel", "horizonte_anos"], ascending=[False, True, True])
@@ -345,9 +355,9 @@ def apendice(b: Banco) -> str:
             if i and r.horizonte_anos == 1:
                 sep.add(i)
             linhas.append([rotulos.PERDA[r.perda], num(100 * r.nivel), inteiro(r.horizonte_anos), mi(r.perda_esperada), mi(r.var), mi(r.var_ic_inf), mi(r.var_ic_sup), mi(r.ep_var), mi(r.es),
-                           mi(r.capital), mi(r.perda_esperada_anual), mi(r.var_anual), num(r.capital_pct_pr)])
-        out.append(tabela(["Perda", "Nível", "Anos", "Esperada", "VaR", "IC inf.", "IC sup.", "EP", "ES", "Capital", "Esp./ano", "VaR/ano", "Cap. \\% PR"], linhas, TITULO_RODADA[k],
-                          "lrr" + "r" * 10, tamanho="scriptsize", sep="3pt", longa=True, separadores=sep))
+                           mi(r.capital), mi(r.perda_esperada_anual), mi(r.var_anual)] + ([] if formato.normalizado() else [num(r.capital_pct_pr)]))
+        out.append(tabela(["Perda", "Nível", "Anos", "Esperada", "VaR", "IC inf.", "IC sup.", "EP", "ES", "Capital", "Esp./ano", "VaR/ano"] + ([] if formato.normalizado() else ["Cap. \\% PR"]), linhas, TITULO_RODADA[k],
+                          "lrr" + "r" * (9 if formato.normalizado() else 10), tamanho="scriptsize", sep="3pt", longa=True, separadores=sep))
         c = b.csv(f"contabil_{RODADAS[k]}")
         out.append(tabela(["Cenários", "Ano", "Despesa de provisão", "Baixas", "Perda contábil"], [[str(r.cenarios).replace("%", "\\%").capitalize(), inteiro(r.ano), mi(r.despesa_provisao), mi(r.baixas), mi(r.contabil)]
                           for r in c.itertuples()], f"{TITULO_RODADA[k]}, perda contábil por ano (fluxo)", "lrrrr", tamanho="scriptsize", separadores={b.principal['horizonte_anos']}))
@@ -357,7 +367,7 @@ def apendice(b: Banco) -> str:
 
 def montar(b: Banco, cal: Calibragem, todos: list[Banco]) -> str:
     fig = "figuras"
-    corpo = [latex.capa("Risco de crédito da carteira", b.nome if b.anonimo else f"{b.nome} (CNPJ raiz {b.cnpj})", _data(b.data_base), latex.AVISO),
+    corpo = [latex.capa("Risco de crédito da carteira", b.nome if b.anonimo else f"{b.nome} (CNPJ raiz {b.cnpj})", _data(b.data_base), latex.AVISO, "Valores normalizados" if formato.normalizado() else None),
              r"\tableofcontents", r"\clearpage",
              sumario(b), r"\clearpage",
              carteira(b, cal), r"\clearpage",
@@ -373,7 +383,9 @@ def montar(b: Banco, cal: Calibragem, todos: list[Banco]) -> str:
     return latex.documento("article", f"PRISMO, {b.nome}", b.nome, "\n\n".join(corpo))
 
 
-def gerar(b: Banco, cal: Calibragem, todos: list[Banco], trabalho: Path, destino: Path) -> Path:
-    pasta = trabalho / b.arquivo
-    figuras.do_banco(b, cal, pasta / "figuras")
-    return latex.compilar(montar(b, cal, todos), pasta, b.arquivo, destino)
+def gerar(b: Banco, cal: Calibragem, todos: list[Banco], trabalho: Path, destino: Path, normalizar: bool = False) -> Path:
+    nome = b.arquivo + ("_normalizado" if normalizar else "")
+    pasta = trabalho / nome
+    with formato.unidade(b.saldo if normalizar else None):
+        figuras.do_banco(b, cal, pasta / "figuras")
+        return latex.compilar(montar(b, cal, todos), pasta, nome, destino)

@@ -12,7 +12,7 @@ import pandas as pd  # noqa: E402
 from matplotlib.ticker import FuncFormatter  # noqa: E402
 from scipy.stats import gaussian_kde  # noqa: E402
 
-from prismo.relatorio import rotulos  # noqa: E402
+from prismo.relatorio import formato, rotulos  # noqa: E402
 from prismo.relatorio.dados import Banco, Calibragem, csv  # noqa: E402
 from prismo.relatorio.formato import br as _br  # noqa: E402
 
@@ -52,13 +52,13 @@ def distribuicao(b: Banco, anos: int, perda: str, arq: Path) -> None:
     d = d[d.horizonte_anos == anos]
     e = pd.read_parquet(b.insumos / "distribuicao_icaap_estresse.parquet")
     e = e[e.horizonte_anos == anos]
-    x, w = d[perda].to_numpy() / 1e6, d.peso.to_numpy()
-    y, v = e[perda].to_numpy() / 1e6, e.peso.to_numpy()
+    x, w = formato.valor(1) * d[perda].to_numpy(), d.peso.to_numpy()
+    y, v = formato.valor(1) * e[perda].to_numpy(), e.peso.to_numpy()
     m = b.m(anos, perda)
     ref = b.csv("cenarios")
     r = ref[(ref.cenario == "icaap_estresse") & (ref.horizonte_anos == anos) & (ref.perda == perda)].iloc[0]
-    est = (m.perda_esperada / 1e6, m["var"] / 1e6)
-    icp = (r.perda_esperada / 1e6, r.var_999 / 1e6)
+    est = (formato.valor(m.perda_esperada), formato.valor(m["var"]))
+    icp = (formato.valor(r.perda_esperada), formato.valor(r.var_999))
 
     def limites(a, p):
         o = np.argsort(a)
@@ -85,12 +85,12 @@ def distribuicao(b: Banco, anos: int, perda: str, arq: Path) -> None:
         ax.text((est[0] + est[1]) / 2, topo * 1.07, "PI (capital econômico)", ha="center", va="bottom")
         ax.text(est[0], topo * 1.13, "PE ", ha="right", va="bottom")
         ax.text(est[1], topo * 1.13, " VaR 99,9%", ha="left", va="bottom")
-        linhas = [("R\\$ milhões", "Estocástico", "ICAAP estresse"), ("PE", br(est[0]), br(icp[0])), ("VaR 99,9%", br(est[1]), br(icp[1])),
-                  ("PI", br(m.capital / 1e6), br(r.capital_999 / 1e6))]
+        linhas = [(formato.rotulo_unidade(), "Estocástico", "ICAAP estresse"), ("PE", br(est[0]), br(icp[0])), ("VaR 99,9%", br(est[1]), br(icp[1])),
+                  ("PI", br(formato.valor(m.capital)), br(formato.valor(r.capital_999)))]
         t = ax.table(cellText=[list(c) for c in linhas], cellLoc="right", bbox=[0.0, -0.52, 1.0, 0.30], edges="open")
         t.auto_set_font_size(False)
         t.set_fontsize(8)
-        ax.set_xlabel(f"Perda {'econômica' if perda == 'economica' else 'contábil'} acumulada em {anos} ano{'s' if anos > 1 else ''} (R\\$ milhões)")
+        ax.set_xlabel(f"Perda {'econômica' if perda == 'economica' else 'contábil'} acumulada em {anos} ano{'s' if anos > 1 else ''} ({formato.rotulo_unidade()})")
         ax.set_yticks([])
         ax.spines["left"].set_visible(False)
         _auto(ax.xaxis)
@@ -123,7 +123,7 @@ def euler(b: Banco, arq: Path) -> None:
 def cascata(b: Banco, arq: Path) -> None:
     """Capital econômico de 1 ano por fonte; o fator da instituição entra à parte, como ajuste de nível."""
     f = b.csv("fontes_1a")
-    f = f[f.perda == "economica"].set_index("fonte").efeito / 1e6
+    f = f[f.perda == "economica"].set_index("fonte").efeito * formato.valor(1)
     partes = ["Macro e regimes", "Fatores setoriais", "Grupos econômicos", "LGD estocástica", "CCF dinâmico", "Migração (só econômica)",
               "Risco de cada nome e interação entre as fontes"]
     nomes = ["Macro e\nregimes", "Fatores\nsetoriais", "Grupos", "LGD", "CCF", "Migração", "Nomes e\ninteração"]
@@ -150,7 +150,7 @@ def cascata(b: Banco, arq: Path) -> None:
         barra(i + 2, 0, total, ESCURO)
         rotulos_x.append("Capital\ncompleto")
         ax.set_xticks(range(len(rotulos_x)), rotulos_x, fontsize=7)
-        ax.set_ylabel("R\\$ milhões")
+        ax.set_ylabel(formato.rotulo_unidade())
         ax.set_ylim(0, 1.12 * max(alto, total, total - fator))
         ax.axhline(0, color=PRETO, lw=0.6)
         _auto(ax.yaxis)
@@ -159,7 +159,7 @@ def cascata(b: Banco, arq: Path) -> None:
 
 def tornado(b: Banco, arq: Path, n: int = 15) -> None:
     t = b.csv("tornado")
-    t = t[t.perda == "economica"]
+    t = t[(t.perda == "economica") & (t.premissa != rotulos.DESCARTADA)]
     t = t.loc[t.dif_capital.abs().sort_values(ascending=False).index].head(n).iloc[::-1]
     nomes = [rotulos.premissa(p, v) for p, v in zip(t.premissa, t.valor)]
     with plt.rc_context(ESTILO):

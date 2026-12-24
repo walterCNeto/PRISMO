@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 from prismo.coleta.comum import RAIZ
-from prismo.relatorio import figuras, latex, rotulos
+from prismo.relatorio import figuras, latex, rotulos, textos
 from prismo.relatorio.dados import Banco, Calibragem, ler_json
 from prismo.relatorio.formato import esc, figura, inteiro, num, tabela
 
@@ -29,7 +29,7 @@ def marcas(cal: Calibragem, todos: list[Banco]) -> dict[str, str]:
                     [[x.nivel, num(100 * x.pd_12m), num(100 * x.ic_inf), num(100 * x.ic_sup), esc(x.fonte)] for x in esc_[esc_.nivel != "D"].itertuples()], "Escala P01 a P20", "lrrrl")
     reg = cal["regimes_medias_credito"]
     reg = reg[reg.indice == "credito"]
-    regimes = tabela(["Regime", "Meses", "Atividade", "Desemprego", "Selic real", "Spread", "PD implícita", "PD observada"],
+    regimes = tabela(["Regime", "Meses (soma das probabilidades)", "Atividade", "Desemprego", "Selic real", "Spread", "PD implícita", "PD observada"],
                      [[x.regime, num(x.meses), num(x.atividade), num(x.desemprego), num(x.selic_real), num(x.spread), num(x.pd_prevista), num(x.pd_observada)] for x in reg.itertuples()],
                      "Médias por regime, em \\% e pontos percentuais")
     tr = cal["regimes_transicao"]
@@ -74,7 +74,7 @@ def marcas(cal: Calibragem, todos: list[Banco]) -> dict[str, str]:
                     "Diferença do PRISMO para o motor independente", "lllr")
     return {"data_base": _data(cal.data_base), "n_parametros": inteiro(int(n_par)), "n_celulas": inteiro(int(proprios.group(2))), "n_proprios": inteiro(int(proprios.group(1))),
             "tab_escala": escala, "tab_regimes": regimes, "tab_transicao": trans, "tab_correlacao": corr, "tab_lgd": lgd, "tab_ccf": ccf, "tab_edf": edf, "tab_teste": teste,
-            "tab_creditlens": cl, "fig_regimes": figura("figuras/regimes.pdf", "Probabilidade suavizada do regime de pior crédito, com as crises de referência")}
+            "tab_creditlens": cl, "edf_nivel": textos.edf_nivel(cal["validacao_calibragem"]), "fig_regimes": figura("figuras/regimes.pdf", "Probabilidade suavizada do regime de pior crédito, com as crises de referência")}
 
 
 def montar(cal: Calibragem, todos: list[Banco]) -> str:

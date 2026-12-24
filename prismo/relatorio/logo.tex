@@ -1,8 +1,13 @@
-% Símbolo do PRISMO em preto: um feixe entra no prisma e sai como um leque de linhas.
-\begin{tikzpicture}[line cap=round, line join=round]
-  \draw[line width=1.6pt] (0,0) -- (3,0) -- (1.5,2.598) -- cycle;
-  \draw[line width=1.6pt] (-1.9,0.55) -- (0.62,1.07);
-  \draw[line width=0.5pt] (0.62,1.07) -- (2.33,1.16);
-  \foreach \y/\w in {2.10/1.5pt, 1.62/1.2pt, 1.14/0.9pt, 0.66/0.7pt, 0.18/0.5pt}
-    \draw[line width=\w] (2.33,1.16) -- (4.9,\y);
+% Símbolo do PRISMO em preto: vários feixes entram no prisma e sai a distribuição de perdas, com a cauda em destaque.
+\begin{tikzpicture}[x=0.022cm,y=-0.022cm,line cap=round,line join=round]
+  \foreach \y/\c in {26/black!25,54/black!40,81/black!55,108/black!75,136/black}
+    \draw[line width=1.1pt,\c] (2,\y) -- (87,81);
+  \draw[line width=1.6pt,fill=black!6] (110,18) -- (68,132) -- (152,132) -- cycle;
+  \draw[line width=0.9pt,black!60] (87,81) -- (139.4,97.8);
+  \draw[line width=1.3pt] (139.4,97.8) -- (171,97.8);
+  \fill[black!12] (168,132) .. controls (174,132) and (177,52) .. (186,52) .. controls (198,52) and (204,100) .. (218,114) .. controls (230,125) and (242,127) .. (256,128) -- (256,132) -- cycle;
+  \fill[black] (223,118) -- (230,122.2) -- (242,126.3) -- (256,128) -- (256,132) -- (223,132) -- cycle;
+  \draw[line width=1.3pt] (168,132) .. controls (174,132) and (177,52) .. (186,52) .. controls (198,52) and (204,100) .. (218,114) .. controls (230,125) and (242,127) .. (256,128);
+  \draw[line width=0.7pt,black!70,dash pattern=on 2pt off 2pt] (223,92) -- (223,135);
+  \draw[line width=0.9pt] (164,132) -- (258,132);
 \end{tikzpicture}

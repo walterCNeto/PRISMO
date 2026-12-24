@@ -1,6 +1,8 @@
 """Números em português (3 casas, vírgula decimal), texto seguro para LaTeX e tabelas no padrão de editora (booktabs)."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 import numpy as np
 
 _ESPECIAIS = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_", "{": r"\{", "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}",
@@ -28,9 +30,44 @@ def num(x, casas: int = 3) -> str:
     return ("$-$" + s) if float(x) < 0 and any(c in "123456789" for c in s) else s
 
 
+_BASE: list[float] = []      # saldo da carteira doméstica quando os valores saem normalizados
+
+
+@contextmanager
+def unidade(saldo: float | None):
+    """Com `saldo`, todo valor em reais sai como índice com a carteira doméstica = 100 (ou seja, em % da exposição)."""
+    _BASE.append(saldo)
+    try:
+        yield
+    finally:
+        _BASE.pop()
+
+
+def normalizado() -> bool:
+    return bool(_BASE and _BASE[-1])
+
+
+def valor(x: float) -> float:
+    """Reais na unidade de exibição: R$ milhões ou % da exposição."""
+    return 100 * float(x) / _BASE[-1] if normalizado() else float(x) / 1e6
+
+
+def rotulo_unidade() -> str:
+    """Para os eixos das figuras (matplotlib)."""
+    return "% da exposição" if normalizado() else "R\\$ milhões"
+
+
+def rotulo_tex() -> str:
+    return r"\% da exposição" if normalizado() else r"R\$ milhões"
+
+
+def nota_unidade() -> str:
+    return r"Valores em \% da exposição (carteira doméstica = 100)." if normalizado() else r"Valores em R\$ milhões."
+
+
 def mi(x) -> str:
-    """R$ para R$ milhões."""
-    return "--" if vazio(x) else num(float(x) / 1e6)
+    """Valor em reais numa célula de tabela."""
+    return "--" if vazio(x) else num(valor(x))
 
 
 def inteiro(x) -> str:
@@ -44,6 +81,8 @@ def pct(x, casas: int = 3) -> str:
 
 def reais(x) -> str:
     """Valor em reais escrito no texto corrido."""
+    if normalizado():
+        return num(valor(x)) + r"\% da exposição"
     return ("$-$" if x < 0 else "") + r"R\$~" + br(abs(x) / 1e6) + "~milhões"
 
 

@@ -1,11 +1,13 @@
 """Modelos de frase do relatório por instituição. Toda afirmação comparativa é decidida pelos números que a acompanham."""
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pandas as pd
 
-from prismo.relatorio import rotulos
-from prismo.relatorio.dados import Banco
+from prismo.relatorio import formato, rotulos
+from prismo.relatorio.dados import Banco, csv
 from prismo.relatorio.formato import esc, inteiro, lista, num, pct, reais
 
 ORDINAL = {1: "primeiro", 2: "segundo", 3: "terceiro", 4: "quarto", 5: "quinto"}
@@ -13,6 +15,14 @@ ORDINAL = {1: "primeiro", 2: "segundo", 3: "terceiro", 4: "quarto", 5: "quinto"}
 
 def vezes(a: float, b: float) -> str:
     return num(a / b)
+
+
+def com_crise(n: float) -> str:
+    return f"com {meses(n)} em crise" if n else "sem meses em crise"
+
+
+def um_regime(r: str) -> str:
+    return "regime normal" if r == "normal" else f"regime de {r}"
 
 
 def meses(x: float) -> str:
@@ -27,8 +37,10 @@ def maior_menor(a: float, b: float, maior: str = "acima", menor: str = "abaixo")
 # ------------------------------------------------------------------ sumário executivo
 def abertura(b: Banco) -> str:
     e, c = b.m(1, "economica"), b.m(1, "contabil")
-    return (f"A carteira hipotética soma {reais(b.saldo)} em {inteiro(b.principal['operacoes'])} operações. No horizonte de um ano, partindo do estado da economia na data-base, "
-            f"a perda econômica esperada é de {reais(e.perda_esperada)} e o capital econômico a 99,9\\% chega a {reais(e.capital)}, ou {pct(e.capital_pct_pr)} do patrimônio de referência. "
+    soma = ("A carteira hipotética, tomada como índice 100, tem " if formato.normalizado() else f"A carteira hipotética soma {reais(b.saldo)} em ") + f"{inteiro(b.principal['operacoes'])} operações. "
+    pr = "" if formato.normalizado() else f", ou {pct(e.capital_pct_pr)} do patrimônio de referência"
+    return (soma + "No horizonte de um ano, partindo do estado da economia na data-base, "
+            f"a perda econômica esperada é de {reais(e.perda_esperada)} e o capital econômico a 99,9\\% chega a {reais(e.capital)}{pr}. "
             f"A perda contábil esperada é de {reais(c.perda_esperada)}, com capital de {reais(c.capital)}.")
 
 
@@ -44,12 +56,24 @@ def duas_leituras(b: Banco) -> str:
     return " ".join(frases)
 
 
+def _contra(motor: float, filme: float, asrf: float) -> str:
+    if (motor >= filme) == (motor >= asrf):
+        return f"{maior_menor(motor, asrf)} das duas referências"
+    return f"{maior_menor(motor, filme)} do Vasicek-filme e {maior_menor(motor, asrf)} do ASRF"
+
+
 def comparacao_reguas(b: Banco) -> str:
-    a = b.csv("asrf").set_index("tipo_pessoa").loc["Total"]
-    return (f"Na régua de um ano em percentual da exposição, o PRISMO condicional registra {pct(a.motor_pct)}, o Vasicek com a correlação estimada nas séries de inadimplência (Vasicek-filme) "
-            f"{pct(a.vasicek_filme_pct)} e a fórmula ASRF de Basileia {pct(a.asrf_pct)}. O motor fica "
-            + (f"{maior_menor(a.motor_pct, a.asrf_pct)} das duas referências." if (a.motor_pct >= a.asrf_pct) == (a.motor_pct >= a.vasicek_filme_pct) else
-               f"{maior_menor(a.motor_pct, a.vasicek_filme_pct)} do Vasicek-filme e {maior_menor(a.motor_pct, a.asrf_pct)} do ASRF."))
+    t = b.csv("asrf").set_index("tipo_pessoa")
+    a = t.loc["Total"]
+    frases = [f"Na régua de um ano em percentual da exposição, o PRISMO condicional registra {pct(a.motor_pct)} na carteira inteira, o Vasicek com a correlação estimada nas séries de inadimplência "
+              f"(Vasicek-filme) {pct(a.vasicek_filme_pct)} e a fórmula ASRF de Basileia {pct(a.asrf_pct)}.",
+              f"No total o motor fica {_contra(a.motor_pct, a.vasicek_filme_pct, a.asrf_pct)}."]
+    for k, onde in (("PF", "Nas pessoas físicas"), ("PJ", "Nas pessoas jurídicas")):
+        r = t.loc[k]
+        frases.append(f"{onde}, o motor registra {pct(r.motor_pct)} e fica {_contra(r.motor_pct, r.vasicek_filme_pct, r.asrf_pct)}, que marcam {pct(r.vasicek_filme_pct)} e {pct(r.asrf_pct)}.")
+    frases.append("Nas linhas por tipo de pessoa o motor roda cada carteira sozinha. A diversificação entre pessoas físicas e jurídicas só aparece na carteira inteira, e as duas referências, "
+                  "que são aditivas, não a capturam.")
+    return " ".join(frases)
 
 
 def _fontes(b: Banco) -> pd.Series:
@@ -59,7 +83,7 @@ def _fontes(b: Banco) -> pd.Series:
 
 def _tornado(b: Banco) -> pd.DataFrame:
     t = b.csv("tornado")
-    t = t[t.perda == "economica"]
+    t = t[(t.perda == "economica") & (t.premissa != rotulos.DESCARTADA)]
     return t.loc[t.dif_capital.abs().sort_values(ascending=False).index]
 
 
@@ -72,13 +96,14 @@ def achados(b: Banco) -> str:
     e = e[e.perda == "economica"]
     pessoa = e[e.recorte == "tipo_pessoa"].sort_values("pct_es", ascending=False).iloc[0]
     mod = e[e.recorte == "modalidade"].sort_values("pct_es", ascending=False).iloc[0]
-    t = _tornado(b).iloc[0]
+    t = _tornado(b).set_index("premissa").dif_capital_pct
+    basileia, amostra = t["Correlação de PF pelo varejo de Basileia"], t["Correlação residual da 4a (residual_amostra)"]
     itens = [
         f"\\textbf{{Origem do capital.}} {nomes[o.index[0]].capitalize()} respondem por {pct(o.iloc[0])} do capital econômico de um ano e {nomes[o.index[1]]} por {pct(o.iloc[1])}. "
         f"Desligar o macro e os regimes altera o capital em {pct(f['Macro e regimes'])}.",
         f"\\textbf{{Concentração da cauda.}} {'Pessoas físicas' if pessoa.categoria == 'PF' else 'Pessoas jurídicas'} concentram {pct(pessoa.pct_es)} do ES de 99,9\\% com {pct(pessoa.pct_saldo)} do saldo. "
         f"A modalidade de maior contribuição é {esc(rotulos.categoria('modalidade', mod.categoria))}, com {pct(mod.pct_es)} do ES e {pct(mod.pct_saldo)} do saldo.",
-        f"\\textbf{{Risco de modelo.}} A premissa que mais move o capital é a {_minuscula(rotulos.premissa(t.premissa, t.valor))}, com variação de {pct(t.dif_capital_pct)}."]
+        f"\\textbf{{Risco de modelo.}} A correlação de PF pelo varejo de Basileia altera o capital em {pct(basileia)} e a correlação residual medida na amostra, em {pct(amostra)}."]
     return "\n".join([r"\begin{itemize}", *[r"\item " + i for i in itens], r"\end{itemize}"])
 
 
@@ -133,7 +158,22 @@ def cauda_um_e_cinco(b: Banco) -> str:
           f"são {num(a5.meses_em_crise)} contra {num(t5.meses_em_crise)}. Juros reais altos por vários anos reduzem o valor presente das recuperações e elevam a PD das células mais sensíveis. "
           f"Os fatores setoriais da cauda, {num(a5.fator_PF)} para pessoas físicas e {num(a5.fator_PJ)} para jurídicas por ano, ficam mais próximos de zero que em um ano, "
           "pela diversificação entre os anos.")
+    p5 += " A afirmação vale para a média da cauda, e um cenário individual pode ser dominado pelos fatores setoriais."
+    c = b.cauda[(b.cauda.tipo == "economica") & (b.cauda.horizonte_anos == h)]
+    for k in (1, 2, 3):
+        s = c[c.cenario == f"E{k}"]
+        if s.selic_real.mean() < t5.selic_real and min(s.fator_PF.mean(), s.fator_PJ.mean()) < a5.fator_PF:
+            p5 += (f" É o caso do cenário {k} de maior peso, com Selic real média de {pct(s.selic_real.mean())}, abaixo da do conjunto, e fatores setoriais de {num(s.fator_PF.mean())} "
+                   f"nas pessoas físicas e {num(s.fator_PJ.mean())} nas jurídicas.")
+            break
     return p1 + "\n\n" + p5
+
+
+def reposicoes(b: Banco) -> str:
+    e = b.csv("euler_1a")
+    r = e[(e.perda == "economica") & (e.categoria == "Reposições da carteira constante")].iloc[0]
+    return (f"Na perda econômica, as operações de reposição da carteira constante respondem por {pct(r.pct_es)} do ES de 99,9\\% e por {pct(r.pct_capital)} do capital alocado. "
+            "Na carteira constante, portanto, a cauda vem em boa parte das operações concedidas durante a piora.")
 
 
 def _serie(valores, casas_pct: bool = True) -> tuple[str, str, int, int]:
@@ -154,14 +194,14 @@ def narrativa(b: Banco, anos: int, k: int) -> str:
              f"No terceiro, a carteira perde {reais(r.perda)}, um múltiplo de {vezes(r.perda, pe)} sobre o valor esperado."][k - 1]
     perda += f" A probabilidade de uma perda igual ou maior é de {pct(r.prob_excedencia_pct)}."
     if anos == 1:
-        corpo = [(f"O regime predominante é o de {r.regime}, com {meses(r.meses_em_crise)} em crise. O desemprego médio fica em {pct(r.desemprego)}, a atividade varia {pct(r.atividade)}, "
+        corpo = [(f"O regime predominante é {'o normal' if r.regime == 'normal' else 'o de ' + r.regime}, {com_crise(r.meses_em_crise)}. O desemprego médio fica em {pct(r.desemprego)}, a atividade varia {pct(r.atividade)}, "
                   f"a Selic real é de {pct(r.selic_real)}, o câmbio varia {pct(r.cambio)}, os imóveis reais {pct(r.imoveis)} e o spread fica em {num(r.spread)} pontos percentuais. "
                   f"Os fatores setoriais estão em {num(r.fator_PF)} desvios-padrão nas pessoas físicas e {num(r.fator_PJ)} nas jurídicas."),
-                 (f"A economia passa o ano em regime de {r.regime} ({meses(r.meses_em_crise)} em crise), com atividade de {pct(r.atividade)} e desemprego de {pct(r.desemprego)}. "
+                 (f"A economia passa o ano em {um_regime(r.regime)} ({com_crise(r.meses_em_crise)}), com atividade de {pct(r.atividade)} e desemprego de {pct(r.desemprego)}. "
                   f"Juros reais de {pct(r.selic_real)} convivem com câmbio em {pct(r.cambio)}, imóveis em {pct(r.imoveis)} e spread de {num(r.spread)} pontos percentuais. "
                   f"O choque setorial soma {num(r.fator_PF)} desvios-padrão nas famílias e {num(r.fator_PJ)} nas empresas."),
-                 (f"Os fatores setoriais, de {num(r.fator_PF)} (pessoa física) e {num(r.fator_PJ)} (pessoa jurídica) desvios-padrão, acompanham um ano de regime {r.regime}, "
-                  f"com {meses(r.meses_em_crise)} em crise. Selic real de {pct(r.selic_real)}, desemprego de {pct(r.desemprego)}, atividade de {pct(r.atividade)}, "
+                 (f"Os fatores setoriais, de {num(r.fator_PF)} (pessoa física) e {num(r.fator_PJ)} (pessoa jurídica) desvios-padrão, acompanham um ano de {um_regime(r.regime)}, "
+                  f"{com_crise(r.meses_em_crise)}. Selic real de {pct(r.selic_real)}, desemprego de {pct(r.desemprego)}, atividade de {pct(r.atividade)}, "
                   f"câmbio de {pct(r.cambio)}, imóveis de {pct(r.imoveis)} e spread de {num(r.spread)} pontos percentuais completam o quadro.")][k - 1]
         return cabeca + perda + " " + corpo
     regs = lista([f"{x.regime} no {ORDINAL[x.ano]} ano" for x in s.itertuples()])
@@ -176,25 +216,49 @@ def narrativa(b: Banco, anos: int, k: int) -> str:
     total = s.meses_em_crise.sum()
     frases = [
         [(f"O regime predominante é {regs}, com {meses(total)} em crise ao todo." if total else f"O regime predominante é {regs}, sem nenhum mês de crise."),
-         f"O desemprego sai de {d0}, chega a {d1} no último ano e tem máximo de {pct(s.desemprego.max())} {ano(dx)}.",
-         f"A atividade começa em {a0}, termina em {a1} e tem seu pior resultado, {pct(s.atividade.min())}, {ano(an)}.",
-         f"A Selic real vai de {j0} a {j1}, com pico de {pct(s.selic_real.max())} {ano(jx)}.",
+         (f"O desemprego sai de {d0} e chega ao máximo, {d1}, no último ano." if d1 == pct(s.desemprego.max()) else f"O desemprego sai de {d0}, chega a {d1} no último ano e tem máximo de {pct(s.desemprego.max())} {ano(dx)}."),
+         (f"A atividade começa em {a0} e termina no pior resultado, {a1}." if a1 == pct(s.atividade.min()) else f"A atividade começa em {a0}, termina em {a1} e tem seu pior resultado, {pct(s.atividade.min())}, {ano(an)}."),
+         (f"A Selic real vai de {j0} ao pico de {j1} no último ano." if j1 == pct(s.selic_real.max()) else f"A Selic real vai de {j0} a {j1}, com pico de {pct(s.selic_real.max())} {ano(jx)}."),
          f"O câmbio varia {c0} no primeiro ano e {c1} no último, e os imóveis reais passam de {i0} a {i1}.",
          f"O spread parte de {sp0} e encerra em {sp1} pontos percentuais.",
          f"Os fatores setoriais têm média de {num(fpf.mean())} nas pessoas físicas e {num(fpj.mean())} nas jurídicas."],
         [(f"São {meses(total)} de crise, na sequência de regimes {regs}." if total else f"Nenhum mês é de crise, na sequência de regimes {regs}."),
-         f"Os juros reais são de {j0} no início, atingem {pct(s.selic_real.max())} {ano(jx)} e fecham em {j1}.",
+         (f"Os juros reais partem de {j0} e atingem o máximo, {j1}, no último ano." if j1 == pct(s.selic_real.max()) else f"Os juros reais são de {j0} no início, atingem {pct(s.selic_real.max())} {ano(jx)} e fecham em {j1}."),
          f"No mercado de trabalho, o desemprego percorre o intervalo de {pct(s.desemprego.min())} a {pct(s.desemprego.max())} e a atividade tem mínimo de {pct(s.atividade.min())} {ano(an)}.",
          f"O câmbio tem sua maior variação, {pct(s.cambio.max())}, {ano(cx)}, e o menor resultado dos imóveis reais é de {pct(s.imoveis.min())} {ano(inn)}.",
          f"O spread oscila entre {num(s.spread.min())} e {num(s.spread.max())} pontos percentuais.",
          f"Ao longo do período, o choque setorial médio é de {num(fpf.mean())} desvios-padrão nas famílias e {num(fpj.mean())} nas empresas."],
         [f"A trajetória alterna os regimes {regs}.",
-         f"A atividade tem mínimo de {pct(s.atividade.min())} {ano(an)} e encerra em {a1}, enquanto o desemprego passa de {d0} a {d1}.",
+         ((f"A atividade encerra no mínimo, {a1}" if a1 == pct(s.atividade.min()) else f"A atividade tem mínimo de {pct(s.atividade.min())} {ano(an)} e encerra em {a1}") + f", enquanto o desemprego passa de {d0} a {d1}."),
          f"A Selic real média é de {pct(s.selic_real.mean())}, com máximo de {pct(s.selic_real.max())} {ano(jx)}.",
          f"O câmbio acumula variações anuais entre {pct(s.cambio.min())} e {pct(s.cambio.max())}, os imóveis reais entre {pct(s.imoveis.min())} e {pct(s.imoveis.max())} "
          f"e o spread fica entre {num(s.spread.min())} e {num(s.spread.max())} pontos percentuais.",
          ((f"Há {meses(total)} em crise" if total else "Não há meses em crise") + f", e os fatores setoriais têm média de {num(fpf.mean())} (pessoa física) e {num(fpj.mean())} (pessoa jurídica).")]][k - 1]
     return cabeca + perda + " " + " ".join(frases)
+
+
+def narrativa_crise(b: Banco, anos: int) -> str:
+    """Cenário de maior peso no ES entre os da cauda com pelo menos 12 meses em crise."""
+    info = json.loads((b.insumos / "cauda_crise.json").read_text(encoding="utf-8"))[str(anos)]
+    titulo = f"\\textbf{{Cenário de crise de {anos} ano{'s' if anos > 1 else ''}.}} "
+    if not info["com_crise"]:
+        return titulo + "Nenhum cenário da cauda tem 12 meses ou mais em crise neste horizonte."
+    s = csv(b.insumos / "cauda_crise.csv")
+    s = s[s.horizonte_anos == anos].sort_values("ano")
+    r, pe = s.iloc[0], b.m(anos, "economica").perda_esperada
+    abre = (f"Entre os {inteiro(info['na_cauda'])} cenários da cauda, {inteiro(info['com_crise'])} têm pelo menos 12 meses em crise. O de maior peso entre eles ocupa a posição {inteiro(info['posicao'])} na ordem de peso no ES, "
+            f"com perda de {reais(r.perda)}, {vezes(r.perda, pe)} vezes a esperada. ")
+    if info["posicao"] <= 3:
+        return titulo + abre + f"Trata-se do cenário {info['posicao']} de maior peso, descrito acima, com {meses(s.meses_em_crise.sum())} em crise."
+    if anos == 1:
+        return titulo + abre + (f"O ano inteiro transcorre em crise. O desemprego médio é de {pct(r.desemprego)}, a atividade varia {pct(r.atividade)}, a Selic real é de {pct(r.selic_real)}, "
+                                f"o câmbio varia {pct(r.cambio)}, os imóveis reais {pct(r.imoveis)} e o spread fica em {num(r.spread)} pontos percentuais. Os fatores setoriais estão em "
+                                f"{num(r.fator_PF)} desvios-padrão nas pessoas físicas e {num(r.fator_PJ)} nas jurídicas.")
+    regs = lista([f"{x.regime} no {ORDINAL[x.ano]} ano" for x in s.itertuples()])
+    return titulo + abre + (f"São {meses(s.meses_em_crise.sum())} em crise, na sequência de regimes {regs}. O desemprego vai de {pct(s.desemprego.iloc[0])} a {pct(s.desemprego.iloc[-1])}, "
+                            f"a atividade tem mínimo de {pct(s.atividade.min())}, a Selic real média é de {pct(s.selic_real.mean())}, o câmbio varia entre {pct(s.cambio.min())} e {pct(s.cambio.max())}, "
+                            f"os imóveis reais entre {pct(s.imoveis.min())} e {pct(s.imoveis.max())} e o spread entre {num(s.spread.min())} e {num(s.spread.max())} pontos percentuais. "
+                            f"Os fatores setoriais têm média de {num(s.fator_PF.mean())} nas pessoas físicas e {num(s.fator_PJ.mean())} nas jurídicas.")
 
 
 # ------------------------------------------------------------------ cenários, visão, sensibilidades
@@ -255,6 +319,14 @@ def backtest(b: Banco) -> str:
         txt += (f"Manter o estoque problemático no piso vigente reduz o erro médio desde 2025 de {num(dep.erro_medio_anterior)} para {num(dep.erro_medio)} ponto percentual. "
                 f"Em toda a série o erro médio é de {num(tudo.erro_medio)}, contra {num(tudo.erro_medio_anterior)} na alternativa.")
     return txt
+
+
+def edf_nivel(vc: pd.DataFrame) -> str:
+    """Leitura de nível da EDF. `vc`: tabela validacao_calibragem."""
+    r = vc[(vc.amostra == "completa") & (vc.periodo == "todos")].iloc[0]
+    return ("Na amostra estrita a taxa observada é subestimada por construção. A companhia-ano com um evento usado na estimação do mapa sai da amostra, de modo que o evento não entra no numerador, "
+            "e a companhia permanece no denominador pelos demais anos. A leitura de nível vale na amostra completa, em que a PD prevista é de "
+            f"{pct(100 * r.pd_prevista)} e a taxa observada de {pct(100 * r.taxa_observada)}, com p binomial de {num(r.p_binomial)}.")
 
 
 def precisao(b: Banco) -> str:

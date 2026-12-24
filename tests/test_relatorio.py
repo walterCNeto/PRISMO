@@ -136,3 +136,14 @@ def test_aviso_na_capa(gerados):
             capa = " ".join(doc[0].get_text().split())
         assert "Carteira hipotética construída a partir do perfil público da instituição." in capa
         assert "Instituição S" in capa
+
+
+def test_normalizado(tmp_path_factory):
+    from prismo.relatorio.__main__ import gerar
+    saidas = gerar(str(RAIZ / "config" / "exemplo.yaml"), True, destino=tmp_path_factory.mktemp("normalizado"), volume=False, normalizar=True)
+    assert len(saidas) == len(PASTAS)
+    for arq in saidas:
+        texto = " ".join(texto_completo(arq).split())
+        for proibido in ["milhões", "R$", "patrimônio de referência", "% PR"]:
+            assert proibido not in texto, f"{arq.name}: {proibido}"
+        assert "Valores normalizados" in texto

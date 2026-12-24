@@ -7,7 +7,7 @@ from prismo.coleta.comum import RAIZ
 from prismo.motor.config import MotorConfig
 from prismo.relatorio import rotulos
 from prismo.relatorio.dados import Banco, Calibragem
-from prismo.relatorio.formato import esc, figura, inteiro, lista, num, tabela
+from prismo.relatorio.formato import esc, figura, inteiro, lista, num, pct, tabela
 
 
 def calibragem_yaml() -> dict:
@@ -37,7 +37,7 @@ def linhas_premissas(mc: MotorConfig, c: dict) -> list[tuple[str, list[tuple[str
           ("Dispersão do log da PD entre clientes, PF", num(e["dispersao_pf"]), f"{num(e['sensibilidade_dispersao_pf'][0])} a {num(e['sensibilidade_dispersao_pf'][-1])}", "premissa"),
           ("Quebra de 2025 nas taxas de estoque", "salto local", "salto estimado", "Res. CMN 4.966, data da mudança")]
     corr = [("Correlação intragrupo, dados macro e setor", num(mc.correlacao_grupo), "0,500 a 1,000", "premissa"),
-            ("Correlação residual das células", "calibrada no motor", "resíduo da amostra; cobertura condicional", "séries de atraso do SCR.data"),
+            ("Correlação residual das células", "calibrada no motor", "resíduo medido na amostra", "séries de atraso do SCR.data"),
             ("Correlação entre setores", "taxas observadas", "só resíduos", "SCR.data"),
             ("Correlação de PF", "estimada", "varejo de Basileia", "Basileia III"),
             ("Persistência anual do fator residual", "AR(1) estimado", "zero", "estimativa não significativa a 5\\%")]
@@ -75,7 +75,7 @@ def linhas_premissas(mc: MotorConfig, c: dict) -> list[tuple[str, list[tuple[str
     return [("Probabilidade de default", pd), ("Correlações", corr), ("Perda dado o default", lg), ("Exposição no default", cc), ("Regimes macroeconômicos", reg), ("Motor", mot)]
 
 
-def limitacoes(b: Banco, todos: list[Banco]) -> list[str]:
+def limitacoes(b: Banco, todos: list[Banco], cal: Calibragem) -> list[str]:
     bt = b.csv("backtest_dre_resumo")
     dep = bt[(bt.comparacao == "seguintes") & bt.periodo.str.startswith("2025")].iloc[0]
     sem = []
@@ -95,6 +95,22 @@ def limitacoes(b: Banco, todos: list[Banco]) -> list[str]:
            "A carteira é hipotética. Garantias, concentração e a distribuição das operações dentro de cada célula são imputadas.",
            "A matriz de migração vem de companhias listadas e é aplicada a toda a carteira.",
            "As correlações residuais têm erro-padrão alto e não são recalibradas nas sensibilidades."]
+    o = b.carteira
+    total = o.saldo.sum()
+    pj = o[o.tipo_pessoa == "PJ"]
+    g = pj.groupby(pj.setor.astype(str).str.replace("PJ|", "", regex=False))[["saldo", "provisao"]].sum()
+    g = g[g.saldo < 0.01 * total]
+    pior = (g.provisao / g.saldo).idxmax()
+    fb = cal["fator_banco"]
+    fb = fb[fb.cnpj.astype(str).str.zfill(8) == b.cnpj]
+    f = fb.loc[fb.fator.idxmin()]
+    out += [f"A taxa de provisão por seção CNAE da base hipotética pode ficar muito acima da do sistema em seções pequenas, porque o gerador sorteia o estágio 3 sem respeitar a inadimplência da seção. "
+            f"Nesta base, a seção {pior} tem provisão de {pct(100 * g.provisao[pior] / g.saldo[pior])} do saldo, com {pct(100 * g.saldo[pior] / total)} da carteira. "
+            "O efeito recai na composição da cauda por seção e não no total.",
+            f"O fator da instituição chega a {num(f.fator)} em modalidades pequenas, com intervalo largo. O menor desta instituição é o de {esc(rotulos.categoria('modalidade', f.modalidade))}, "
+            f"com intervalo de {num(f.ic_inf)} a {num(f.ic_sup)}.",
+            f"O estágio 2 aproximado soma {pct(100 * o.saldo[o.estagio == 2].sum() / total)} do saldo nesta base, ordem de grandeza muito abaixo da reportada por instituições grandes. "
+            "O bloco \\texttt{estagios} da configuração permite usar os valores das notas explicativas."]
     if sem:
         nomes = lista([("na " if x.anonimo else "em ") + x.nome for x in sem])
         out.insert(5, f"A manutenção do estoque problemático no piso vigente não melhora o ajuste do backtest em toda a série {esc(nomes)}.")
@@ -116,4 +132,4 @@ def secao(b: Banco, cal: Calibragem, pasta_fig: str, todos: list[Banco] | None =
         "Os regimes macroeconômicos que alimentam as duas leituras aparecem na figura abaixo, com as crises de referência sombreadas. O índice é orientado a crédito, de modo que 2008-09 e 2020 não "
         "são identificados como crise, porque o estímulo segurou a inadimplência.",
         figura(f"{pasta_fig}/regimes.pdf", "Probabilidade suavizada do regime de pior crédito"),
-        r"\subsection{Limitações}", "\\begin{itemize}\n" + "\n".join(r"\item " + x for x in limitacoes(b, todos or [b])) + "\n\\end{itemize}"])
+        r"\subsection{Limitações}", "\\begin{itemize}\n" + "\n".join(r"\item " + x for x in limitacoes(b, todos or [b], cal)) + "\n\\end{itemize}"])
