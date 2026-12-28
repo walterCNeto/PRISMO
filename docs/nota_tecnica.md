@@ -366,7 +366,7 @@ A dependência com o ciclo usa o modelo de troca de regimes de Hamilton (1989). 
 - Banco Central do Brasil (2023). Resolução BCB nº 352, de 23 de novembro de 2023.
 - Conselho Monetário Nacional (2021). Resolução CMN nº 4.966, de 25 de novembro de 2021.
 - Credit Suisse First Boston (1997). CreditRisk+, a credit risk management framework.
-- Crosbie, P. e Bohn, J. (2003). Modeling default risk. Moody's KMV, 18 de dezembro de 2003.
+- Crosbie, P. e Bohn, J. (2003). Modeling default risk. Moody's KMV, 2003.
 - Frye, J. e Jacobs, M. (2012). Credit loss and systematic loss given default. Journal of Credit Risk, 8(1), 109-140. https://www.risk.net/journal-credit-risk/2164245/credit-loss-and-systematic-loss-given-default
 - Glasserman, P. e Li, J. (2005). Importance sampling for portfolio credit risk. Management Science, 51(11), 1643-1656. https://doi.org/10.1287/mnsc.1050.0415
 - Gordy, M. B. (2003). A risk-factor model foundation for ratings-based bank capital rules. Journal of Financial Intermediation, 12(3), 199-232. https://www.sciencedirect.com/science/article/abs/pii/S1042957303000408
