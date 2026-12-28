@@ -19,6 +19,7 @@ MARINHO, AZUL, MEDIO, CLARO, PALIDO = "#0B2A5B", "#2F5FAE", "#5B8AD0", "#8FB2E0"
 CORES = [MARINHO, AZUL, MEDIO, CLARO, PALIDO]
 PERDA = rotulos.PERDA
 TRAVA = threading.RLock()
+TRAVA_MOTOR = threading.Lock()          # um cálculo por vez no servidor, pela memória
 RELATORIOS = RAIZ / "saida" / "relatorio"
 PUBLICACAO = Path(__file__).resolve().parent / "dados_publicacao"
 RODAPE = ("Copyright (c) 2026 Walter C. Neto / WCN Softwares (CNPJ 65.990.200/0001-84). Todos os direitos reservados. "

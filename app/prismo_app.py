@@ -1,6 +1,7 @@
 """App de visualização das saídas do PRISMO: streamlit run app/prismo_app.py
 
-Só lê o que o motor, a calibragem e o relatório já gravaram em saida/. Nada é rodado aqui.
+As páginas de resultados só leem o que o motor, a calibragem e o relatório já gravaram em saida/. A única que roda o motor é
+"Use o PRISMO", em memória, sobre base hipotética.
 Com PRISMO_PUBLICACAO=1, lê app/dados_publicacao/ (ver prismo.app_export).
 """
 from __future__ import annotations
@@ -19,7 +20,7 @@ import comum  # noqa: E402
 from prismo.relatorio import formato  # noqa: E402
 
 PAGINAS = [("visao_geral", "Visão geral"), ("carteira", "Carteira"), ("cauda", "Cauda"), ("cenarios", "Cenários"), ("sensibilidades", "Sensibilidades"),
-           ("validacao", "Validação"), ("calibragem", "Calibragem"), ("documentos", "Documentos")]
+           ("validacao", "Validação"), ("calibragem", "Calibragem"), ("documentos", "Documentos"), ("usar", "Use o PRISMO")]
 
 st.set_page_config(page_title="PRISMO", page_icon=str(APP / "assets" / "logo_prismo.svg"), layout="wide")
 
@@ -27,13 +28,10 @@ publicado = comum.publicacao()
 if publicado:
     PAGINAS = [p for p in PAGINAS if p[0] != "documentos"]  # os PDFs não são publicados
 todos = comum.instituicoes()
-if not todos:
-    st.error("Não há rodada do motor gravada em saida/motor/.")
-    st.caption(comum.RODAPE)
-    st.stop()
-
 paginas = [st.Page(f"paginas/{arq}.py", title=titulo, default=i == 0) for i, (arq, titulo) in enumerate(PAGINAS)]
 atual = st.navigation(paginas, position="hidden")
+usar = atual.title == "Use o PRISMO"          # a página não depende de saida/ nem dos filtros de instituição
+FILTROS = ("instituicao", "evolucao", "leitura", "anos", "perda", "nivel", "normalizar")
 
 with st.sidebar:
     st.columns([1, 3, 1])[1].image(str(APP / "assets" / "logo_prismo.svg"), width="stretch")
@@ -42,17 +40,35 @@ with st.sidebar:
     st.divider()
     for p in paginas:
         st.page_link(p)
-    st.divider()
-    st.selectbox("Instituição", [b.nome for b in todos], key="instituicao")
-    st.radio("Carteira", ["constante", "runoff"], key="evolucao", horizontal=True)
-    st.radio("Leitura", ["condicional", "incondicional"], key="leitura", horizontal=True)
-    st.select_slider("Horizonte, em anos", [1, 2, 3, 4, 5], key="anos")
-    st.radio("Perda", ["economica", "contabil", "default"], key="perda", format_func=lambda p: comum.PERDA[p].lower(), horizontal=True)
-    st.radio("Nível", [0.99, 0.999], index=1, key="nivel", format_func=lambda x: {0.99: "99%", 0.999: "99,9%"}[x], horizontal=True)
+    if usar:
+        for chave in FILTROS:                 # mantém a escolha enquanto os filtros não aparecem
+            if chave in st.session_state:
+                st.session_state[chave] = st.session_state[chave]
+    elif todos:
+        st.divider()
+        st.selectbox("Instituição", [b.nome for b in todos], key="instituicao")
+        st.radio("Carteira", ["constante", "runoff"], key="evolucao", horizontal=True)
+        st.radio("Leitura", ["condicional", "incondicional"], key="leitura", horizontal=True)
+        st.select_slider("Horizonte, em anos", [1, 2, 3, 4, 5], key="anos")
+        st.radio("Perda", ["economica", "contabil", "default"], key="perda", format_func=lambda p: comum.PERDA[p].lower(), horizontal=True)
+        st.radio("Nível", [0.99, 0.999], index=1, key="nivel", format_func=lambda x: {0.99: "99%", 0.999: "99,9%"}[x], horizontal=True)
+        if publicado:
+            st.session_state.normalizar = True  # a exportação não tem valores em reais
+        else:
+            st.toggle("Normalizar", value=True, key="normalizar", help="Ligada, todos os valores aparecem em % da exposição (carteira doméstica = 100).")
+
+if usar:                                       # fora da trava: o cálculo demora e não usa a unidade global
     if publicado:
-        st.session_state.normalizar = True  # a exportação não tem valores em reais
-    else:
-        st.toggle("Normalizar", value=True, key="normalizar", help="Ligada, todos os valores aparecem em % da exposição (carteira doméstica = 100).")
+        st.warning(comum.AVISO_PUBLICACAO)
+    st.title(atual.title)
+    atual.run()
+    st.divider()
+    st.caption(comum.RODAPE)
+    st.stop()
+if not todos:
+    st.error("Não há rodada do motor gravada em saida/motor/.")
+    st.caption(comum.RODAPE)
+    st.stop()
 
 b = comum.filtros().b
 # a unidade de formato.py é global; a trava impede que duas sessões misturem as unidades

@@ -1,0 +1,181 @@
+"""Leitura e validação da base enviada e execução reduzida do motor. Nada é gravado em disco nem em log."""
+from __future__ import annotations
+
+import io
+import json
+import time
+import warnings
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+
+from prismo.base import layout
+from prismo.base.perfil import secao_cnae
+from prismo.base.validador import Achado, RelatorioValidacao, _converter, validar
+from prismo.calibragem import conjunto
+from prismo.calibragem.taxas_default import id_pf
+from prismo.coleta.comum import RAIZ
+from prismo.motor import cauda, inclinacao, perdas, preparacao, simulacao
+from prismo.motor.config import MotorConfig
+
+PACOTE = RAIZ / "app" / "dados_publicacao"
+BASES = PACOTE / "bases_exemplo"
+MAX_LINHAS, MAX_BYTES = 5000, 10 * 1024 ** 2
+CENARIOS, ANOS, SEMENTE, NIVEL = 1000, 1, 42, 0.999
+PERDAS = ("economica", "contabil")
+
+
+def data_base() -> str:
+    return json.loads((PACOTE / "uso" / "conjunto.json").read_text(encoding="utf-8"))["data_base"]
+
+
+def carregar_parametros() -> tuple[conjunto.ConjuntoParametros, np.ndarray]:
+    """(conjunto de parâmetros do pacote, fatores de desconto). O identificador da instituição é o segmento."""
+    pasta = PACOTE / "uso"
+    m = json.loads((pasta / "conjunto.json").read_text(encoding="utf-8"))
+    c = conjunto.ConjuntoParametros(date.fromisoformat(m["data_base"]), m["semente"], m["config"])
+    c.tabelas = {a.stem: pd.read_parquet(a) for a in pasta.glob("*.parquet")}
+    c.tabelas["fator_banco"] = pd.read_csv(PACOTE / "calibragem" / "fator_banco.csv", dtype={"cnpj": str})
+    return c, c.tabelas.pop("desconto").to_numpy()
+
+
+def base_exemplo(segmento: str) -> bytes:
+    return (BASES / f"base_exemplo_{segmento.lower()}.csv").read_bytes()
+
+
+# ------------------------------------------------------------------ leitura e validação
+def ler_arquivo(conteudo: bytes, nome: str) -> pd.DataFrame:
+    """CSV (vírgula ou ponto e vírgula, este com vírgula decimal) ou XLSX, como texto. ValueError com mensagem para a tela."""
+    if len(conteudo) > MAX_BYTES:
+        raise ValueError(f"Arquivo acima de {MAX_BYTES // 1024 ** 2} MB.")
+    ext = Path(nome).suffix.lower()
+    try:
+        if ext == ".csv":
+            try:
+                texto = conteudo.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                texto = conteudo.decode("latin-1")
+            sep = ";" if texto.split("\n", 1)[0].count(";") > texto.split("\n", 1)[0].count(",") else ","
+            df = pd.read_csv(io.StringIO(texto), sep=sep, dtype=str, keep_default_na=False, na_values=[""], nrows=MAX_LINHAS + 1)
+            if sep == ";":
+                for c in (c["nome"] for c in layout.campos() if c["tipo"] == "float"):
+                    if c in df:
+                        v = df[c].astype("string")
+                        df[c] = v.where(~v.str.contains(",", na=False), v.str.replace(".", "", regex=False).str.replace(",", ".", regex=False)).astype(object)
+        elif ext == ".xlsx":
+            xl = pd.ExcelFile(io.BytesIO(conteudo), engine="openpyxl")
+            df = xl.parse("Base" if "Base" in xl.sheet_names else xl.sheet_names[0], dtype=str, nrows=MAX_LINHAS + 1)
+        else:
+            raise ValueError("Formato não suportado: envie .csv ou .xlsx.")
+    except ValueError as e:
+        if str(e).startswith("Formato"):
+            raise
+        raise ValueError("Não foi possível ler o arquivo: confira o formato e o separador.") from None
+    except Exception:
+        raise ValueError("Não foi possível ler o arquivo: confira o formato e o separador.") from None
+    if not len(df):
+        raise ValueError("O arquivo não tem linhas de dados.")
+    if len(df) > MAX_LINHAS:
+        raise ValueError(f"O arquivo passa de {MAX_LINHAS:,} linhas.".replace(",", "."))
+    df.columns = [str(c).strip() for c in df.columns]
+    return df.reset_index(drop=True)
+
+
+def validar_base(df: pd.DataFrame, conj: conjunto.ConjuntoParametros) -> RelatorioValidacao:
+    """O validador do layout mais o que o motor exige: número finito, modalidade do tipo de pessoa, CNAE com fator setorial e alguma operação adimplente."""
+    rel = validar(df, SimpleNamespace(data_base=conj.data_base))
+    ids = df["id_operacao"].astype(str) if "id_operacao" in df else pd.Series([f"linha {i + 2}" for i in range(len(df))])
+
+    def erro(campo: str, regra: str, mask) -> None:
+        mask = np.asarray(pd.Series(mask, index=df.index).fillna(False), dtype=bool)
+        if mask.any():
+            rel.erros.append(Achado("erro", campo, regra, int(mask.sum()), list(ids[mask].head(5))))
+
+    if len({*df.columns}) != len(df.columns):
+        rel.erros.append(Achado("erro", "cabeçalho", "coluna repetida", len(df)))
+        return rel
+    for c in layout.campos():
+        if c["tipo"] in ("int", "float") and c["nome"] in df:
+            v, _ = _converter(df[c["nome"]], c["tipo"])
+            erro(c["nome"], "valor infinito ou grande demais", v.abs() > 1e15)
+    pj = df.get("tipo_pessoa", pd.Series("", index=df.index)) == "PJ"
+    if "modalidade_bcb" in df and "tipo_pessoa" in df:
+        mod = layout.tabela_dominio("dominios/modalidades.csv").set_index("codigo").tipo_pessoa
+        m = df.modalidade_bcb.map(mod)
+        erro("modalidade_bcb", "modalidade incompatível com tipo_pessoa (o motor não roda)", m.notna() & df.tipo_pessoa.isin(["PF", "PJ"]) & (m != df.tipo_pessoa))
+        celulas = set(conj.tabelas["pd_celula"].celula)
+        erro("modalidade_bcb", "modalidade PF sem PD calibrada", (df.tipo_pessoa == "PF") & (m == "PF") & ~df.modalidade_bcb.map(id_pf, na_action="ignore").isin(celulas))
+    if "cnae" in df:
+        secoes = set(conj.tabelas["agrupamentos"].cnae_secao)
+        cnae = df.cnae.astype("string").str.strip()
+        erro("cnae", "divisão CNAE sem seção calibrada", pj & cnae.str.fullmatch(r"\d{7}").fillna(False) & ~secao_cnae(cnae.fillna("")).isin(secoes))
+    if rel.ok and {"estagio_4966", "dias_atraso"} <= set(df):
+        e, a = pd.to_numeric(df.estagio_4966), pd.to_numeric(df.dias_atraso)
+        if not ((e < 3) & (a <= 90)).any():
+            rel.erros.append(Achado("erro", "estagio_4966", "nenhuma operação adimplente: não há perda a simular", len(df)))
+    return rel
+
+
+def tipar(df: pd.DataFrame) -> pd.DataFrame:
+    """Base aprovada com os tipos que o motor espera; campo opcional ausente fica vazio."""
+    out = {}
+    for c in layout.campos():
+        s = df[c["nome"]] if c["nome"] in df else pd.Series(None, index=df.index, dtype=object)
+        out[c["nome"]] = _converter(s, c["tipo"])[0]
+    out = pd.DataFrame(out)
+    for c in ("dias_atraso", "estagio_4966"):
+        out[c] = out[c].astype(int)
+    return out
+
+
+# ------------------------------------------------------------------ execução
+@dataclass
+class Resultados:
+    segmento: str
+    operacoes: int
+    saldo: float                    # soma da base, para normalizar; nenhum valor sai em reais
+    medidas: pd.DataFrame           # perda x (perda_esperada, var, es, capital), em % da exposição
+    distribuicao: pd.DataFrame      # cenários: economica, contabil, default (% da exposição) e peso
+    euler: pd.DataFrame             # recorte x categoria x perda
+    fontes: pd.DataFrame            # fonte x perda
+    top10: float                    # % do saldo nos 10 maiores grupos econômicos
+    segundos: float
+
+
+def executar(base: pd.DataFrame, segmento: str, cenarios: int = CENARIOS, avancar=lambda fracao, texto: None) -> Resultados:
+    """`base`: saída de `tipar`. Um ano, carteira constante, leitura condicional, visão de mercado."""
+    t0 = time.perf_counter()
+    conj, desconto = carregar_parametros()
+    mc = MotorConfig(cenarios=cenarios, cenarios_piloto=min(cenarios, 1000), leituras=["condicional"])
+    cfg = SimpleNamespace(motor=mc, evolucao_carteira="constante", semente=SEMENTE, cnpj_banco=segmento, segmento=segmento, data_base=conj.data_base)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")          # aviso numérico não vai para o log do servidor
+        avancar(0.05, "Preparando a carteira")
+        cart = preparacao.preparar(base, conj, segmento, segmento, conj.data_base, ANOS, mc, "mercado", None, desconto)
+        avancar(0.15, "Calibrando a amostragem na cauda")
+        inc = inclinacao.escolher(cart, conj, mc, True, SEMENTE, "condicional", ANOS)
+        avancar(0.35, f"Simulando {cenarios:,} cenários".replace(",", "."))
+        t, R = cauda.recortes(cart.ops)
+        r = simulacao.simular(cart, simulacao.gerar_cenarios(conj, mc, ANOS, SEMENTE, inclinacao=inc), conj, mc, True, SEMENTE, R)
+        d = perdas.distribuicao(r)
+        eu = cauda.euler(r, d, t)
+        del r
+        avancar(0.55, "Decompondo o capital por fonte de risco")
+        fo = cauda.fontes(cfg, base, None, conj, ANOS, reamostragens=200, dist=d, inc=inc, curvas=(desconto, None))
+    saldo = float(base.saldo_devedor.sum())
+    fator = 100 / saldo
+    medidas = pd.DataFrame([{"perda": p, **{k: v * fator for k, v in perdas.medidas(d[p].to_numpy(), NIVEL, d.peso.to_numpy()).items()
+                                            if k in ("perda_esperada", "var", "es", "capital")}} for p in perdas.MEDIDAS])
+    dist = d[["economica", "contabil", "default"]] * fator
+    dist["peso"] = d.peso
+    eu = eu[["perda", "recorte", "categoria", "operacoes", "pct_saldo", "perda_esperada", "contribuicao_es", "pct_es", "capital_alocado", "pct_capital"]].copy()
+    eu[["perda_esperada", "contribuicao_es", "capital_alocado"]] *= fator
+    fo = fo[["perda", "fonte", "capital_sem", "efeito", "ep_efeito", "pct_capital"]].copy()
+    fo[["capital_sem", "efeito", "ep_efeito"]] *= fator
+    avancar(1.0, "Pronto")
+    top10 = float(base.groupby("id_grupo_economico").saldo_devedor.sum().nlargest(10).sum()) * fator
+    return Resultados(segmento, len(base), saldo, medidas, dist, eu.reset_index(drop=True), fo, top10, time.perf_counter() - t0)

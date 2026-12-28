@@ -42,7 +42,9 @@ def recortes(o: pd.DataFrame) -> tuple[pd.DataFrame, csr_matrix]:
     linhas, col, n = [], [], 0
     for c in d:
         cod, nomes = pd.factorize(d[c], sort=True)
-        s, k = np.bincount(cod, weights=o.saldo), np.bincount(cod)
+        if c == "grupo" and DEMAIS not in nomes:      # carteira com poucos grupos: a linha do resto existe mesmo vazia, para as reposições
+            nomes = nomes.append(pd.Index([DEMAIS]))
+        s, k = np.bincount(cod, weights=o.saldo, minlength=len(nomes)), np.bincount(cod, minlength=len(nomes))
         linhas += [{"recorte": c, "categoria": str(x), "saldo": s[i], "operacoes": int(k[i])} for i, x in enumerate(nomes)]
         col.append(cod + n)
         n += len(nomes)
@@ -93,10 +95,11 @@ def euler(r: simulacao.Resultado, d: pd.DataFrame, t: pd.DataFrame, nivel: float
 
 
 # ------------------------------------------------------------------ fontes
-def fontes(cfg, base, escala, conj, anos: int = 1, nivel: float = NIVEL, reamostragens: int = 400, dist: pd.DataFrame | None = None, inc: Inclinacao | None = None) -> pd.DataFrame:
+def fontes(cfg, base, escala, conj, anos: int = 1, nivel: float = NIVEL, reamostragens: int = 400, dist: pd.DataFrame | None = None, inc: Inclinacao | None = None,
+           curvas: tuple | None = None) -> pd.DataFrame:
     """Capital sem cada fonte e a diferença para o completo, com erro-padrão por bootstrap (pareado quando os cenários são os mesmos)."""
     mc, constante, s = cfg.motor, cfg.evolucao_carteira == "constante", cfg.semente
-    prep = lambda c, m: preparacao.preparar(base, c, cfg.cnpj_banco, cfg.segmento, cfg.data_base, anos, m, "mercado", escala, *_curvas())  # noqa: E731
+    prep = lambda c, m: preparacao.preparar(base, c, cfg.cnpj_banco, cfg.segmento, cfg.data_base, anos, m, "mercado", escala, *(curvas or _curvas()))  # noqa: E731
     cart = prep(conj, mc)
     inc = inc or inclinacao.escolher(cart, conj, mc, constante, s, "condicional", anos)
     cen = simulacao.gerar_cenarios(conj, mc, anos, s, inclinacao=inc)

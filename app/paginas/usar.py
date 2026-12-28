@@ -1,0 +1,201 @@
+"""Demonstração com base simulada ou enviada. A base e os resultados vivem só em st.session_state: nada vai para disco, log ou cache."""
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+import comum
+from comum import inteiro, num
+from prismo.relatorio import rotulos
+from prismo.relatorio.figuras import _densidade
+from prismo.uso import execucao, layout_publico, segmentos
+
+AVISO_SIGILO = ("Use apenas bases hipotéticas. Não envie dados reais de clientes (sigilo bancário e LGPD). Para uso com carteira real, o PRISMO é instalado no "
+                "ambiente do próprio banco.")
+MODOS = ["Exemplo guiado", "Validar minha base", "Rodar"]
+EXEMPLO, MINHA = "Base de exemplo do segmento", "Minha base validada"
+RECORTES = {"modalidade": "Modalidade", "secao_cnae": "Setor (seção CNAE)", "tipo_pessoa": "Tipo de pessoa", "tipo_garantia": "Garantia", "estagio": "Estágio", "grupo": "Maiores grupos"}
+s = st.session_state
+
+
+@st.cache_data(show_spinner=False)          # só arquivos do pacote, nunca a base enviada
+def arquivos(segmento: str) -> tuple[bytes, bytes, bytes]:
+    return execucao.base_exemplo(segmento), layout_publico.modelo_csv(), layout_publico.dicionario_xlsx()
+
+
+@st.cache_data(show_spinner=False)
+def base_de_exemplo(segmento: str) -> pd.DataFrame:
+    return execucao.tipar(execucao.ler_arquivo(execucao.base_exemplo(segmento), "base.csv"))
+
+
+def csv_br(t: pd.DataFrame) -> bytes:
+    return t.to_csv(index=False, sep=";", decimal=",", float_format="%.3f").encode("utf-8-sig")
+
+
+def com_guia(guiado: bool, texto: str):
+    """Coluna do resultado; no exemplo guiado, a explicação fica ao lado."""
+    if not guiado:
+        return st.container()
+    resultado, guia = st.columns([3, 1.3])
+    guia.info(texto)
+    return resultado
+
+
+def rodar(base: pd.DataFrame, segmento: str, chave: tuple) -> None:
+    barra = st.progress(0.0, text="Aguardando a vez")
+    try:
+        with comum.TRAVA_MOTOR:
+            s.setdefault("uso_res", {})[chave] = execucao.executar(base, segmento, avancar=lambda f, t: barra.progress(f, text=t))
+    except Exception as e:                      # sem traceback: a mensagem do erro pode trazer dados da base e não vai para o log
+        st.error(f"Não foi possível rodar esta base ({type(e).__name__}). Confira o relatório de validação e os campos da base.")
+    barra.empty()
+
+
+def distribuicao(r, perda: str, m) -> None:
+    x, w = r.distribuicao[perda].to_numpy(), r.distribuicao.peso.to_numpy()
+    o = np.argsort(x)
+    ac = np.cumsum(w[o]) / w.sum()
+    lo, hi = x[o][np.searchsorted(ac, 0.0005)], max(x[o][min(np.searchsorted(ac, 0.9999), len(x) - 1)], m["var"])
+    folga = 0.06 * (hi - lo) or 1.0
+    grade = np.linspace(lo - folga, hi + folga, 500)
+    if np.ptp(x) == 0:
+        st.info("Todos os cenários dão a mesma perda: não há distribuição para desenhar.")
+        return
+    y = _densidade(x, w, grade)
+    pe, var, topo = m.perda_esperada, m["var"], y.max()
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=grade[grade >= var], y=y[grade >= var], fill="tozeroy", mode="none", fillcolor=comum.CLARO, name="Cauda além do VaR", hoverinfo="skip"))
+    fig.add_trace(go.Scatter(x=grade, y=y, mode="lines", name="Distribuição", line={"color": comum.MARINHO, "width": 2}, hovertemplate="%{x:.3f}<extra></extra>"))
+    for rotulo, v, traco in (("PE", pe, "dot"), ("VaR 99,9%", var, "solid")):
+        fig.add_trace(go.Scatter(x=[v, v], y=[0, topo], mode="lines", line={"color": comum.MARINHO, "dash": traco, "width": 1.2}, showlegend=False,
+                                 hovertemplate=f"{rotulo} {num(v)}<extra></extra>"))
+        fig.add_annotation(x=v, y=topo, yshift=10, text=f"{rotulo} {num(v)}", showarrow=False, font={"color": comum.MARINHO})
+    fig.add_annotation(x=var, y=topo * 1.2, ax=pe, ay=topo * 1.2, xref="x", yref="y", axref="x", ayref="y", text="", showarrow=True, arrowhead=2, arrowside="end+start",
+                       arrowcolor=comum.MARINHO)
+    fig.add_annotation(x=(pe + var) / 2, y=topo * 1.2, yshift=12, text=f"Capital {num(m.capital)}", showarrow=False, font={"color": comum.MARINHO})
+    fig.update_xaxes(title=f"Perda {rotulos.PERDA[perda].lower()} em 1 ano (% da exposição)")
+    fig.update_yaxes(showticklabels=False, showgrid=False, range=[0, topo * 1.38])
+    comum.grafico(fig, 420)
+
+
+def resultados(r, guiado: bool, origem: str) -> None:
+    st.divider()
+    st.caption(f"Segmento {r.segmento} · {inteiro(r.operacoes)} operações · {origem.lower()} · 10 maiores grupos: {num(r.top10)}% do saldo · {inteiro(execucao.CENARIOS)} cenários, "
+               f"1 ano, carteira constante, leitura condicional · calculado em {inteiro(r.segundos)} s")
+    perda = st.radio("Perda", ["economica", "contabil", "default"], format_func=lambda p: rotulos.PERDA[p], horizontal=True, key="perda_uso")
+    m = r.medidas.set_index("perda").loc[perda]
+
+    with com_guia(guiado, "**Perda esperada (PE):** a perda média em um ano; é custo do negócio e deve estar no preço e na provisão. **VaR 99,9%:** a perda que só é "
+                          "superada em 1 de cada 1.000 cenários. **Capital:** VaR menos PE, o colchão para o ano ruim. No dia a dia: compare o capital com o que o "
+                          "conselho aceita comprometer (apetite por risco) e acompanhe a PE contra a despesa de provisão orçada."):
+        for coluna, (nome, v) in zip(st.columns(3), (("Perda esperada", m.perda_esperada), ("VaR 99,9%", m["var"]), ("Capital 99,9%", m.capital))):
+            with coluna.container(border=True):
+                st.metric(f"{nome}, % da exposição", num(v))
+        if m.perda_esperada < 0:
+            st.caption("PE negativa: a provisão das operações em estágio 3 supera a perda estimada delas, e a sobra entra como ganho.")
+        fo = r.fontes[r.fontes.perda == perda]
+        if len(fo):
+            st.caption(f"Erro-padrão de simulação do capital: {num(fo[fo.fonte == 'Capital completo'].ep_efeito.iloc[0])} p.p. A rodada completa usa 10.000 cenários.")
+
+    st.subheader("Distribuição de perdas")
+    with com_guia(guiado, "Cada ponto do eixo é uma perda possível no próximo ano; a altura mostra o quanto ela é provável. A distância entre PE e VaR é o capital. "
+                          "Uma cauda longa à direita indica que um ano ruim custa muito mais que o ano médio: é o que os testes de estresse e o plano de capital "
+                          "precisam cobrir."):
+        distribuicao(r, perda, m)
+
+    if perda == "default":
+        st.info("A decomposição é calculada para as perdas econômica e contábil. Escolha uma delas para vê-la.")
+    else:
+        st.subheader("Capital por fonte de risco")
+        with com_guia(guiado, "Quanto o capital cai quando cada fonte é desligada: **macro e regimes** (a economia), **fatores setoriais**, **grupos econômicos**, "
+                              "**LGD** (queda do valor das garantias), **CCF** (saque de limite na crise), **migração** e **fator da instituição**. A linha de nomes e "
+                              "interação é o que nenhuma fonte explica sozinha, em geral concentração. No dia a dia: ataque a maior barra (limite, garantia ou "
+                              "diversificação)."):
+            fo = r.fontes[(r.fontes.perda == perda) & (r.fontes.fonte != "Capital completo")]
+            nomes = [x.replace("Fator do banco", "Fator da instituição") for x in fo.fonte]
+            comum.barras_h(nomes, fo.efeito, "Capital atribuído (% da exposição)")
+            comum.tabela([[n, num(x.efeito), num(x.pct_capital)] for n, x in zip(nomes, fo.itertuples())], ["Fonte", "Efeito, % da exposição", "% do capital"])
+
+        st.subheader("Quem puxa a cauda")
+        with com_guia(guiado, "Contribuição de cada recorte às perdas dos piores cenários. **% saldo** é o tamanho; **% capital** é o risco. Onde o capital passa "
+                              "muito do saldo, há concentração de risco: candidatos a limite menor, preço maior ou mais garantia. Onde fica abaixo, há espaço para "
+                              "crescer. Veja modalidade e setor para o apetite por risco e os maiores grupos para os limites por cliente."):
+            rec = st.selectbox("Recorte", list(RECORTES), format_func=RECORTES.get, key="recorte_uso")
+            g = r.euler[(r.euler.perda == perda) & (r.euler.recorte == rec)].sort_values("contribuicao_es", ascending=False)
+            nomes = [rotulos.categoria(rec, c) for c in g.categoria]
+            comum.barras_h(nomes[:20], g.pct_es.iloc[:20], "% das perdas na cauda de 99,9%")
+            comum.tabela([[n, num(x.pct_saldo), num(x.pct_es), num(x.capital_alocado), num(x.pct_capital)] for n, x in zip(nomes, g.itertuples())],
+                         ["Categoria", "% saldo", "% da cauda", "Capital, % da exposição", "% capital"])
+
+    st.subheader("Baixar resultados")
+    c = st.columns(4)
+    for coluna, rotulo, tabela, nome in ((c[0], "Medidas", r.medidas, "medidas"), (c[1], "Por fonte", r.fontes, "fontes"), (c[2], "Por recorte", r.euler, "recortes"),
+                                         (c[3], "Cenários", r.distribuicao, "cenarios")):
+        coluna.download_button(f"{rotulo} (CSV)", csv_br(tabela), f"prismo_{r.segmento.lower()}_{nome}.csv", "text/csv", key=f"baixar_{nome}", on_click="ignore")
+
+
+# ------------------------------------------------------------------ página
+st.markdown("Demonstração do PRISMO sobre base hipotética. A calibragem de mercado é a mesma para todos os segmentos.")
+seg = st.selectbox("Segmento", segmentos.SEGMENTOS, index=2, key="segmento_uso")
+if segmentos.generico(seg):
+    st.warning(f"{seg}: {segmentos.AVISO_GENERICO} (composição típica da carteira e fator da instituição). Régua regulatória e concentração-alvo são as do segmento.")
+st.caption(f"Régua da Res. BCB 352: {segmentos.regua(seg)}. Data-base dos parâmetros: {comum.data_br(execucao.data_base())}.")
+exemplo, modelo, dicionario = arquivos(seg)
+c = st.columns(3)
+c[0].download_button(f"Base de exemplo {seg} (CSV)", exemplo, f"base_exemplo_{seg.lower()}.csv", "text/csv", on_click="ignore")
+c[1].download_button("Modelo de layout, 20 linhas (CSV)", modelo, "modelo_prismo.csv", "text/csv", on_click="ignore")
+c[2].download_button("Dicionário de campos (XLSX)", dicionario, "dicionario_prismo.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", on_click="ignore")
+modo = st.radio("Modo", MODOS, horizontal=True, key="modo_uso")
+
+if modo == "Exemplo guiado":
+    st.markdown("A base de exemplo tem 2.000 operações de um banco fictício do segmento. Por ser pequena, é mais concentrada que um banco real, e o capital sai mais alto.")
+    chave = (EXEMPLO, seg)
+    if st.button("Rodar o exemplo", type="primary", key="rodar_exemplo"):
+        rodar(base_de_exemplo(seg), seg, chave)
+    if r := s.get("uso_res", {}).get(chave):
+        resultados(r, True, EXEMPLO)
+
+elif modo == "Validar minha base":
+    st.warning(AVISO_SIGILO)
+    st.markdown(f"CSV ou XLSX no layout do modelo, até {inteiro(execucao.MAX_LINHAS)} linhas e 10 MB. A data-base das datas é {comum.data_br(execucao.data_base())}.")
+    arq = st.file_uploader("Base hipotética", type=["csv", "xlsx"], key="arquivo_uso")
+    if arq is not None and s.get("uso_arquivo") != arq.file_id:
+        s.uso_arquivo, s.uso_base, s.uso_relatorio, s.uso_erro = arq.file_id, None, None, None
+        s.uso_res = {k: v for k, v in s.get("uso_res", {}).items() if k[0] != MINHA}
+        try:
+            df = execucao.ler_arquivo(arq.getvalue(), arq.name)
+            rel = execucao.validar_base(df, execucao.carregar_parametros()[0])
+            s.uso_relatorio = (rel.ok, rel.resumo(), rel.to_dataframe())
+            s.uso_base = execucao.tipar(df) if rel.ok else None
+        except ValueError as e:
+            s.uso_erro = str(e)
+        except Exception as e:
+            s.uso_erro = f"Não foi possível validar o arquivo ({type(e).__name__})."
+    if s.get("uso_erro"):
+        st.error(s.uso_erro)
+    elif s.get("uso_relatorio"):
+        ok, resumo, achados = s.uso_relatorio
+        (st.success if ok else st.error)(resumo)
+        if len(achados):
+            st.dataframe(achados, hide_index=True, width="stretch")
+            st.download_button("Relatório de validação (CSV)", csv_br(achados), "validacao_prismo.csv", "text/csv", on_click="ignore")
+        if ok:
+            st.info('Base aprovada. Escolha o modo "Rodar" para calcular.')
+
+else:
+    origens = [EXEMPLO] + ([MINHA] if s.get("uso_base") is not None else [])
+    origem = st.radio("Base", origens, index=len(origens) - 1, key="origem_uso")
+    if len(origens) == 1:
+        st.caption('Para rodar a sua base, envie e aprove um arquivo em "Validar minha base".')
+    chave = (origem, seg)
+    st.caption("Execução reduzida do motor: leva de 20 segundos a 3 minutos.")
+    colunas = st.columns([1, 1, 4])
+    if colunas[0].button("Rodar", type="primary", key="rodar"):
+        rodar(s.uso_base if origem == MINHA else base_de_exemplo(seg), seg, chave)
+    if s.get("uso_base") is not None and colunas[1].button("Descartar base", key="descartar"):
+        for k in ("uso_base", "uso_relatorio", "uso_erro"):
+            s[k] = None
+        s.uso_res = {k: v for k, v in s.get("uso_res", {}).items() if k[0] != MINHA}
+        st.rerun()
+    if r := s.get("uso_res", {}).get(chave):
+        resultados(r, False, origem)

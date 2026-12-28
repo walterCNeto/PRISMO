@@ -207,7 +207,7 @@ A barra lateral escolhe a instituição (sempre anônima), carteira, leitura, ho
 
 ## Publicação
 
-Modo para o Streamlit Community Cloud: o app lê só `app/dados_publicacao/`, versionada no repositório. Os valores vêm em % da exposição, sem reais e sem PR, e as instituições aparecem como Banco S1, S3 e S5. A página Documentos fica oculta (os PDFs não são publicados). O app não tem upload de base nem execução do motor em nenhum modo.
+Modo para o Streamlit Community Cloud: o app lê só `app/dados_publicacao/`, versionada no repositório. Os valores vêm em % da exposição, sem reais e sem PR, e as instituições aparecem como Banco S1, S3 e S5. A página Documentos fica oculta (os PDFs não são publicados). A única página que aceita upload e roda o motor é **Use o PRISMO** (abaixo).
 
 Para atualizar os dados depois de uma rodada nova (motor, calibragem e relatório já gerados):
 
@@ -216,6 +216,15 @@ python -m prismo.app_export
 pytest tests/test_publicacao_dados.py tests/test_publicacao_app.py
 git add app/dados_publicacao && git commit && git push
 ```
+
+**Use o PRISMO.** Demonstração sobre base hipotética, nos segmentos S1 a S5: exemplo guiado, validação de base enviada (CSV ou XLSX, até 5.000 linhas e 10 MB) e execução reduzida do motor (1.000 cenários, 1 ano, carteira constante). A base fica só na memória da sessão. Não há parâmetros próprios de composição e fator da instituição para S2 e S4, e a página avisa. O que ela lê está em `app/dados_publicacao/uso/` e `bases_exemplo/`, regerados com:
+
+```
+python -m prismo.uso.pacote
+pytest tests/test_uso.py tests/test_publicacao_dados.py
+```
+
+Medido com 5.000 linhas (4 núcleos): 33 a 36 s e até 430 MB de pico. Na primeira execução de um servidor novo, com um núcleo e a compilação do numba: 134 s e 546 MB. `numba`, `statsmodels`, `pydantic`, `pyyaml` e `openpyxl` estão no `requirements.txt` por causa dessa página.
 
 Para conferir o modo localmente: `PRISMO_PUBLICACAO=1 streamlit run app/prismo_app.py` (no PowerShell, `$env:PRISMO_PUBLICACAO=1; streamlit run app/prismo_app.py`).
 

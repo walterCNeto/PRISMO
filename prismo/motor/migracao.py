@@ -32,10 +32,10 @@ def pares(edf: pd.DataFrame, escala: pd.DataFrame) -> pd.DataFrame:
 
 
 def matriz_base(edf: pd.DataFrame, escala: pd.DataFrame, h: float) -> np.ndarray:
-    """20 x 20, linhas somam 1 (dado que não houve default)."""
-    p = pares(edf, escala)
+    """20 x 20, linhas somam 1 (dado que não houve default). `edf`: o painel de EDF ou a contagem de pares (k_de, k_para, n) do pacote publicado."""
+    p = edf if "k_de" in edf else pares(edf, escala).assign(n=1)
     N = np.zeros((NIVEIS, NIVEIS))
-    np.add.at(N, (p.k_de.to_numpy(), p.k_para.to_numpy()), 1)
+    np.add.at(N, (p.k_de.to_numpy(), p.k_para.to_numpy()), p.n.to_numpy())
     M = np.zeros_like(N)
     for k in range(NIVEIS):
         for q in range(NIVEIS):

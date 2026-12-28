@@ -5,6 +5,9 @@ backgroundColor = "#FFFFFF"
 secondaryBackgroundColor = "#F3F6FB"
 textColor = "#1B1F27"
 
+[server]
+maxUploadSize = 10
+
 [client]
 toolbarMode = "minimal"
 showErrorDetails = "none"

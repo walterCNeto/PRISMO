@@ -131,7 +131,8 @@ def preparar(base: pd.DataFrame, conj: ConjuntoParametros, cnpj: str, segmento: 
     B = cronograma(o.saldo, o.taxa_aa, o.meses, o.tipo_amortizacao, MESES_MAX)
     rm = (1 + o.taxa_aa.to_numpy()[:, None]) ** (1 / 12)
     fluxo = B[:, :-1] * rm - B[:, 1:]                                    # juros e principal do mês
-    DF = migracao.fatores_desconto(curva, ettj, MESES_MAX) if curva is not None else np.ones((MESES_MAX, migracao.NIVEIS))
+    DF = (curva if isinstance(curva, np.ndarray) else migracao.fatores_desconto(curva, ettj, MESES_MAX) if curva is not None
+          else np.ones((MESES_MAX, migracao.NIVEIS)))                  # `curva` pronta: os fatores do pacote publicado
     vida, preco = np.zeros((len(o), anos + 1, 2)), np.zeros((len(o), anos + 1, migracao.NIVEIS))
     desc = rm ** -(np.arange(MESES_MAX)[None] + 0.5)                      # taxa efetiva, meio do mês
     for a in range(anos + 1):

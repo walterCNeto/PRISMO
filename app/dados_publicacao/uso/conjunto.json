@@ -1,0 +1,324 @@
+{
+ "data_base": "2026-09-30",
+ "semente": 42,
+ "versao": "a7c10fa3e017",
+ "config": {
+  "lgd": {
+   "recessao": {
+    "venda_forcada": [
+     0.1,
+     0.05,
+     0.2
+    ],
+    "haircut_pd": [
+     0.1,
+     0.0,
+     0.25
+    ],
+    "workout_crise": [
+     0.25,
+     0.0,
+     0.5
+    ],
+    "workout_pd": [
+     0.5,
+     0.0,
+     1.0
+    ]
+   },
+   "garantias": {
+    "IMOVEL": {
+     "haircut": [
+      0.3,
+      0.2,
+      0.4
+     ],
+     "custo": [
+      0.07,
+      0.04,
+      0.1
+     ],
+     "workout": [
+      18.0,
+      12.0,
+      30.0
+     ],
+     "depreciacao": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "residual": 0.0
+    },
+    "VEICULO": {
+     "haircut": [
+      0.25,
+      0.15,
+      0.35
+     ],
+     "custo": [
+      0.08,
+      0.05,
+      0.12
+     ],
+     "workout": [
+      8.0,
+      4.0,
+      14.0
+     ],
+     "depreciacao": [
+      0.12,
+      0.08,
+      0.18
+     ],
+     "residual": 0.5
+    },
+    "EQUIPAMENTO": {
+     "haircut": [
+      0.45,
+      0.3,
+      0.6
+     ],
+     "custo": [
+      0.1,
+      0.05,
+      0.15
+     ],
+     "workout": [
+      14.0,
+      8.0,
+      24.0
+     ],
+     "depreciacao": [
+      0.12,
+      0.08,
+      0.18
+     ],
+     "residual": 0.5
+    },
+    "RECEBIVEIS": {
+     "haircut": [
+      0.4,
+      0.2,
+      0.6
+     ],
+     "custo": [
+      0.03,
+      0.01,
+      0.05
+     ],
+     "workout": [
+      5.0,
+      3.0,
+      10.0
+     ],
+     "depreciacao": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "residual": 0.5
+    },
+    "APLICACAO_FINANCEIRA": {
+     "haircut": [
+      0.02,
+      0.0,
+      0.05
+     ],
+     "custo": [
+      0.005,
+      0.0,
+      0.01
+     ],
+     "workout": [
+      1.0,
+      0.0,
+      3.0
+     ],
+     "depreciacao": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "residual": 1.0
+    },
+    "FGI": {
+     "haircut": [
+      0.15,
+      0.05,
+      0.3
+     ],
+     "custo": [
+      0.02,
+      0.01,
+      0.04
+     ],
+     "workout": [
+      9.0,
+      4.0,
+      14.0
+     ],
+     "depreciacao": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "residual": 0.5
+    },
+    "AVAL": {
+     "haircut": [
+      0.6,
+      0.45,
+      0.75
+     ],
+     "custo": [
+      0.05,
+      0.03,
+      0.08
+     ],
+     "workout": [
+      24.0,
+      12.0,
+      36.0
+     ],
+     "depreciacao": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "residual": 0.5
+    },
+    "CONSIGNACAO": {
+     "haircut": [
+      0.45,
+      0.3,
+      0.6
+     ],
+     "custo": [
+      0.02,
+      0.01,
+      0.04
+     ],
+     "workout": [
+      24.0,
+      12.0,
+      36.0
+     ],
+     "depreciacao": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "residual": 0.0
+    }
+   },
+   "sem_garantia": {
+    "PF": [
+     0.75,
+     0.6,
+     0.9
+    ],
+    "Micro": [
+     0.7,
+     0.55,
+     0.85
+    ],
+    "Pequeno": [
+     0.65,
+     0.5,
+     0.8
+    ],
+    "Médio": [
+     0.55,
+     0.4,
+     0.7
+    ],
+    "Grande": [
+     0.45,
+     0.3,
+     0.6
+    ]
+   },
+   "premio_desconto": [
+    0.03,
+    0.0,
+    0.06
+   ],
+   "mes_default": 24,
+   "simulacoes": 4000,
+   "meses_evento_debenture": 36
+  },
+  "ccf": {
+   "produtos": {
+    "Cartão de crédito PF": {
+     "ancora": 0.1,
+     "dispositivo": "§ 2º",
+     "modalidades": [
+      "PF - Cartão de crédito"
+     ]
+    },
+    "Cheque especial e rotativo PF": {
+     "ancora": 0.1,
+     "dispositivo": "§ 2º",
+     "modalidades": [
+      "PF - Outros créditos"
+     ]
+    },
+    "Conta garantida PJ": {
+     "ancora": 0.1,
+     "dispositivo": "§ 2º",
+     "modalidades": [
+      "PJ - Cheque especial e conta garantida"
+     ]
+    },
+    "Cartão e rotativo PJ": {
+     "ancora": 0.1,
+     "dispositivo": "§ 2º",
+     "modalidades": [
+      "PJ - Outros créditos"
+     ]
+    },
+    "Carta de crédito comercial até 1 ano": {
+     "ancora": 0.2,
+     "dispositivo": "§ 3º",
+     "modalidades": [
+      "PJ - Comércio exterior"
+     ]
+    },
+    "Limite comprometido não cancelável": {
+     "ancora": 0.4,
+     "dispositivo": "§ 4º",
+     "modalidades": [
+      "PJ - Capital de giro",
+      "PJ - Investimento"
+     ]
+    },
+    "Garantia de desempenho e licitação": {
+     "ancora": 0.5,
+     "dispositivo": "§ 5º",
+     "modalidades": []
+    },
+    "Garantia financeira prestada": {
+     "ancora": 1.0,
+     "dispositivo": "§ 6º",
+     "modalidades": []
+    }
+   },
+   "maximo": [
+    0.9,
+    0.75,
+    1.0
+   ],
+   "kappa": [
+    0.3,
+    0.1,
+    0.6
+   ],
+   "peso_estagio2": [
+    0.5,
+    0.3,
+    0.7
+   ]
+  }
+ }
+}

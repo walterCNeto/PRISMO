@@ -1,4 +1,5 @@
-# Só o que o app precisa no Streamlit Community Cloud (modo de publicação). Para o motor e a coleta: pip install -e .
+# O que o app precisa no Streamlit Community Cloud (modo de publicação), inclusive o motor da página "Use o PRISMO".
+# Para a calibragem e a coleta: pip install -e .
 pandas>=3,<4
 numpy
 scipy
@@ -7,3 +8,8 @@ pyarrow
 plotly
 requests
 streamlit>=1.68,<2
+numba>=0.60
+statsmodels
+pydantic>=2
+pyyaml
+openpyxl
