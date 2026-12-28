@@ -41,6 +41,17 @@ python -m prismo.base template
 pytest
 ```
 
+## Parâmetros internos (v2, em andamento)
+
+A base aceita os nomes do layout do CreditLens e campos internos opcionais (PD, LGD, CCF, maturidade, CNPJ do tomador). Eles são validados e a provisão é
+conciliada contra PD × LGD × EAD; o motor ainda não os usa. Com qualquer parâmetro interno, o arquivo de definições (YAML) é obrigatório:
+
+```bash
+python -m prismo.base validar --config config/exemplo.yaml --arquivo <base>.csv --definicoes <definicoes>.yaml --curva <curva_lgd>.csv
+```
+
+Campos, sinônimos e modelo de definições em [docs/layout.md](docs/layout.md).
+
 ## Coleta (dados públicos do BCB)
 
 ```bash

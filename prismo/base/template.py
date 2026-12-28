@@ -8,7 +8,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from prismo.base import layout
+from prismo.base import internos, layout
 
 RAIZ = Path(__file__).resolve().parents[2]
 CAMINHO_TEMPLATE = layout.DIR_BASE / "templates" / "layout_base.xlsx"
@@ -27,7 +27,7 @@ def gerar_template(caminho: Path = CAMINHO_TEMPLATE) -> Path:
     dic = wb.active
     dic.title = "Dicionario"
     dic.append(["Campo", "Tipo", "Obrigatório", "Domínio / Regra", "Descrição"])
-    for c in layout.campos():
+    for c in layout.todos_campos():
         dic.append([c["nome"], _TIPOS[c["tipo"]], layout.texto_obrigatorio(c),
                     layout.descricao_dominio(c), c["descricao"]])
     for cel in dic[1]:
@@ -40,13 +40,13 @@ def gerar_template(caminho: Path = CAMINHO_TEMPLATE) -> Path:
     dic.freeze_panes = "A2"
 
     base = wb.create_sheet("Base")
-    base.append(layout.nomes())
+    base.append(layout.nomes() + layout.nomes_internos())
     for i, cel in enumerate(base[1], start=1):
         cel.fill, cel.font = cab, fonte
         base.column_dimensions[get_column_letter(i)].width = max(16, len(cel.value) + 4)
     base.freeze_panes = "A2"
     # listas suspensas para domínios curtos
-    for i, c in enumerate(layout.campos(), start=1):
+    for i, c in enumerate(layout.todos_campos(), start=1):
         if "dominio" in c:
             lista = ",".join(str(x) for x in c["dominio"])
             if len(lista) <= 250:
@@ -80,6 +80,16 @@ def gerar_docs(caminho: Path = CAMINHO_DOCS) -> Path:
     for c in layout.campos():
         d = layout.descricao_dominio(c).replace("|", "\\|")
         linhas.append(f"| `{c['nome']}` | {_TIPOS[c['tipo']]} | {layout.texto_obrigatorio(c)} | {d} | {c['descricao']} |")
+    linhas += ["", "## Campos internos (v2, opcionais)", "", "Aceitos, validados e conciliados com a provisão; o uso no cálculo do capital entra na próxima versão. "
+               "Com qualquer parâmetro interno, o arquivo de definições (YAML) é obrigatório.", "", "| Campo | Tipo | Parâmetro interno | Domínio / Regra | Descrição |", "|---|---|---|---|---|"]
+    for c in layout.campos_internos():
+        d = layout.descricao_dominio(c).replace("|", "\\|")
+        linhas.append(f"| `{c['nome']}` | {_TIPOS[c['tipo']]} | {'Sim' if c.get('parametro') else 'Não'} | {d} | {c['descricao']} |")
+    linhas += ["", "## Nomes aceitos (CreditLens)", "", "| Nome aceito | Campo do PRISMO |", "|---|---|"]
+    linhas += [f"| `{a}` | `{b}` |" for a, b in layout.sinonimos().items()]
+    linhas += ["", "`prazo_anos` é convertido para meses. `garantia_tipo`: `financeira` vira `APLICACAO_FINANCEIRA`, `fidejussoria` vira `AVAL`, vazio vira `SEM_GARANTIA`. "
+               "Sem `id_operacao` nem `id_contrato`, `id_contraparte` identifica também a operação. `pd_interna` e `lgd_interna` continuam como campos da v1 e não contam como "
+               "parâmetro interno da v2.", "", "## Arquivo de definições", "", "```yaml", internos.MODELO_DEFINICOES.rstrip(), "```"]
     for nome, arq in layout.arquivos_opcionais().items():
         linhas += ["", f"## Arquivo opcional `{nome}`", "", f"{arq['descricao']}. {arq['regra']}. CSV próprio ou aba "
                    f"`{nome.capitalize()}` do XLSX.", "", "| Campo | Tipo | Regra | Descrição |", "|---|---|---|---|"]

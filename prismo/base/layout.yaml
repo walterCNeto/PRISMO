@@ -21,7 +21,7 @@ campos:
   - {nome: taxa_aa, tipo: float, obrigatorio: true, min: 0, regra: ">= 0, decimal ao ano", descricao: "Taxa efetiva anual da operação"}
   - {nome: indexador, tipo: str, obrigatorio: true, dominio: [PRE, CDI, IPCA, TR, USD, OUTRO], regra: "", descricao: "Indexador da operação"}
   - {nome: tipo_amortizacao, tipo: str, obrigatorio: true, dominio: [PRICE, SAC, BULLET, ROTATIVO], regra: "", descricao: "Sistema de amortização"}
-  - {nome: rating_interno, tipo: str, obrigatorio: true, regra: "Texto livre: escala própria do banco; se houver escala_rating, deve constar nela", descricao: "Rating interno do cliente/operação"}
+  - {nome: rating_interno, tipo: str, obrigatorio: false, regra: "Texto livre: escala própria do banco; se houver escala_rating, deve constar nela", descricao: "Rating interno do cliente/operação"}
   - {nome: pd_interna, tipo: float, obrigatorio: false, min: 0, max: 1, regra: "Entre 0 e 1", descricao: "Probabilidade de default anual do modelo interno"}
   - {nome: dias_atraso, tipo: int, obrigatorio: true, min: 0, regra: ">= 0; > 90 implica estagio_4966 = 3; > 30 com estágio 1 gera alerta", descricao: "Dias de atraso na data-base"}
   - {nome: estagio_4966, tipo: int, obrigatorio: true, dominio: [1, 2, 3], regra: "", descricao: "Estágio de risco conforme Res. CMN 4.966"}
@@ -32,6 +32,41 @@ campos:
   - {nome: lgd_interna, tipo: float, obrigatorio: false, min: 0, max: 1, regra: "Entre 0 e 1", descricao: "Perda dado o default do modelo interno"}
   - {nome: moeda, tipo: str, obrigatorio: true, dominio: [BRL, USD, EUR], regra: "Moeda de denominação; valores sempre em BRL equivalente", descricao: "Moeda de denominação da operação"}
 
+# Campos internos da v2 (todos opcionais): aceitos, validados e conciliados com a provisão; o motor ainda não os usa.
+# parametro: true = parâmetro interno (exige o arquivo de definições).
+campos_internos:
+  - {nome: cnpj_tomador, tipo: str, obrigatorio: false, regra: "Somente PJ; 14 dígitos com dígito verificador válido", descricao: "CNPJ do tomador (padrão do KMV)"}
+  - {nome: pd_12m, tipo: float, obrigatorio: false, parametro: true, min: 0, max: 1, regra: "0 <= pd_12m <= pd_lifetime <= 1; estágio 3 = 1; estágios 1 e 2 < 1", descricao: "PD interna de 12 meses"}
+  - {nome: pd_lifetime, tipo: float, obrigatorio: false, parametro: true, min: 0, max: 1, regra: "pd_12m <= pd_lifetime; estágio 3 = 1; estágios 1 e 2 < 1; exige maturidade_meses", descricao: "PD interna da vida da operação"}
+  - {nome: maturidade_meses, tipo: float, obrigatorio: false, parametro: true, regra: "> 0; obrigatória com pd_lifetime", descricao: "Maturidade residual em meses"}
+  - {nome: lgd, tipo: float, obrigatorio: false, parametro: true, min: 0, max: 1, regra: "Entre 0 e 1; exige tipo_lgd (na linha ou o padrão das definições)", descricao: "LGD interna (estágios 1 e 2)"}
+  - {nome: tipo_lgd, tipo: str, obrigatorio: false, dominio: [longo_prazo, downturn], regra: "Vazio assume tipo_lgd_padrao das definições, com alerta", descricao: "Tipo da LGD informada"}
+  - {nome: meses_em_default, tipo: float, obrigatorio: false, min: 0, regra: ">= 0; obrigatório no estágio 3 quando houver parâmetro interno", descricao: "Meses desde o default"}
+  - {nome: lgd_default_atual, tipo: float, obrigatorio: false, parametro: true, min: 0, max: 1, regra: "Entre 0 e 1; estágio 3", descricao: "LGD em default atual (BEEL)"}
+  - {nome: ccf, tipo: float, obrigatorio: false, parametro: true, min: 0, max: 1, regra: "Entre 0 e 1", descricao: "Fator de conversão do limite não utilizado"}
+
+# Nomes aceitos no lugar dos do PRISMO (CreditLens e a especificação da v2). Sem diferença de maiúsculas.
+# A coluna do PRISMO, se presente, prevalece. prazo_anos é convertido para meses.
+sinonimos:
+  id_contrato: id_operacao
+  id_contraparte: id_cliente
+  exposicao: saldo_devedor
+  limite: limite_disponivel
+  modalidade: modalidade_bcb
+  segmento: tipo_pessoa
+  estagio: estagio_4966
+  garantia_tipo: tipo_garantia
+  garantia_valor: valor_garantia
+  rating: rating_interno
+  pd: pd_12m
+  prazo_anos: maturidade_meses
+
+# Nomes aceitos na curva_lgd (curva do CreditLens).
+sinonimos_curva:
+  segmento_irb: modalidade
+  meses: mes_em_default
+  lgd_elbe: lgd
+
 # Arquivos opcionais entregues junto da base.
 arquivos_opcionais:
   escala_rating:
@@ -40,3 +75,10 @@ arquivos_opcionais:
     campos:
       - {nome: rating_interno, tipo: str, obrigatorio: true, regra: "Único; cobre todos os ratings da base", descricao: "Rating na escala do banco"}
       - {nome: pd_12m, tipo: float, obrigatorio: true, regra: "Em (0, 1]", descricao: "Probabilidade de default em 12 meses (decimal)"}
+  curva_lgd:
+    descricao: "Curva interna de LGD por tempo em default (estágio 3)"
+    regra: "lgd monótona não decrescente em mes_em_default dentro de cada modalidade (fora disso, alerta); modalidade 'todos' vale para as sem curva própria"
+    campos:
+      - {nome: modalidade, tipo: str, obrigatorio: true, regra: "Código de modalidade_bcb ou todos", descricao: "Modalidade"}
+      - {nome: mes_em_default, tipo: float, obrigatorio: true, regra: ">= 0; único por modalidade", descricao: "Meses desde o default"}
+      - {nome: lgd, tipo: float, obrigatorio: true, regra: "Entre 0 e 1", descricao: "LGD em default nesse mês"}

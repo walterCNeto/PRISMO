@@ -6,12 +6,14 @@ import streamlit as st
 
 import comum
 from comum import inteiro, num
+from prismo.base import internos
 from prismo.relatorio import rotulos
 from prismo.relatorio.figuras import _densidade
 from prismo.uso import execucao, layout_publico, segmentos
 
 AVISO_SIGILO = ("Use apenas bases hipotéticas. Não envie dados reais de clientes (sigilo bancário e LGPD). Para uso com carteira real, o PRISMO é instalado no "
                 "ambiente do próprio banco.")
+AVISO_INTERNOS = "Campos internos validados e conciliados; o uso no cálculo do capital entra na próxima versão."
 MODOS = ["Exemplo guiado", "Validar minha base", "Rodar"]
 EXEMPLO, MINHA = "Base de exemplo do segmento", "Minha base validada"
 RECORTES = {"modalidade": "Modalidade", "secao_cnae": "Setor (seção CNAE)", "tipo_pessoa": "Tipo de pessoa", "tipo_garantia": "Garantia", "estagio": "Estágio", "grupo": "Maiores grupos"}
@@ -40,8 +42,10 @@ def guardado(chave: tuple):
 
 
 @st.cache_data(show_spinner=False)          # só arquivos do pacote, nunca a base enviada
-def arquivos(segmento: str) -> tuple[bytes, bytes, bytes]:
-    return execucao.base_exemplo(segmento), layout_publico.modelo_csv(), layout_publico.dicionario_xlsx()
+def arquivos(segmento: str) -> tuple[bytes, ...]:
+    return (execucao.base_exemplo(segmento), layout_publico.modelo_csv(), layout_publico.dicionario_xlsx(),
+            execucao.base_exemplo(segmento, com_internos=True), layout_publico.modelo_csv(com_internos=True),
+            layout_publico.modelo_definicoes(), layout_publico.modelo_curva())
 
 
 @st.cache_data(show_spinner=False)
@@ -60,6 +64,49 @@ def aquecer() -> None:
 
 def csv_br(t: pd.DataFrame) -> bytes:
     return t.to_csv(index=False, sep=";", decimal=",", float_format="%.3f").encode("utf-8-sig")
+
+
+def validar_envio(base, definicoes, curva) -> None:
+    """`base`, `definicoes`, `curva`: (conteúdo, nome) ou None. O resultado fica só na sessão."""
+    s.uso_base = s.uso_relatorio = s.uso_erro = s.uso_interno = None
+    s.uso_res = {k: v for k, v in s.get("uso_res", {}).items() if k[0] != MINHA}
+    try:
+        df = execucao.ler_arquivo(*base)
+        d = internos.ler_definicoes(definicoes[0]) if definicoes else None
+        c = execucao.ler_curva(*curva) if curva else None
+        rel = execucao.validar_base(df, execucao.carregar_parametros()[0], d, c)
+        s.uso_relatorio = (rel.ok, rel.resumo(), rel.to_dataframe(), rel.por_operacao())
+        s.uso_base = execucao.tipar(df) if rel.ok else None
+        if internos.tem_campo_interno(df) or c is not None:
+            conciliacao = internos.conciliar(df) if rel.ok and internos.tem_parametro_interno(df) else None
+            s.uso_interno = (conciliacao, df.attrs.get("sinonimos", {}))
+        else:
+            s.uso_interno = (None, df.attrs.get("sinonimos", {})) if df.attrs.get("sinonimos") else None
+        s.uso_tem_interno = internos.tem_campo_interno(df) or c is not None
+    except ValueError as e:
+        s.uso_erro = str(e)
+    except Exception as e:
+        s.uso_erro = f"Não foi possível validar o arquivo ({type(e).__name__})."
+
+
+def mostrar_internos() -> None:
+    conciliacao, sinonimos = s.uso_interno
+    if sinonimos:
+        st.caption("Colunas reconhecidas por nome equivalente: " + ", ".join(f"{a} → {b}" for a, b in sinonimos.items()) + ".")
+    if s.get("uso_tem_interno") and s.uso_base is not None:
+        st.info(AVISO_INTERNOS)
+    if conciliacao is None:
+        return
+    st.subheader("Conciliação da provisão")
+    st.caption("Provisão informada contra PD × LGD × EAD pelos parâmetros internos: pd_12m no estágio 1, pd_lifetime no 2 e, no 3, PD = 1 com lgd_default_atual. "
+               "EAD = saldo_devedor + ccf × limite_disponivel (sem ccf, só o saldo). Percentuais sobre o saldo das operações conciliadas; operação sem todos os "
+               "parâmetros fica fora e reduz a cobertura. Diferença = informada − parâmetros, em pontos percentuais.")
+    t = conciliacao.copy()
+    for c in t.columns[4:]:
+        t[c] = t[c].map(num, na_action="ignore")
+    t.columns = ["Modalidade", "Estágio", "Operações", "Conciliadas", "Cobertura, % do saldo", "Provisão informada, %", "Pelos parâmetros, %", "Diferença, p.p."]
+    st.dataframe(t, hide_index=True, width="stretch")
+    st.download_button("Conciliação da provisão (CSV)", csv_br(conciliacao), "conciliacao_provisao_prismo.csv", "text/csv", on_click="ignore")
 
 
 def com_guia(guiado: bool, texto: str):
@@ -201,11 +248,19 @@ seg = st.selectbox("Segmento", segmentos.SEGMENTOS, index=2, key="segmento_uso")
 if segmentos.generico(seg):
     st.warning(f"{seg}: {segmentos.AVISO_GENERICO} (composição típica da carteira e fator da instituição). Régua regulatória e concentração-alvo são as do segmento.")
 st.caption(f"Régua da Res. BCB 352: {segmentos.regua(seg)}. Data-base dos parâmetros: {comum.data_br(execucao.data_base())}.")
-exemplo, modelo, dicionario = arquivos(seg)
+exemplo, modelo, dicionario, exemplo_i, modelo_i, definicoes_modelo, curva_modelo = arquivos(seg)
 c = st.columns(3)
 c[0].download_button(f"Base de exemplo {seg} (CSV)", exemplo, f"base_exemplo_{seg.lower()}.csv", "text/csv", on_click="ignore")
 c[1].download_button("Modelo de layout, 20 linhas (CSV)", modelo, "modelo_prismo.csv", "text/csv", on_click="ignore")
 c[2].download_button("Dicionário de campos (XLSX)", dicionario, "dicionario_prismo.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", on_click="ignore")
+with st.expander("Parâmetros internos (opcional): modelos e base de exemplo"):
+    st.markdown("A base pode trazer PD, LGD, CCF, maturidade e CNPJ do tomador, nos nomes do PRISMO ou do CreditLens. Com qualquer parâmetro interno, o arquivo de "
+                "definições é obrigatório. Os valores das bases de exemplo são sintéticos, e nelas o cnpj_tomador vai vazio. " + AVISO_INTERNOS)
+    c = st.columns(4)
+    c[0].download_button(f"Base de exemplo {seg} com campos internos (CSV)", exemplo_i, f"base_exemplo_{seg.lower()}_internos.csv", "text/csv", on_click="ignore")
+    c[1].download_button("Modelo com campos internos, 20 linhas (CSV)", modelo_i, "modelo_prismo_internos.csv", "text/csv", on_click="ignore")
+    c[2].download_button("Arquivo de definições (YAML)", definicoes_modelo, "definicoes_prismo.yaml", "application/yaml", on_click="ignore")
+    c[3].download_button("Curva de LGD em default (CSV)", curva_modelo, "curva_lgd_prismo.csv", "text/csv", on_click="ignore")
 modo = st.radio("Modo", MODOS, horizontal=True, key="modo_uso")
 
 if modo == "Exemplo guiado":
@@ -220,28 +275,30 @@ elif modo == "Validar minha base":
     st.warning(AVISO_SIGILO)
     st.markdown(f"CSV ou XLSX no layout do modelo, até {inteiro(execucao.MAX_LINHAS)} linhas e 10 MB. A data-base das datas é {comum.data_br(execucao.data_base())}.")
     arq = st.file_uploader("Base hipotética", type=["csv", "xlsx"], key="arquivo_uso")
-    if arq is not None and s.get("uso_arquivo") != arq.file_id:
-        s.uso_arquivo, s.uso_base, s.uso_relatorio, s.uso_erro = arq.file_id, None, None, None
-        s.uso_res = {k: v for k, v in s.get("uso_res", {}).items() if k[0] != MINHA}
-        try:
-            df = execucao.ler_arquivo(arq.getvalue(), arq.name)
-            rel = execucao.validar_base(df, execucao.carregar_parametros()[0])
-            s.uso_relatorio = (rel.ok, rel.resumo(), rel.to_dataframe())
-            s.uso_base = execucao.tipar(df) if rel.ok else None
-        except ValueError as e:
-            s.uso_erro = str(e)
-        except Exception as e:
-            s.uso_erro = f"Não foi possível validar o arquivo ({type(e).__name__})."
+    colunas = st.columns(2)
+    arq_def = colunas[0].file_uploader("Arquivo de definições (com parâmetros internos)", type=["yaml", "yml"], key="definicoes_uso")
+    arq_curva = colunas[1].file_uploader("Curva de LGD em default (opcional)", type=["csv", "xlsx"], key="curva_uso")
+    envio = tuple(a.file_id if a is not None else None for a in (arq, arq_def, arq_curva))
+    if envio != s.get("uso_arquivo"):
+        s.uso_arquivo = envio
+        if arq is not None:
+            validar_envio(*((a.getvalue(), a.name) if a is not None else None for a in (arq, arq_def, arq_curva)))
+    if st.button("Validar a base de exemplo com campos internos", key="validar_exemplo_internos"):
+        validar_envio((exemplo_i, "base.csv"), (definicoes_modelo, "definicoes.yaml"), (curva_modelo, "curva.csv"))
     if s.get("uso_erro"):
         st.error(s.uso_erro)
     elif s.get("uso_relatorio"):
-        ok, resumo, achados = s.uso_relatorio
+        ok, resumo, achados, por_operacao = s.uso_relatorio
         (st.success if ok else st.error)(resumo)
         if len(achados):
             st.dataframe(achados, hide_index=True, width="stretch")
-            st.download_button("Relatório de validação (CSV)", csv_br(achados), "validacao_prismo.csv", "text/csv", on_click="ignore")
+            c = st.columns(2)
+            c[0].download_button("Relatório de validação por campo (CSV)", csv_br(achados), "validacao_prismo.csv", "text/csv", on_click="ignore")
+            c[1].download_button("Relatório por operação (CSV)", csv_br(por_operacao), "validacao_prismo_por_operacao.csv", "text/csv", on_click="ignore")
         if ok:
             st.info('Base aprovada. Escolha o modo "Rodar" para calcular.')
+        if s.get("uso_interno"):
+            mostrar_internos()
 
 else:
     origens = [EXEMPLO] + ([MINHA] if s.get("uso_base") is not None else [])
@@ -249,12 +306,14 @@ else:
     if len(origens) == 1:
         st.caption('Para rodar a sua base, envie e aprove um arquivo em "Validar minha base".')
     chave = (origem, seg)
+    if origem == MINHA and s.get("uso_tem_interno"):
+        st.info(AVISO_INTERNOS)
     st.caption("Execução reduzida do motor: leva de 20 segundos a 3 minutos.")
     colunas = st.columns([1, 1, 4])
     if colunas[0].button("Rodar", type="primary", key="rodar"):
         rodar(s.uso_base if origem == MINHA else base_de_exemplo(seg), seg, chave)
     if s.get("uso_base") is not None and colunas[1].button("Descartar base", key="descartar"):
-        for k in ("uso_base", "uso_relatorio", "uso_erro"):
+        for k in ("uso_base", "uso_relatorio", "uso_erro", "uso_interno", "uso_tem_interno"):
             s[k] = None
         s.uso_res = {k: v for k, v in s.get("uso_res", {}).items() if k[0] != MINHA}
         st.rerun()

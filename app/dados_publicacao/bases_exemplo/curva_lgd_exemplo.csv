@@ -1,0 +1,81 @@
+modalidade,mes_em_default,lgd
+PF - Cartão de crédito,0,0.75
+PF - Cartão de crédito,6,0.83
+PF - Cartão de crédito,12,0.91
+PF - Cartão de crédito,24,1.0
+PF - Cartão de crédito,36,1.0
+PF - Empréstimo com consignação em folha,0,0.35
+PF - Empréstimo com consignação em folha,6,0.43
+PF - Empréstimo com consignação em folha,12,0.51
+PF - Empréstimo com consignação em folha,24,0.63
+PF - Empréstimo com consignação em folha,36,0.7
+PF - Empréstimo sem consignação em folha,0,0.55
+PF - Empréstimo sem consignação em folha,6,0.63
+PF - Empréstimo sem consignação em folha,12,0.71
+PF - Empréstimo sem consignação em folha,24,0.83
+PF - Empréstimo sem consignação em folha,36,0.9
+PF - Habitacional,0,0.2
+PF - Habitacional,6,0.28
+PF - Habitacional,12,0.36
+PF - Habitacional,24,0.48
+PF - Habitacional,36,0.55
+PF - Veículos,0,0.4
+PF - Veículos,6,0.48
+PF - Veículos,12,0.56
+PF - Veículos,24,0.68
+PF - Veículos,36,0.75
+PF - Rural e agroindustrial,0,0.55
+PF - Rural e agroindustrial,6,0.63
+PF - Rural e agroindustrial,12,0.71
+PF - Rural e agroindustrial,24,0.83
+PF - Rural e agroindustrial,36,0.9
+PF - Outros créditos,0,0.55
+PF - Outros créditos,6,0.63
+PF - Outros créditos,12,0.71
+PF - Outros créditos,24,0.83
+PF - Outros créditos,36,0.9
+PJ - Capital de giro,0,0.55
+PJ - Capital de giro,6,0.63
+PJ - Capital de giro,12,0.71
+PJ - Capital de giro,24,0.83
+PJ - Capital de giro,36,0.9
+PJ - Cheque especial e conta garantida,0,0.55
+PJ - Cheque especial e conta garantida,6,0.63
+PJ - Cheque especial e conta garantida,12,0.71
+PJ - Cheque especial e conta garantida,24,0.83
+PJ - Cheque especial e conta garantida,36,0.9
+PJ - Operações com recebíveis,0,0.55
+PJ - Operações com recebíveis,6,0.63
+PJ - Operações com recebíveis,12,0.71
+PJ - Operações com recebíveis,24,0.83
+PJ - Operações com recebíveis,36,0.9
+PJ - Comércio exterior,0,0.55
+PJ - Comércio exterior,6,0.63
+PJ - Comércio exterior,12,0.71
+PJ - Comércio exterior,24,0.83
+PJ - Comércio exterior,36,0.9
+PJ - Investimento,0,0.55
+PJ - Investimento,6,0.63
+PJ - Investimento,12,0.71
+PJ - Investimento,24,0.83
+PJ - Investimento,36,0.9
+PJ - Financiamento de infraestrutura/desenvolvimento/projeto e outros créditos,0,0.55
+PJ - Financiamento de infraestrutura/desenvolvimento/projeto e outros créditos,6,0.63
+PJ - Financiamento de infraestrutura/desenvolvimento/projeto e outros créditos,12,0.71
+PJ - Financiamento de infraestrutura/desenvolvimento/projeto e outros créditos,24,0.83
+PJ - Financiamento de infraestrutura/desenvolvimento/projeto e outros créditos,36,0.9
+PJ - Habitacional,0,0.2
+PJ - Habitacional,6,0.28
+PJ - Habitacional,12,0.36
+PJ - Habitacional,24,0.48
+PJ - Habitacional,36,0.55
+PJ - Rural e agroindustrial,0,0.55
+PJ - Rural e agroindustrial,6,0.63
+PJ - Rural e agroindustrial,12,0.71
+PJ - Rural e agroindustrial,24,0.83
+PJ - Rural e agroindustrial,36,0.9
+PJ - Outros créditos,0,0.55
+PJ - Outros créditos,6,0.63
+PJ - Outros créditos,12,0.71
+PJ - Outros créditos,24,0.83
+PJ - Outros créditos,36,0.9

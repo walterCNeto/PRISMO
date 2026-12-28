@@ -43,13 +43,27 @@ def carregar_parametros() -> tuple[conjunto.ConjuntoParametros, np.ndarray]:
     return c, c.tabelas.pop("desconto").to_numpy()
 
 
-def base_exemplo(segmento: str) -> bytes:
-    return (BASES / f"base_exemplo_{segmento.lower()}.csv").read_bytes()
+def base_exemplo(segmento: str, com_internos: bool = False) -> bytes:
+    return (BASES / f"base_exemplo_{segmento.lower()}{'_internos' if com_internos else ''}.csv").read_bytes()
 
 
 # ------------------------------------------------------------------ leitura e validação
 def ler_arquivo(conteudo: bytes, nome: str) -> pd.DataFrame:
-    """CSV (vírgula ou ponto e vírgula, este com vírgula decimal) ou XLSX, como texto. ValueError com mensagem para a tela."""
+    """A base: CSV (vírgula ou ponto e vírgula, este com vírgula decimal) ou XLSX, como texto, com os nomes sinônimos já trocados.
+    ValueError com mensagem para a tela."""
+    floats = [c["nome"] for c in layout.todos_campos() if c["tipo"] == "float"]
+    return _ler(conteudo, nome, "Base", layout.aplicar_sinonimos, floats)
+
+
+def ler_curva(conteudo: bytes, nome: str) -> pd.DataFrame:
+    """A tabela anexa curva_lgd (CSV ou XLSX com a aba Curva_lgd), aceitando os nomes da curva do CreditLens."""
+    def renomear(df):
+        df = df.rename(columns=lambda c: str(c).lower())
+        return df.rename(columns={a: b for a, b in layout.sinonimos_curva().items() if a in df and b not in df})
+    return _ler(conteudo, nome, "Curva_lgd", renomear, ["mes_em_default", "lgd"])
+
+
+def _ler(conteudo: bytes, nome: str, aba: str, renomear, floats: list[str]) -> pd.DataFrame:
     if len(conteudo) > MAX_BYTES:
         raise ValueError(f"Arquivo acima de {MAX_BYTES // 1024 ** 2} MB.")
     ext = Path(nome).suffix.lower()
@@ -61,14 +75,17 @@ def ler_arquivo(conteudo: bytes, nome: str) -> pd.DataFrame:
                 texto = conteudo.decode("latin-1")
             sep = ";" if texto.split("\n", 1)[0].count(";") > texto.split("\n", 1)[0].count(",") else ","
             df = pd.read_csv(io.StringIO(texto), sep=sep, dtype=str, keep_default_na=False, na_values=[""], nrows=MAX_LINHAS + 1)
+            df.columns = [str(c).strip() for c in df.columns]
             if sep == ";":
-                for c in (c["nome"] for c in layout.campos() if c["tipo"] == "float"):
+                # antes dos sinônimos, para converter a vírgula decimal também das colunas renomeadas
+                nomes = {str(a).lower(): b for a, b in {**layout.sinonimos(), **layout.sinonimos_curva()}.items()}
+                for c in [c for c in df.columns if c in floats or nomes.get(c.lower()) in floats]:
                     if c in df:
                         v = df[c].astype("string")
                         df[c] = v.where(~v.str.contains(",", na=False), v.str.replace(".", "", regex=False).str.replace(",", ".", regex=False)).astype(object)
         elif ext == ".xlsx":
             xl = pd.ExcelFile(io.BytesIO(conteudo), engine="openpyxl")
-            df = xl.parse("Base" if "Base" in xl.sheet_names else xl.sheet_names[0], dtype=str, nrows=MAX_LINHAS + 1)
+            df = xl.parse(aba if aba in xl.sheet_names else xl.sheet_names[0], dtype=str, nrows=MAX_LINHAS + 1)
         else:
             raise ValueError("Formato não suportado: envie .csv ou .xlsx.")
     except ValueError as e:
@@ -82,23 +99,24 @@ def ler_arquivo(conteudo: bytes, nome: str) -> pd.DataFrame:
     if len(df) > MAX_LINHAS:
         raise ValueError(f"O arquivo passa de {MAX_LINHAS:,} linhas.".replace(",", "."))
     df.columns = [str(c).strip() for c in df.columns]
-    return df.reset_index(drop=True)
+    return renomear(df.reset_index(drop=True))
 
 
-def validar_base(df: pd.DataFrame, conj: conjunto.ConjuntoParametros) -> RelatorioValidacao:
+def validar_base(df: pd.DataFrame, conj: conjunto.ConjuntoParametros, definicoes: dict | None = None, curva: pd.DataFrame | None = None) -> RelatorioValidacao:
     """O validador do layout mais o que o motor exige: número finito, modalidade do tipo de pessoa, CNAE com fator setorial e alguma operação adimplente."""
-    rel = validar(df, SimpleNamespace(data_base=conj.data_base))
+    df = layout.aplicar_sinonimos(df)
+    rel = validar(df, SimpleNamespace(data_base=conj.data_base), definicoes=definicoes, curva=curva)
     ids = df["id_operacao"].astype(str) if "id_operacao" in df else pd.Series([f"linha {i + 2}" for i in range(len(df))])
 
     def erro(campo: str, regra: str, mask) -> None:
         mask = np.asarray(pd.Series(mask, index=df.index).fillna(False), dtype=bool)
         if mask.any():
-            rel.erros.append(Achado("erro", campo, regra, int(mask.sum()), list(ids[mask].head(5))))
+            rel.erros.append(Achado("erro", campo, regra, int(mask.sum()), list(ids[mask].head(5)), list(ids[mask])))
 
     if len({*df.columns}) != len(df.columns):
         rel.erros.append(Achado("erro", "cabeçalho", "coluna repetida", len(df)))
         return rel
-    for c in layout.campos():
+    for c in layout.todos_campos():
         if c["tipo"] in ("int", "float") and c["nome"] in df:
             v, _ = _converter(df[c["nome"]], c["tipo"])
             erro(c["nome"], "valor infinito ou grande demais", v.abs() > 1e15)

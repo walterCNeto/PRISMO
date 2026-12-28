@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from prismo.base import escala_rating, layout
+from prismo.base import escala_rating, internos, layout
 from prismo.config import RodadaConfig
 
 N_EXEMPLOS = 5
@@ -20,6 +20,7 @@ class Achado:
     regra: str
     n_linhas: int
     exemplos: list[str] = field(default_factory=list)
+    ids: list[str] = field(default_factory=list)          # todas as operações do achado
 
 
 @dataclass
@@ -42,6 +43,11 @@ class RelatorioValidacao:
         ]
         return pd.DataFrame(linhas, columns=["severidade", "campo", "regra", "n_linhas",
                                              "pct_linhas", "exemplos_id_operacao"])
+
+    def por_operacao(self) -> pd.DataFrame:
+        """Uma linha por operação e regra; achado sem operação (coluna, arquivo anexo) sai com "(base)"."""
+        linhas = [(i, a.severidade, a.campo, a.regra) for a in self.erros + self.alertas for i in (a.ids or ["(base)"])]
+        return pd.DataFrame(linhas, columns=["id_operacao", "severidade", "campo", "regra"])
 
     def resumo(self) -> str:
         status = "APROVADA" if self.ok else "REPROVADA"
@@ -102,9 +108,11 @@ def _converter(s: pd.Series, tipo: str) -> tuple[pd.Series, pd.Series]:
     return v, ~nulo & v.isna()
 
 
-def validar(df: pd.DataFrame, config: RodadaConfig, escala: pd.DataFrame | None = None) -> RelatorioValidacao:
-    """`escala`: arquivo opcional escala_rating (rating_interno, pd_12m) do banco."""
-    df = df.reset_index(drop=True)
+def validar(df: pd.DataFrame, config: RodadaConfig, escala: pd.DataFrame | None = None,
+            definicoes: dict | None = None, curva: pd.DataFrame | None = None) -> RelatorioValidacao:
+    """`escala`: arquivo opcional escala_rating (rating_interno, pd_12m) do banco. `definicoes`: conteúdo do arquivo de
+    definições; `curva`: tabela anexa curva_lgd (ambos da v2)."""
+    df = layout.aplicar_sinonimos(df.reset_index(drop=True))
     rel = RelatorioValidacao(n_linhas=len(df))
     ids = (df["id_operacao"].astype(str) if "id_operacao" in df
            else pd.Series([f"linha {i + 2}" for i in range(len(df))]))
@@ -113,15 +121,15 @@ def validar(df: pd.DataFrame, config: RodadaConfig, escala: pd.DataFrame | None 
         mask = pd.Series(mask, index=df.index).fillna(False).astype(bool)
         n = int(mask.sum())
         if n:
-            ach = Achado(sev, campo, regra, n, list(ids[mask].head(N_EXEMPLOS)))
+            ach = Achado(sev, campo, regra, n, list(ids[mask].head(N_EXEMPLOS)), list(ids[mask]))
             (rel.erros if sev == "erro" else rel.alertas).append(ach)
 
     # 1. schema, tipos e domínios -------------------------------------------------
     t: dict[str, pd.Series] = {}
-    nomes = layout.nomes()
+    nomes = layout.nomes() + layout.nomes_internos()
     for extra in [c for c in df.columns if c not in nomes]:
         rel.alertas.append(Achado("alerta", extra, "coluna fora do layout (ignorada)", len(df)))
-    for c in layout.campos():
+    for c in layout.todos_campos():
         nome = c["nome"]
         if nome not in df.columns:
             if c.get("obrigatorio"):
@@ -204,4 +212,7 @@ def validar(df: pd.DataFrame, config: RodadaConfig, escala: pd.DataFrame | None 
             reg("alerta", "data_avaliacao_garantia", "garantia avaliada há mais de 24 meses",
                 com_g & (av < db - pd.DateOffset(months=24)))
             reg("alerta", "data_avaliacao_garantia", "garantia sem data de avaliação", com_g & av.isna())
+
+    # 3. parâmetros internos (v2) ------------------------------------------------
+    internos.validar(df, t, reg, rel, Achado, definicoes, curva)
     return rel

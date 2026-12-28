@@ -85,6 +85,28 @@ def test_modelo_de_20_linhas():
     assert at.session_state["uso_res"]["Minha base validada", "S3"][1].operacoes == 20
 
 
+def test_campos_internos_na_tela():
+    at = abrir(modo="Validar minha base")
+    at.button(key="validar_exemplo_internos").click().run()
+    sem_erro(at)
+    assert "APROVADA" in at.success[0].value
+    aviso = "Campos internos validados e conciliados; o uso no cálculo do capital entra na próxima versão."
+    assert aviso in [x.value for x in at.info]
+    tabela = at.dataframe[0].value
+    assert "Diferença, p.p." in tabela.columns and (tabela.Modalidade == "Total").sum() == 4
+
+
+def test_internos_sem_definicoes():
+    at = abrir(modo="Validar minha base")
+    enviar(at, layout_publico.modelo_csv(com_internos=True), "m.csv")
+    assert "REPROVADA" in at.error[0].value and "definicoes" in set(at.dataframe[0].value.campo)
+    assert at.session_state["uso_base"] is None
+    at.file_uploader(key="definicoes_uso").upload("d.yaml", layout_publico.modelo_definicoes(), "application/yaml")
+    at.run()
+    sem_erro(at)
+    assert "APROVADA" in at.success[0].value and len(at.session_state["uso_base"]) == 20
+
+
 def test_base_invalida():
     b = layout_publico.exemplos()
     b.loc[0, "saldo_devedor"] = "-1"

@@ -37,17 +37,25 @@ def _gerar(a) -> int:
 
 
 def _validar(a) -> int:
-    from prismo.base import escala_rating
+    from prismo.base import escala_rating, internos
     from prismo.base.validador import carregar_base, validar
+    from prismo.uso import execucao
 
     cfg = carregar_config(a.config)
     arq = Path(a.arquivo)
-    rel = validar(carregar_base(arq), cfg, escala_rating.carregar(a.escala) if a.escala else None)
+    df = carregar_base(arq)
+    definicoes = internos.ler_definicoes(Path(a.definicoes).read_bytes()) if a.definicoes else None
+    curva = execucao.ler_curva(Path(a.curva).read_bytes(), a.curva) if a.curva else None
+    rel = validar(df, cfg, escala_rating.carregar(a.escala) if a.escala else None, definicoes, curva)
     print(rel.resumo())
     for ach in rel.erros + rel.alertas:
         print(f"  [{ach.severidade}] {ach.campo}: {ach.regra} — {ach.n_linhas} linhas; ex.: {', '.join(ach.exemplos)}")
     base = Path(a.saida) / f"validacao_{arq.stem}"
     print(f"Relatórios: {rel.exportar_csv(base.with_suffix('.csv'))} | {rel.exportar_xlsx(base.with_suffix('.xlsx'))}")
+    if rel.ok and internos.tem_parametro_interno(df):
+        destino = Path(a.saida) / f"conciliacao_{arq.stem}.csv"
+        internos.conciliar(df).to_csv(destino, index=False, encoding="utf-8-sig", float_format="%.3f")
+        print(f"Conciliação da provisão: {destino}")
     return 0 if rel.ok else 1
 
 
@@ -71,6 +79,8 @@ def main(argv=None) -> int:
     v.add_argument("--config", required=True)
     v.add_argument("--arquivo", required=True)
     v.add_argument("--escala", help="arquivo opcional escala_rating (csv|xlsx)")
+    v.add_argument("--definicoes", help="arquivo de definições dos parâmetros internos (yaml)")
+    v.add_argument("--curva", help="tabela anexa curva_lgd (csv|xlsx)")
     v.add_argument("--saida", default="saida/")
     v.set_defaults(f=_validar)
     t = sub.add_parser("template", help="regenera template Excel e docs/layout.md")

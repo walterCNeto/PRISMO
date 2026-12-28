@@ -22,6 +22,70 @@ def campos() -> list[dict]:
     return _layout_bruto()["campos"]
 
 
+def campos_internos() -> list[dict]:
+    return _layout_bruto()["campos_internos"]
+
+
+def todos_campos() -> list[dict]:
+    return campos() + campos_internos()
+
+
+def nomes_internos() -> list[str]:
+    return [c["nome"] for c in campos_internos()]
+
+
+def parametros_internos() -> list[str]:
+    """Campos cuja presença exige o arquivo de definições."""
+    return [c["nome"] for c in campos_internos() if c.get("parametro")]
+
+
+def sinonimos() -> dict[str, str]:
+    return _layout_bruto().get("sinonimos", {})
+
+
+def sinonimos_curva() -> dict[str, str]:
+    return _layout_bruto().get("sinonimos_curva", {})
+
+
+# valores do CreditLens para o tipo de garantia
+GARANTIA_SINONIMOS = {"financeira": "APLICACAO_FINANCEIRA", "fidejussoria": "AVAL", "fidejussória": "AVAL"}
+
+
+def aplicar_sinonimos(df: pd.DataFrame) -> pd.DataFrame:
+    """Renomeia colunas sinônimas (CreditLens) para as do PRISMO; o mapa aplicado fica em df.attrs["sinonimos"]. Idempotente."""
+    existentes = {str(c).strip().lower() for c in df.columns}
+    mapa: dict = {}
+    for c in df.columns:
+        chave = str(c).strip().lower()
+        alvo = sinonimos().get(chave)
+        if alvo and alvo not in existentes and alvo not in mapa.values():
+            mapa[c] = alvo
+    if not mapa:
+        return df
+    out = df.rename(columns=mapa)
+    usados = {str(k).strip().lower(): v for k, v in mapa.items()}
+    vazio = lambda s: s.isna() | (s.astype(str).str.strip() == "")  # noqa: E731
+    if "prazo_anos" in usados:
+        v = out["maturidade_meses"]
+        n = pd.to_numeric(v.astype("string").str.replace(",", ".", regex=False), errors="coerce") * 12
+        out["maturidade_meses"] = v.astype(object).where(n.isna(), n.astype("Float64").round(4).astype("string").astype(object))
+    if "garantia_tipo" in usados:
+        v = out["tipo_garantia"]
+        trocado = v.astype("string").str.strip().str.lower().map(GARANTIA_SINONIMOS)
+        out["tipo_garantia"] = v.astype(object).where(trocado.isna(), trocado).where(~vazio(v), "SEM_GARANTIA")
+        if "valor_garantia" in out:
+            sem = out["tipo_garantia"] == "SEM_GARANTIA"
+            out["valor_garantia"] = out["valor_garantia"].astype(object).where(~(sem & vazio(out["valor_garantia"])), "0")
+    # CreditLens: uma linha por contraparte (id_contrato opcional)
+    if usados.get("id_contraparte") == "id_cliente":
+        if "id_operacao" not in out:
+            out["id_operacao"] = out["id_cliente"]
+        elif usados.get("id_contrato") == "id_operacao":
+            out["id_operacao"] = out["id_operacao"].astype(object).where(~vazio(out["id_operacao"]), out["id_cliente"])
+    out.attrs["sinonimos"] = usados
+    return out
+
+
 def arquivos_opcionais() -> dict[str, dict]:
     return _layout_bruto().get("arquivos_opcionais", {})
 
@@ -31,7 +95,7 @@ def nomes() -> list[str]:
 
 
 def campo(nome: str) -> dict:
-    for c in campos():
+    for c in todos_campos():
         if c["nome"] == nome:
             return c
     raise KeyError(nome)
