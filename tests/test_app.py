@@ -77,6 +77,7 @@ def test_pagina_abre(pagina, instituicao, normalizar):
     assert not at.error, [e.value for e in at.error]
     texto = tudo(at)
     assert instituicao in texto
+    assert any(c.value.startswith("Copyright (c) 2026 Walter C. Neto") for c in at.caption)
     assert not [n for n in nomes_proibidos() if n.lower() in texto.lower()]
     assert "calibração" not in texto
     if normalizar:

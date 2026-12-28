@@ -1,5 +1,9 @@
 # PRISMO — Public-data Risk Integrated Scenario MOdel
 
+> **Licença proprietária.** Copyright (c) 2026 Walter C. Neto / WCN Softwares. Todos os direitos reservados. Nenhuma permissão de uso, cópia, modificação ou distribuição é concedida sem autorização prévia e por escrito ([LICENSE](LICENSE)).
+>
+> *Proprietary software. All rights reserved. No use, copying, modification or distribution without prior written authorization.*
+
 Motor de VaR de crédito (PF e PJ, horizonte de 1 a 5 anos) calibrado apenas com dados públicos de mercado, aplicável a bancos dos segmentos S1–S5. O banco fornece uma base interna em layout fixo e o PRISMO gera um relatório em PDF.
 
 **Estado atual (S4d):** configuração, layout, validador, gerador de base hipotética, coleta (inclusive CVM, companhias canceladas e eventos de default), perfil real do banco e calibragem de PD, escala, satélites macro, regimes, correlações, LGD e CCF, com validação da EDF. Os regimes são orientados a crédito, a PD dos satélites é a média condicional ao macro e a LGD tem versão de recessão. O núcleo do motor simula perdas econômicas e contábeis de 1 a 5 anos, com grupos econômicos e arrasto (seção Motor), com amostragem por importância e ponto de sela na cauda, nas leituras condicional e incondicional. A régua ASRF compara o capital com Basileia e com o Vasicek do filme, e o backtest compara a perda contábil com a despesa de provisão publicada. O núcleo reproduz o CreditLens em modo degenerado, e há decomposição da cauda, cenários ICAAP e NGFS, visão interna de exemplo e bateria de sensibilidades. O relatório final em PDF sai por instituição, com um volume de metodologia (seção Relatório).
@@ -217,12 +221,12 @@ Para conferir o modo localmente: `PRISMO_PUBLICACAO=1 streamlit run app/prismo_a
 
 No [share.streamlit.io](https://share.streamlit.io):
 
-1. Entrar com a conta do GitHub e autorizar o acesso aos repositórios privados.
+1. Entrar com a conta do GitHub.
 2. **Create app** → implantar a partir do GitHub; escolher este repositório e o branch `main`.
 3. **Main file path:** `app/prismo_app.py`.
 4. Em **Advanced settings**, escolher Python 3.12 e colar em **Secrets**: `PRISMO_PUBLICACAO = "1"`
 5. **Deploy.** As dependências vêm de `requirements.txt`.
-6. Por vir de repositório privado, o app nasce privado. Quem pode ver é definido em **Settings → Sharing**, por e-mail; conferir lá antes de divulgar o endereço.
+6. App de repositório público nasce público. Para restringir o acesso, usar **Settings → Sharing**; conferir lá antes de divulgar o endereço.
 
 A anonimização é nominal. A composição por modalidade, o fator da instituição e o backtest contra a despesa de provisão derivam de dados públicos do IF.data, e quem os comparar com essa fonte pode identificar a instituição. Vale considerar isso antes de liberar o acesso ou tornar o app público.
 

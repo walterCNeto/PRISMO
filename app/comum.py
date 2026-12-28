@@ -21,6 +21,8 @@ PERDA = rotulos.PERDA
 TRAVA = threading.RLock()
 RELATORIOS = RAIZ / "saida" / "relatorio"
 PUBLICACAO = Path(__file__).resolve().parent / "dados_publicacao"
+RODAPE = ("Copyright (c) 2026 Walter C. Neto / WCN Softwares (CNPJ 65.990.200/0001-84). Todos os direitos reservados. "
+          "Uso, cópia, modificação ou distribuição somente com autorização prévia e por escrito.")
 AVISO_PUBLICACAO = "Resultados ilustrativos sobre bases hipotéticas, calibrados com dados públicos. Uso mediante autorização de WCN Softwares."
 
 

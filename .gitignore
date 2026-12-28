@@ -9,6 +9,10 @@ dados/hipoteticos/*
 !dados/hipoteticos/.gitkeep
 # Segredos locais do Streamlit. app/dados_publicacao/ é versionada de propósito (python -m prismo.app_export)
 **/.streamlit/secrets.toml
+.streamlit/secrets.toml
+secrets.toml
+.env
+.env.*
 # Saídas de rodada
 saida/*
 !saida/.gitkeep

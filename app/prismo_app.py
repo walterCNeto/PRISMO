@@ -29,6 +29,7 @@ if publicado:
 todos = comum.instituicoes()
 if not todos:
     st.error("Não há rodada do motor gravada em saida/motor/.")
+    st.caption(comum.RODAPE)
     st.stop()
 
 paginas = [st.Page(f"paginas/{arq}.py", title=titulo, default=i == 0) for i, (arq, titulo) in enumerate(PAGINAS)]
@@ -61,3 +62,5 @@ with comum.TRAVA, formato.unidade(b.saldo if st.session_state.normalizar else No
     st.title(atual.title)
     st.caption(f"{b.nome} · data-base {comum.data_br(b.data_base)} · carteira hipotética construída a partir do perfil público da instituição")
     atual.run()
+    st.divider()
+    st.caption(comum.RODAPE)
