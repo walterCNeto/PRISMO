@@ -48,7 +48,8 @@ def test_exemplo_guiado(segmento):
     assert any(segmentos.AVISO_GENERICO in w.value for w in at.warning) == segmentos.generico(segmento)
     at.button(key="rodar_exemplo").click().run()
     sem_erro(at)
-    assert [x.label.removesuffix(", % da exposição") for x in at.metric] == ["Perda esperada", "VaR 99,9%", "Capital 99,9%"]
+    rotulos = lambda: [x.label.removesuffix(", % da exposição") for x in at.metric]  # noqa: E731
+    assert rotulos() == ["Perda esperada bruta", "Perda esperada líquida", "VaR 99,9% líquido", "Capital 99,9%"]
     assert all(len(x.value.split(",")[1]) == 3 for x in at.metric)
     assert at.selectbox(key="recorte_uso") and len(at.info) >= 4
     r = at.session_state["uso_res"]["Base de exemplo do segmento", segmento]
@@ -56,6 +57,12 @@ def test_exemplo_guiado(segmento):
     assert (m.capital > 0).all() and ((m["var"] - m.perda_esperada - m.capital).abs() < 1e-9).all()
     e = r.euler[(r.euler.perda == "economica") & (r.euler.recorte == "modalidade")]
     assert e.capital_alocado.sum() == pytest.approx(m.capital["economica"])
+    conta = m.loc[["economica", "contabil"]]
+    assert ((conta.perda_esperada_bruta - conta.perda_esperada - r.provisao).abs() < 1e-9).all() and (conta.perda_esperada_bruta > 0).all()
+    at.radio(key="perda_uso").set_value("contabil").run()
+    sem_erro(at)
+    assert rotulos() == [f"{n} {s}" for n, a in (("Perda esperada", "a"), ("VaR 99,9%", "o"), ("Capital 99,9%", "o")) for s in (f"brut{a}", f"líquid{a}")]
+    assert at.metric[4].value == at.metric[5].value
 
 
 def test_modelo_de_20_linhas():
@@ -126,3 +133,10 @@ def test_base_minima(pessoa, linhas):
     assert execucao.validar_base(b.reset_index(drop=True), conj).ok
     r = execucao.executar(execucao.tipar(b.reset_index(drop=True)), "S4")
     assert r.operacoes == linhas
+
+
+def test_amostra_do_aquecimento_roda():
+    """A página ignora falha no aquecimento; aqui ela aparece."""
+    b = layout_publico.exemplos()
+    a = pd.concat([b[b.tipo_pessoa == "PF"].head(5), b[b.tipo_pessoa == "PJ"].head(5)], ignore_index=True)
+    assert execucao.executar(execucao.tipar(a), "S3", cenarios=50).operacoes == 10

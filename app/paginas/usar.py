@@ -28,6 +28,15 @@ def base_de_exemplo(segmento: str) -> pd.DataFrame:
     return execucao.tipar(execucao.ler_arquivo(execucao.base_exemplo(segmento), "base.csv"))
 
 
+@st.cache_resource(show_spinner="Preparando o motor (só na primeira vez no servidor)")
+def aquecer() -> None:
+    """Compila as funções numba com 10 operações e 50 cenários, para o primeiro cálculo não pagar a compilação."""
+    b = layout_publico.exemplos()
+    amostra = pd.concat([b[b.tipo_pessoa == "PF"].head(5), b[b.tipo_pessoa == "PJ"].head(5)], ignore_index=True)
+    with comum.TRAVA_MOTOR:
+        execucao.executar(execucao.tipar(amostra), "S3", cenarios=50)
+
+
 def csv_br(t: pd.DataFrame) -> bytes:
     return t.to_csv(index=False, sep=";", decimal=",", float_format="%.3f").encode("utf-8-sig")
 
@@ -73,7 +82,8 @@ def distribuicao(r, perda: str, m) -> None:
     fig.add_annotation(x=var, y=topo * 1.2, ax=pe, ay=topo * 1.2, xref="x", yref="y", axref="x", ayref="y", text="", showarrow=True, arrowhead=2, arrowside="end+start",
                        arrowcolor=comum.MARINHO)
     fig.add_annotation(x=(pe + var) / 2, y=topo * 1.2, yshift=12, text=f"Capital {num(m.capital)}", showarrow=False, font={"color": comum.MARINHO})
-    fig.update_xaxes(title=f"Perda {rotulos.PERDA[perda].lower()} em 1 ano (% da exposição)")
+    liquida = "" if perda == "default" else " líquida da provisão"
+    fig.update_xaxes(title=f"Perda {rotulos.PERDA[perda].lower()}{liquida} em 1 ano (% da exposição)")
     fig.update_yaxes(showticklabels=False, showgrid=False, range=[0, topo * 1.38])
     comum.grafico(fig, 420)
 
@@ -85,14 +95,27 @@ def resultados(r, guiado: bool, origem: str) -> None:
     perda = st.radio("Perda", ["economica", "contabil", "default"], format_func=lambda p: rotulos.PERDA[p], horizontal=True, key="perda_uso")
     m = r.medidas.set_index("perda").loc[perda]
 
-    with com_guia(guiado, "**Perda esperada (PE):** a perda média em um ano; é custo do negócio e deve estar no preço e na provisão. **VaR 99,9%:** a perda que só é "
+    with com_guia(guiado, "**Perda esperada (PE):** a perda média em um ano; é custo do negócio e deve estar no preço e na provisão. A **bruta** é EAD × PD × LGD, sem "
+                          "provisão; a **líquida** desconta a provisão constituída. **VaR 99,9%:** a perda que só é "
                           "superada em 1 de cada 1.000 cenários. **Capital:** VaR menos PE, o colchão para o ano ruim. No dia a dia: compare o capital com o que o "
                           "conselho aceita comprometer (apetite por risco) e acompanhe a PE contra a despesa de provisão orçada."):
-        for coluna, (nome, v) in zip(st.columns(3), (("Perda esperada", m.perda_esperada), ("VaR 99,9%", m["var"]), ("Capital 99,9%", m.capital))):
-            with coluna.container(border=True):
-                st.metric(f"{nome}, % da exposição", num(v))
-        if m.perda_esperada < 0:
-            st.caption("PE negativa: a provisão das operações em estágio 3 supera a perda estimada delas, e a sobra entra como ganho.")
+        pe = [("Perda esperada bruta", m.perda_esperada_bruta), ("Perda esperada líquida", m.perda_esperada)]
+        if perda == "default":
+            linhas = [[("Perda esperada", m.perda_esperada), ("VaR 99,9%", m["var"]), ("Capital 99,9%", m.capital)]]
+        elif perda == "economica":
+            linhas = [pe, [("VaR 99,9% líquido", m["var"]), ("Capital 99,9%", m.capital)]]
+        else:
+            linhas = [pe, [("VaR 99,9% bruto", m.var_bruta), ("VaR 99,9% líquido", m["var"])],
+                      [("Capital 99,9% bruto", m.var_bruta - m.perda_esperada_bruta), ("Capital 99,9% líquido", m.capital)]]
+        for linha in linhas:
+            for coluna, (nome, v) in zip(st.columns(len(linha)), linha):
+                with coluna.container(border=True):
+                    st.metric(f"{nome}, % da exposição", num(v))
+        if perda == "default":
+            st.caption("A perda por default é sempre bruta: nenhuma provisão é abatida.")
+        else:
+            st.caption(f"Líquida = bruta menos a provisão constituída ({num(r.provisao)}% da exposição). Líquida negativa indica provisão acima da perda estimada."
+                       + (" O capital não muda: a provisão sai igualmente do VaR e da perda esperada." if perda == "contabil" else ""))
         fo = r.fontes[r.fontes.perda == perda]
         if len(fo):
             st.caption(f"Erro-padrão de simulação do capital: {num(fo[fo.fonte == 'Capital completo'].ep_efeito.iloc[0])} p.p. A rodada completa usa 10.000 cenários.")
@@ -121,7 +144,7 @@ def resultados(r, guiado: bool, origem: str) -> None:
                               "muito do saldo, há concentração de risco: candidatos a limite menor, preço maior ou mais garantia. Onde fica abaixo, há espaço para "
                               "crescer. Veja modalidade e setor para o apetite por risco e os maiores grupos para os limites por cliente."):
             rec = st.selectbox("Recorte", list(RECORTES), format_func=RECORTES.get, key="recorte_uso")
-            g = r.euler[(r.euler.perda == perda) & (r.euler.recorte == rec)].sort_values("contribuicao_es", ascending=False)
+            g = r.euler[(r.euler.perda == perda) & (r.euler.recorte == rec)].sort_values("pct_es", ascending=False)
             nomes = [rotulos.categoria(rec, c) for c in g.categoria]
             comum.barras_h(nomes[:20], g.pct_es.iloc[:20], "% das perdas na cauda de 99,9%")
             comum.tabela([[n, num(x.pct_saldo), num(x.pct_es), num(x.capital_alocado), num(x.pct_capital)] for n, x in zip(nomes, g.itertuples())],
@@ -129,7 +152,8 @@ def resultados(r, guiado: bool, origem: str) -> None:
 
     st.subheader("Baixar resultados")
     c = st.columns(4)
-    for coluna, rotulo, tabela, nome in ((c[0], "Medidas", r.medidas, "medidas"), (c[1], "Por fonte", r.fontes, "fontes"), (c[2], "Por recorte", r.euler, "recortes"),
+    medidas = r.medidas.rename(columns={"perda_esperada": "perda_esperada_liquida", "var": "var_liquido", "es": "es_liquido", "var_bruta": "var_bruto", "es_bruta": "es_bruto"})
+    for coluna, rotulo, tabela, nome in ((c[0], "Medidas", medidas, "medidas"), (c[1], "Por fonte", r.fontes, "fontes"), (c[2], "Por recorte", r.euler, "recortes"),
                                          (c[3], "Cenários", r.distribuicao, "cenarios")):
         coluna.download_button(f"{rotulo} (CSV)", csv_br(tabela), f"prismo_{r.segmento.lower()}_{nome}.csv", "text/csv", key=f"baixar_{nome}", on_click="ignore")
 
@@ -199,3 +223,9 @@ else:
         st.rerun()
     if r := s.get("uso_res", {}).get(chave):
         resultados(r, False, origem)
+
+# no fim do script, para a página já estar desenhada enquanto compila
+try:
+    aquecer()
+except Exception:            # sem aquecimento, o primeiro cálculo compila
+    pass

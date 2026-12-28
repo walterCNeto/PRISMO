@@ -138,8 +138,9 @@ class Resultados:
     segmento: str
     operacoes: int
     saldo: float                    # soma da base, para normalizar; nenhum valor sai em reais
-    medidas: pd.DataFrame           # perda x (perda_esperada, var, es, capital), em % da exposição
-    distribuicao: pd.DataFrame      # cenários: economica, contabil, default (% da exposição) e peso
+    medidas: pd.DataFrame           # perda x (perda_esperada, var, es: líquidas; as mesmas com _bruta; capital), em % da exposição
+    distribuicao: pd.DataFrame      # cenários: economica e contabil líquidas, default (% da exposição) e peso
+    provisao: float                 # provisão constituída (todos os estágios), % da exposição
     euler: pd.DataFrame             # recorte x categoria x perda
     fontes: pd.DataFrame            # fonte x perda
     top10: float                    # % do saldo nos 10 maiores grupos econômicos
@@ -150,7 +151,7 @@ def executar(base: pd.DataFrame, segmento: str, cenarios: int = CENARIOS, avanca
     """`base`: saída de `tipar`. Um ano, carteira constante, leitura condicional, visão de mercado."""
     t0 = time.perf_counter()
     conj, desconto = carregar_parametros()
-    mc = MotorConfig(cenarios=cenarios, cenarios_piloto=min(cenarios, 1000), leituras=["condicional"])
+    mc = MotorConfig(cenarios=cenarios, cenarios_piloto=max(min(cenarios, 1000), 200), leituras=["condicional"])
     cfg = SimpleNamespace(motor=mc, evolucao_carteira="constante", semente=SEMENTE, cnpj_banco=segmento, segmento=segmento, data_base=conj.data_base)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")          # aviso numérico não vai para o log do servidor
@@ -163,19 +164,30 @@ def executar(base: pd.DataFrame, segmento: str, cenarios: int = CENARIOS, avanca
         r = simulacao.simular(cart, simulacao.gerar_cenarios(conj, mc, ANOS, SEMENTE, inclinacao=inc), conj, mc, True, SEMENTE, R)
         d = perdas.distribuicao(r)
         eu = cauda.euler(r, d, t)
+        constituida = r.provisao_banco + r.provisao_estoque
+        # bruta = perda do modelo sem abater provisão alguma; a default já é bruta
+        sem_provisao = {"economica": r.provisao_estoque, "contabil": float(r.provisao_inicial) + r.provisao_estoque, "default": 0.0}
         del r
         avancar(0.55, "Decompondo o capital por fonte de risco")
         fo = cauda.fontes(cfg, base, None, conj, ANOS, reamostragens=200, dist=d, inc=inc, curvas=(desconto, None))
     saldo = float(base.saldo_devedor.sum())
     fator = 100 / saldo
-    medidas = pd.DataFrame([{"perda": p, **{k: v * fator for k, v in perdas.medidas(d[p].to_numpy(), NIVEL, d.peso.to_numpy()).items()
-                                            if k in ("perda_esperada", "var", "es", "capital")}} for p in perdas.MEDIDAS])
-    dist = d[["economica", "contabil", "default"]] * fator
+    abatida = {p: 0.0 if p == "default" else constituida for p in perdas.MEDIDAS}
+    linhas = []
+    for p in perdas.MEDIDAS:
+        m = perdas.medidas(d[p].to_numpy(), NIVEL, d.peso.to_numpy())
+        linha = {"perda": p, "capital": m["capital"] * fator}
+        for k in ("perda_esperada", "var", "es"):
+            linha[f"{k}_bruta"] = (m[k] + sem_provisao[p]) * fator
+            linha[k] = (m[k] + sem_provisao[p] - abatida[p]) * fator
+        linhas.append(linha)
+    medidas = pd.DataFrame(linhas)
+    dist = pd.DataFrame({p: (d[p] + sem_provisao[p] - abatida[p]) * fator for p in perdas.MEDIDAS})
     dist["peso"] = d.peso
-    eu = eu[["perda", "recorte", "categoria", "operacoes", "pct_saldo", "perda_esperada", "contribuicao_es", "pct_es", "capital_alocado", "pct_capital"]].copy()
-    eu[["perda_esperada", "contribuicao_es", "capital_alocado"]] *= fator
+    eu = eu[["perda", "recorte", "categoria", "operacoes", "pct_saldo", "pct_es", "capital_alocado", "pct_capital"]].copy()
+    eu["capital_alocado"] *= fator
     fo = fo[["perda", "fonte", "capital_sem", "efeito", "ep_efeito", "pct_capital"]].copy()
     fo[["capital_sem", "efeito", "ep_efeito"]] *= fator
     avancar(1.0, "Pronto")
     top10 = float(base.groupby("id_grupo_economico").saldo_devedor.sum().nlargest(10).sum()) * fator
-    return Resultados(segmento, len(base), saldo, medidas, dist, eu.reset_index(drop=True), fo, top10, time.perf_counter() - t0)
+    return Resultados(segmento, len(base), saldo, medidas, dist, constituida * fator, eu.reset_index(drop=True), fo, top10, time.perf_counter() - t0)

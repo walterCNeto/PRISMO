@@ -11,7 +11,7 @@ from streamlit.testing.v1 import AppTest  # noqa: E402
 RAIZ = Path(__file__).resolve().parents[1]
 BANCOS = ["Banco S1", "Banco S3", "Banco S5"]
 PAGINAS = ["visao_geral", "carteira", "cauda", "cenarios", "sensibilidades", "validacao", "calibragem"]
-AVISO = "Resultados ilustrativos sobre bases hipotéticas, calibrados com dados públicos. Uso mediante autorização de WCN Softwares."
+AVISO = "Resultados ilustrativos sobre bases hipotéticas, calibrados com dados públicos. Uso mediante autorização do autor."
 
 pytestmark = pytest.mark.lento
 

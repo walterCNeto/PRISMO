@@ -1,8 +1,8 @@
 # PRISMO — Public-data Risk Integrated Scenario MOdel
 
-> **Licença proprietária.** Copyright (c) 2026 Walter C. Neto / WCN Softwares. Todos os direitos reservados. Nenhuma permissão de uso, cópia, modificação ou distribuição é concedida sem autorização prévia e por escrito ([LICENSE](LICENSE)).
+> **Licença proprietária.** Copyright (c) 2026 Walter C. Neto. Todos os direitos reservados. Nenhuma permissão de uso, cópia, modificação ou distribuição é concedida sem autorização prévia e por escrito do autor ([LICENSE](LICENSE)).
 >
-> *Proprietary software. All rights reserved. No use, copying, modification or distribution without prior written authorization.*
+> *Proprietary software. All rights reserved. No use, copying, modification or distribution without prior written authorization from the author.*
 
 Motor de VaR de crédito (PF e PJ, horizonte de 1 a 5 anos) calibrado apenas com dados públicos de mercado, aplicável a bancos dos segmentos S1–S5. O banco fornece uma base interna em layout fixo e o PRISMO gera um relatório em PDF.
 
@@ -70,7 +70,8 @@ O perímetro do perfil é a carteira **doméstica** (o exterior é excluído e i
   saldo doméstico; o relatório não separa o exterior, então a taxa é suposta igual nas duas carteiras;
 - o IF.data não informa concentração: o gerador usa `pct_top10/50/100` (carteira total) e `pct_top20_pj`
   (carteira PJ) do config (bloco `concentracao`), do perfil ou do default do segmento
-  (`prismo/base/dominios/concentracao_segmento.csv`), com tolerância de 2 pontos percentuais.
+  (`prismo/base/dominios/concentracao_segmento.csv`), com tolerância de 2 pontos percentuais. Se o top-10 ficar a mais de 1 ponto do alvo (bases pequenas, com poucos clientes PJ),
+  o saldo é redistribuído entre as operações, sem mudar o total de cada modalidade.
 
 Para uma rodada nova, copie `config/modelo.yaml` e preencha o CNPJ.
 

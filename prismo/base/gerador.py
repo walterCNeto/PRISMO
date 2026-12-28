@@ -27,6 +27,7 @@ ELAPSED_MAX = {"ate_90d": 180, "91d_1a": 700, "1a_3a": 1400, "3a_5a": 1800, "aci
 N_MAIORES = 100
 TOL_CONCENTRACAO = 2.0     # pontos percentuais
 TOL_ESTAGIO = 0.01         # fração do saldo total
+TOL_TOP10 = 1.0            # pontos percentuais: fora disso, o saldo é redistribuído
 
 
 def _positivas(shares: dict[str, float]) -> tuple[list[str], np.ndarray]:
@@ -154,6 +155,36 @@ def _por_saldo(shares: dict[str, float], pesos: np.ndarray) -> np.ndarray:
 
 def _top(saldo_cliente: np.ndarray, n: int) -> float:
     return float(np.sort(saldo_cliente)[::-1][:n].sum())
+
+
+def _fixar_top10(w: np.ndarray, op_cli: np.ndarray, grupo_cli: np.ndarray, eh_pj_cli: np.ndarray, modalidade: np.ndarray,
+                 alvo: float) -> np.ndarray:
+    """Redistribui o saldo para que os 10 maiores grupos somem `alvo` (fração do total), sem mudar o total de cada modalidade. O topo
+    são clientes PJ sem grupo, para que a medida por cliente e por grupo coincidam; os demais grupos ficam abaixo do 10º maior."""
+    _, g = np.unique(grupo_cli[op_cli], return_inverse=True)
+    mod = np.unique(modalidade.astype(str), return_inverse=True)[1]
+    total_mod = np.bincount(mod, weights=w)
+    tamanho = np.bincount(np.unique(grupo_cli, return_inverse=True)[1])
+    so = eh_pj_cli & (tamanho[np.unique(grupo_cli, return_inverse=True)[1]] == 1)
+    x = np.bincount(g, weights=w)
+    candidatos = np.unique(g[so[op_cli]])
+    if len(candidatos) < 10:
+        return w
+    topo = candidatos[np.argsort(-x[candidatos], kind="stable")[:10]]
+    metas = alvo * w.sum() * np.linspace(1.2, 0.8, 10) / 10
+    teto = 0.98 * metas[-1]
+    resto = np.ones(len(x), dtype=bool)
+    resto[topo] = False
+    w = w.copy()
+    for _ in range(1000):
+        x = np.bincount(g, weights=w, minlength=len(resto))
+        if x[resto].max() <= 1.001 * teto and np.allclose(x[topo], metas, rtol=1e-4):
+            break
+        f = np.where(resto, teto / np.maximum(x, teto), 1.0)
+        f[topo] = metas / x[topo]
+        w *= f[g]
+        w *= (total_mod / np.bincount(mod, weights=w))[mod]
+    return w
 
 
 def _atribuir_estagio(saldo, atraso, risco, alvo: dict[str, float], rng) -> tuple[np.ndarray, np.ndarray]:
@@ -332,6 +363,25 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
             corte = np.where(excede, teto / np.maximum(por_cli, 1e-9), 1.0)
             w0 = w * corte[op_cli]
             w = _rake(w0, dims)
+
+    # grupos econômicos (~10% dos clientes PJ, grupos de 2 a 8)
+    rng_grupos = np.random.default_rng([config.semente, 1])
+    grupo = np.array([f"CLI{i + 1:07d}" for i in range(n_cli)], dtype=object)
+    pj_idx = rng_grupos.permutation(np.flatnonzero(eh_pj_cli))
+    alvo_grp, usados, g = int(round(0.10 * ncj)), 0, 0
+    while usados + 2 <= alvo_grp:
+        tam = int(min(rng_grupos.integers(2, 9), alvo_grp - usados)) if alvo_grp - usados >= 2 else 0
+        if tam < 2:
+            break
+        g += 1
+        grupo[pj_idx[usados:usados + tam]] = f"GE{g:05d}"
+        usados += tam
+
+    # com poucos clientes PJ o raking não chega à concentração-alvo: redistribui o saldo entre operações
+    alvo10 = conc["pct_top10"]
+    medidos = [100 * _top(np.bincount(chave, weights=w), 10) / w.sum() for chave in (op_cli, np.unique(grupo[op_cli].astype(str), return_inverse=True)[1])]
+    if any(abs(m - alvo10) > TOL_TOP10 for m in medidos):
+        w = _fixar_top10(w, op_cli, grupo, eh_pj_cli, modalidade, alvo10 / 100)
     saldo = np.maximum(np.round(w, 2), 1.0)
 
     por_cli = np.bincount(op_cli, weights=saldo, minlength=n_cli)
@@ -396,18 +446,6 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
     pd_int = pd_nivel.reindex(nivel).to_numpy()
     lgd = np.clip(np.array([tb.LGD_GARANTIA[g] for g in garantia]) + rng.uniform(-0.1, 0.1, N), 0.05, 0.95)
     tem_pd, tem_lgd = rng.random(N) < 0.7, rng.random(N) < 0.7
-
-    # grupos econômicos (~10% dos clientes PJ, grupos de 2 a 8)
-    grupo = np.array([f"CLI{i + 1:07d}" for i in range(n_cli)], dtype=object)
-    pj_idx = rng.permutation(np.flatnonzero(eh_pj_cli))
-    alvo_grp, usados, g = int(round(0.10 * ncj)), 0, 0
-    while usados + 2 <= alvo_grp:
-        tam = int(min(rng.integers(2, 9), alvo_grp - usados)) if alvo_grp - usados >= 2 else 0
-        if tam < 2:
-            break
-        g += 1
-        grupo[pj_idx[usados:usados + tam]] = f"GE{g:05d}"
-        usados += tam
 
     cnpj = np.full(n_cli, "", dtype=object)
     ticker = np.full(n_cli, "", dtype=object)
