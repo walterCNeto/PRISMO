@@ -17,6 +17,27 @@ EXEMPLO, MINHA = "Base de exemplo do segmento", "Minha base validada"
 RECORTES = {"modalidade": "Modalidade", "secao_cnae": "Setor (seção CNAE)", "tipo_pessoa": "Tipo de pessoa", "tipo_garantia": "Garantia", "estagio": "Estágio", "grupo": "Maiores grupos"}
 s = st.session_state
 
+# resultados guardados na sessão sobrevivem à atualização do app: incremente a cada mudança de campos de Resultados ou das suas tabelas
+FORMATO_RESULTADO = 2
+CAMPOS = ("segmento", "operacoes", "medidas", "distribuicao", "provisao", "euler", "fontes", "top10", "segundos")
+COLUNAS_MEDIDAS = {"perda", "capital"} | {f"{k}{v}" for k in ("perda_esperada", "var", "es", "var_ic_inf", "var_ic_sup") for v in ("", "_bruta", "_total")}
+ATUALIZADO = "O app foi atualizado; rode de novo."
+TEXTO_IC = ("IC 95%: faixa em que o VaR tende a ficar quando se repete o sorteio dos cenários. Mede só o ruído da simulação, não a incerteza da base ou do modelo.")
+
+
+def guardado(chave: tuple):
+    """O resultado da sessão, se for do formato atual; o de outra versão é descartado com aviso."""
+    item = s.get("uso_res", {}).get(chave)
+    if item is None:
+        return None
+    if isinstance(item, tuple) and len(item) == 2 and item[0] == FORMATO_RESULTADO:
+        r = item[1]
+        if all(hasattr(r, c) for c in CAMPOS) and COLUNAS_MEDIDAS <= set(r.medidas.columns):
+            return r
+    del s["uso_res"][chave]
+    st.warning(ATUALIZADO)
+    return None
+
 
 @st.cache_data(show_spinner=False)          # só arquivos do pacote, nunca a base enviada
 def arquivos(segmento: str) -> tuple[bytes, bytes, bytes]:
@@ -54,7 +75,8 @@ def rodar(base: pd.DataFrame, segmento: str, chave: tuple) -> None:
     barra = st.progress(0.0, text="Aguardando a vez")
     try:
         with comum.TRAVA_MOTOR:
-            s.setdefault("uso_res", {})[chave] = execucao.executar(base, segmento, avancar=lambda f, t: barra.progress(f, text=t))
+            r = execucao.executar(base, segmento, avancar=lambda f, t: barra.progress(f, text=t))
+            s.setdefault("uso_res", {})[chave] = (FORMATO_RESULTADO, r)
     except Exception as e:                      # sem traceback: a mensagem do erro pode trazer dados da base e não vai para o log
         st.error(f"Não foi possível rodar esta base ({type(e).__name__}). Confira o relatório de validação e os campos da base.")
     barra.empty()
@@ -82,10 +104,26 @@ def distribuicao(r, perda: str, m) -> None:
     fig.add_annotation(x=var, y=topo * 1.2, ax=pe, ay=topo * 1.2, xref="x", yref="y", axref="x", ayref="y", text="", showarrow=True, arrowhead=2, arrowside="end+start",
                        arrowcolor=comum.MARINHO)
     fig.add_annotation(x=(pe + var) / 2, y=topo * 1.2, yshift=12, text=f"Capital {num(m.capital)}", showarrow=False, font={"color": comum.MARINHO})
-    liquida = "" if perda == "default" else " líquida da provisão"
+    liquida = " líquida da provisão do estágio 3" if perda == "economica" else ""
     fig.update_xaxes(title=f"Perda {rotulos.PERDA[perda].lower()}{liquida} em 1 ano (% da exposição)")
     fig.update_yaxes(showticklabels=False, showgrid=False, range=[0, topo * 1.38])
     comum.grafico(fig, 420)
+
+
+BRUTA, TOTAL = ("Bruta", "_bruta"), ("Líquida de toda a provisão", "_total")
+LEITURAS = {"economica": (BRUTA, ("Líquida do estágio 3 (perda econômica)", ""), TOTAL),
+            "contabil": (BRUTA, ("Perda contábil (como nas demais páginas)", ""), TOTAL),
+            "default": (BRUTA,)}
+
+
+def nome_medida(coluna: str) -> str:
+    """Nome no CSV: a leitura sem sufixo é a líquida do estágio 3 (na contábil, a das demais páginas)."""
+    if coluna in ("perda", "capital"):
+        return coluna
+    for sufixo, nome in (("_bruta", "_bruta"), ("_total", "_liquida_de_toda_provisao")):
+        if coluna.endswith(sufixo):
+            return coluna.removesuffix(sufixo) + nome
+    return coluna + "_liquida_estagio3"
 
 
 def resultados(r, guiado: bool, origem: str) -> None:
@@ -95,27 +133,25 @@ def resultados(r, guiado: bool, origem: str) -> None:
     perda = st.radio("Perda", ["economica", "contabil", "default"], format_func=lambda p: rotulos.PERDA[p], horizontal=True, key="perda_uso")
     m = r.medidas.set_index("perda").loc[perda]
 
-    with com_guia(guiado, "**Perda esperada (PE):** a perda média em um ano; é custo do negócio e deve estar no preço e na provisão. A **bruta** é EAD × PD × LGD, sem "
-                          "provisão; a **líquida** desconta a provisão constituída. **VaR 99,9%:** a perda que só é "
-                          "superada em 1 de cada 1.000 cenários. **Capital:** VaR menos PE, o colchão para o ano ruim. No dia a dia: compare o capital com o que o "
-                          "conselho aceita comprometer (apetite por risco) e acompanhe a PE contra a despesa de provisão orçada."):
-        pe = [("Perda esperada bruta", m.perda_esperada_bruta), ("Perda esperada líquida", m.perda_esperada)]
-        if perda == "default":
-            linhas = [[("Perda esperada", m.perda_esperada), ("VaR 99,9%", m["var"]), ("Capital 99,9%", m.capital)]]
-        elif perda == "economica":
-            linhas = [pe, [("VaR 99,9% líquido", m["var"]), ("Capital 99,9%", m.capital)]]
-        else:
-            linhas = [pe, [("VaR 99,9% bruto", m.var_bruta), ("VaR 99,9% líquido", m["var"])],
-                      [("Capital 99,9% bruto", m.var_bruta - m.perda_esperada_bruta), ("Capital 99,9% líquido", m.capital)]]
-        for linha in linhas:
-            for coluna, (nome, v) in zip(st.columns(len(linha)), linha):
-                with coluna.container(border=True):
-                    st.metric(f"{nome}, % da exposição", num(v))
+    with com_guia(guiado, "**Perda esperada (PE):** a perda média em um ano; é custo do negócio e deve estar no preço e na provisão. A **bruta** é a perda sem abater "
+                          "provisão; a **perda econômica** das demais páginas desconta só a provisão do estágio 3; a terceira coluna desconta toda a provisão "
+                          "constituída. **VaR 99,9%:** a perda que só é superada em 1 de cada 1.000 cenários. **Capital:** VaR menos PE, o colchão para o ano ruim, "
+                          "igual nas três leituras. No dia a dia: compare o capital com o que o conselho aceita comprometer (apetite por risco) e acompanhe a PE "
+                          "contra a despesa de provisão orçada."):
+        for coluna, (titulo, sufixo) in zip(st.columns(len(LEITURAS[perda])), LEITURAS[perda]):
+            with coluna.container(border=True):
+                st.markdown(f"**{titulo}**")
+                st.metric("Perda esperada, % da exposição", num(m[f"perda_esperada{sufixo}"]))
+                st.metric("VaR 99,9%, % da exposição", num(m[f"var{sufixo}"]))
+                st.caption(f"IC 95%: {num(m[f'var_ic_inf{sufixo}'])} a {num(m[f'var_ic_sup{sufixo}'])}")
+        with st.container(border=True):
+            st.metric("Capital 99,9%, % da exposição", num(m.capital))
+        st.caption(TEXTO_IC)
         if perda == "default":
             st.caption("A perda por default é sempre bruta: nenhuma provisão é abatida.")
         else:
-            st.caption(f"Líquida = bruta menos a provisão constituída ({num(r.provisao)}% da exposição). Líquida negativa indica provisão acima da perda estimada."
-                       + (" O capital não muda: a provisão sai igualmente do VaR e da perda esperada." if perda == "contabil" else ""))
+            st.caption(f"A provisão constituída da base soma {num(r.provisao)}% da exposição. Valor líquido negativo indica provisão acima da perda estimada."
+                       + (" A perda contábil desconta a provisão do estágio 3 e a dos estágios 1 e 2 calculada pelo modelo na data-base." if perda == "contabil" else ""))
         fo = r.fontes[r.fontes.perda == perda]
         if len(fo):
             st.caption(f"Erro-padrão de simulação do capital: {num(fo[fo.fonte == 'Capital completo'].ep_efeito.iloc[0])} p.p. A rodada completa usa 10.000 cenários.")
@@ -152,9 +188,10 @@ def resultados(r, guiado: bool, origem: str) -> None:
 
     st.subheader("Baixar resultados")
     c = st.columns(4)
-    medidas = r.medidas.rename(columns={"perda_esperada": "perda_esperada_liquida", "var": "var_liquido", "es": "es_liquido", "var_bruta": "var_bruto", "es_bruta": "es_bruto"})
+    medidas = r.medidas.rename(columns=nome_medida)
+    cenarios = r.distribuicao.rename(columns={"economica": "economica_liquida_estagio3", "default": "default_bruta"})
     for coluna, rotulo, tabela, nome in ((c[0], "Medidas", medidas, "medidas"), (c[1], "Por fonte", r.fontes, "fontes"), (c[2], "Por recorte", r.euler, "recortes"),
-                                         (c[3], "Cenários", r.distribuicao, "cenarios")):
+                                         (c[3], "Cenários", cenarios, "cenarios")):
         coluna.download_button(f"{rotulo} (CSV)", csv_br(tabela), f"prismo_{r.segmento.lower()}_{nome}.csv", "text/csv", key=f"baixar_{nome}", on_click="ignore")
 
 
@@ -176,7 +213,7 @@ if modo == "Exemplo guiado":
     chave = (EXEMPLO, seg)
     if st.button("Rodar o exemplo", type="primary", key="rodar_exemplo"):
         rodar(base_de_exemplo(seg), seg, chave)
-    if r := s.get("uso_res", {}).get(chave):
+    if r := guardado(chave):
         resultados(r, True, EXEMPLO)
 
 elif modo == "Validar minha base":
@@ -221,7 +258,7 @@ else:
             s[k] = None
         s.uso_res = {k: v for k, v in s.get("uso_res", {}).items() if k[0] != MINHA}
         st.rerun()
-    if r := s.get("uso_res", {}).get(chave):
+    if r := guardado(chave):
         resultados(r, False, origem)
 
 # no fim do script, para a página já estar desenhada enquanto compila

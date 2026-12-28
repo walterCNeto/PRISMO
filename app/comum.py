@@ -22,7 +22,7 @@ TRAVA = threading.RLock()
 TRAVA_MOTOR = threading.Lock()          # um cálculo por vez no servidor, pela memória
 RELATORIOS = RAIZ / "saida" / "relatorio"
 PUBLICACAO = Path(__file__).resolve().parent / "dados_publicacao"
-RODAPE = "Copyright (c) 2026 Walter C. Neto."
+RODAPE = "Copyright (c) 2026 Walter C. Neto. Todos os direitos reservados."
 AVISO_PUBLICACAO = "Resultados ilustrativos sobre bases hipotéticas, calibrados com dados públicos. Uso mediante autorização do autor."
 
 

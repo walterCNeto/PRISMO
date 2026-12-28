@@ -187,6 +187,27 @@ def _fixar_top10(w: np.ndarray, op_cli: np.ndarray, grupo_cli: np.ndarray, eh_pj
     return w
 
 
+def _aplicar_piso(w: np.ndarray, piso: np.ndarray, modalidade: np.ndarray, grupo_op: np.ndarray) -> np.ndarray:
+    """Leva ao piso as operações abaixo dele e tira a diferença das demais da mesma modalidade, na proporção da folga sobre o piso; o
+    total de cada modalidade não muda. Os 10 maiores grupos só cedem saldo se as outras operações não bastarem."""
+    topo = np.zeros(len(w), dtype=bool)
+    g = np.unique(grupo_op, return_inverse=True)[1]
+    topo[np.isin(g, np.argsort(-np.bincount(g, weights=w), kind="stable")[:10])] = True
+    out = np.maximum(w, piso)
+    for cod in np.unique(modalidade.astype(str)):
+        m = modalidade == cod
+        falta = out[m].sum() - w[m].sum()
+        if falta <= 0:
+            continue
+        folga = np.where(m & ~topo, out - piso, 0.0)
+        if folga.sum() < falta:
+            folga = np.where(m, out - piso, 0.0)
+        if folga.sum() < falta:
+            raise ValueError(f"saldo da modalidade {cod} não comporta o piso por operação")
+        out -= falta * folga / folga.sum()
+    return out
+
+
 def _atribuir_estagio(saldo, atraso, risco, alvo: dict[str, float], rng) -> tuple[np.ndarray, np.ndarray]:
     """Estágio pela ordem de risco até completar o saldo-alvo de cada um. Atraso > 90 obriga estágio 3; se isso
     passar do alvo, o atraso das operações menos arriscadas é trazido para 61-90 dias. O que fica no estágio 1 tem
@@ -216,7 +237,7 @@ def _atribuir_estagio(saldo, atraso, risco, alvo: dict[str, float], rng) -> tupl
     return estagio, atraso
 
 
-def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
+def gerar_base(perfil: PerfilBanco, config: RodadaConfig, piso_saldo: bool = False) -> pd.DataFrame:
     perfil = perfil.com_estagios_do_config(config)
     rng = np.random.default_rng(config.semente)
     N = config.n_operacoes_hipoteticas
@@ -343,6 +364,10 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
 
     z_op = np.where(pessoa_op == "PJ", 1.0, 0.9) * z_cli[op_cli]
     w0 = np.exp(z_op) * ruido_op
+    piso_mod = {}
+    if piso_saldo:
+        # p5 do saldo de cada modalidade na base sem o ajuste de concentração (só as aberturas do perfil), em centavos
+        piso_mod = (np.ceil(pd.Series(_rake(w0, dims)).groupby(modalidade).quantile(0.05) * 100) / 100).to_dict()
     posicao = np.full(n_cli, -1)
     if len(maiores):
         posicao[maiores] = np.arange(N_MAIORES)
@@ -382,7 +407,12 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
     medidos = [100 * _top(np.bincount(chave, weights=w), 10) / w.sum() for chave in (op_cli, np.unique(grupo[op_cli].astype(str), return_inverse=True)[1])]
     if any(abs(m - alvo10) > TOL_TOP10 for m in medidos):
         w = _fixar_top10(w, op_cli, grupo, eh_pj_cli, modalidade, alvo10 / 100)
+    if piso_saldo:
+        piso_op = pd.Series(modalidade).map(piso_mod).to_numpy(float)
+        w = _aplicar_piso(w, piso_op, modalidade, grupo[op_cli].astype(str))
     saldo = np.maximum(np.round(w, 2), 1.0)
+    if piso_saldo:
+        saldo = np.maximum(saldo, piso_op)          # o arredondamento não fura o piso
 
     por_cli = np.bincount(op_cli, weights=saldo, minlength=n_cli)
     pj_saldo = por_cli[eh_pj_cli]
@@ -485,6 +515,7 @@ def gerar_base(perfil: PerfilBanco, config: RodadaConfig) -> pd.DataFrame:
     df.attrs["saldo_aah"] = pd.Series(saldo).groupby(rt).sum().to_dict()
     df.attrs["segmento"] = perfil.segmento
     df.attrs["top20_pj"] = medido["pct_top20_pj"] / 100
+    df.attrs["piso_saldo"] = piso_mod
     df.attrs["concentracao"] = medido
     df.attrs["concentracao_alvo"] = conc
     df.attrs["concentracao_origem"] = origem_conc

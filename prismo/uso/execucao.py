@@ -25,7 +25,7 @@ from prismo.motor.config import MotorConfig
 PACOTE = RAIZ / "app" / "dados_publicacao"
 BASES = PACOTE / "bases_exemplo"
 MAX_LINHAS, MAX_BYTES = 5000, 10 * 1024 ** 2
-CENARIOS, ANOS, SEMENTE, NIVEL = 1000, 1, 42, 0.999
+CENARIOS, ANOS, SEMENTE, NIVEL = 2000, 1, 42, 0.999      # com 1.000, o capital de 99,9% variava mais de 20% entre sementes
 PERDAS = ("economica", "contabil")
 
 
@@ -138,8 +138,9 @@ class Resultados:
     segmento: str
     operacoes: int
     saldo: float                    # soma da base, para normalizar; nenhum valor sai em reais
-    medidas: pd.DataFrame           # perda x (perda_esperada, var, es: líquidas; as mesmas com _bruta; capital), em % da exposição
-    distribuicao: pd.DataFrame      # cenários: economica e contabil líquidas, default (% da exposição) e peso
+    medidas: pd.DataFrame           # perda x (perda_esperada, var, es, var_ic_inf, var_ic_sup: leitura das demais páginas, líquida do estágio 3 na
+                                    # econômica; as mesmas com _bruta e com _total, líquida de toda a provisão; capital), em % da exposição
+    distribuicao: pd.DataFrame      # cenários: economica, contabil e default na leitura das demais páginas (% da exposição) e peso
     provisao: float                 # provisão constituída (todos os estágios), % da exposição
     euler: pd.DataFrame             # recorte x categoria x perda
     fontes: pd.DataFrame            # fonte x perda
@@ -165,24 +166,26 @@ def executar(base: pd.DataFrame, segmento: str, cenarios: int = CENARIOS, avanca
         d = perdas.distribuicao(r)
         eu = cauda.euler(r, d, t)
         constituida = r.provisao_banco + r.provisao_estoque
-        # bruta = perda do modelo sem abater provisão alguma; a default já é bruta
+        # a perda do motor (`d`) é a das demais páginas; bruta = sem abater provisão alguma; a default já é bruta
         sem_provisao = {"economica": r.provisao_estoque, "contabil": float(r.provisao_inicial) + r.provisao_estoque, "default": 0.0}
         del r
         avancar(0.55, "Decompondo o capital por fonte de risco")
         fo = cauda.fontes(cfg, base, None, conj, ANOS, reamostragens=200, dist=d, inc=inc, curvas=(desconto, None))
     saldo = float(base.saldo_devedor.sum())
     fator = 100 / saldo
-    abatida = {p: 0.0 if p == "default" else constituida for p in perdas.MEDIDAS}
-    linhas = []
+    linhas, estrato = [], d.estrato.to_numpy().astype(int)
     for p in perdas.MEDIDAS:
         m = perdas.medidas(d[p].to_numpy(), NIVEL, d.peso.to_numpy())
+        ic = perdas.erros(d[p].to_numpy(), NIVEL, d.peso.to_numpy(), estrato)
+        m |= {k: ic[k] for k in ("var_ic_inf", "var_ic_sup")}
         linha = {"perda": p, "capital": m["capital"] * fator}
-        for k in ("perda_esperada", "var", "es"):
+        for k in ("perda_esperada", "var", "es", "var_ic_inf", "var_ic_sup"):
+            linha[k] = m[k] * fator
             linha[f"{k}_bruta"] = (m[k] + sem_provisao[p]) * fator
-            linha[k] = (m[k] + sem_provisao[p] - abatida[p]) * fator
+            linha[f"{k}_total"] = (m[k] + sem_provisao[p] - (0.0 if p == "default" else constituida)) * fator
         linhas.append(linha)
     medidas = pd.DataFrame(linhas)
-    dist = pd.DataFrame({p: (d[p] + sem_provisao[p] - abatida[p]) * fator for p in perdas.MEDIDAS})
+    dist = pd.DataFrame({p: d[p] * fator for p in perdas.MEDIDAS})
     dist["peso"] = d.peso
     eu = eu[["perda", "recorte", "categoria", "operacoes", "pct_saldo", "pct_es", "capital_alocado", "pct_capital"]].copy()
     eu["capital_alocado"] *= fator

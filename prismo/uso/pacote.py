@@ -46,7 +46,7 @@ def base_exemplo(segmento: str, data_base: str, operacoes: int = OPERACOES) -> p
     from prismo.base.gerador import gerar_base
     cfg = RodadaConfig(cnpj_banco="0" * 8, nome_banco=segmento, segmento=segmento, data_base=data_base, horizonte_anos=1, evolucao_carteira="constante",
                        semente=SEMENTE, n_operacoes_hipoteticas=operacoes)
-    b = gerar_base(segmentos.perfil(segmento), cfg)
+    b = gerar_base(segmentos.perfil(segmento), cfg, piso_saldo=True)
     b[["cnpj_raiz", "ticker"]] = None
     return b
 
