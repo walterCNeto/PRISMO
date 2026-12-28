@@ -1,7 +1,7 @@
 """App de visualização das saídas do PRISMO: streamlit run app/prismo_app.py
 
 As páginas de resultados só leem o que o motor, a calibragem e o relatório já gravaram em saida/. A única que roda o motor é
-"Use o PRISMO", em memória, sobre base hipotética.
+"Use o PRISMO", em memória, sobre base hipotética. "Nota técnica" lê docs/nota_tecnica.md e app/dados_publicacao/ nos dois modos.
 Com PRISMO_PUBLICACAO=1, lê app/dados_publicacao/ (ver prismo.app_export).
 """
 from __future__ import annotations
@@ -20,7 +20,8 @@ import comum  # noqa: E402
 from prismo.relatorio import formato  # noqa: E402
 
 PAGINAS = [("visao_geral", "Visão geral"), ("carteira", "Carteira"), ("cauda", "Cauda"), ("cenarios", "Cenários"), ("sensibilidades", "Sensibilidades"),
-           ("validacao", "Validação"), ("calibragem", "Calibragem"), ("documentos", "Documentos"), ("usar", "Use o PRISMO")]
+           ("validacao", "Validação"), ("calibragem", "Calibragem"), ("nota_tecnica", "Nota técnica"),
+           ("documentos", "Documentos"), ("usar", "Use o PRISMO")]
 
 st.set_page_config(page_title="PRISMO", page_icon=str(APP / "assets" / "logo_prismo.svg"), layout="wide")
 
@@ -30,7 +31,7 @@ if publicado:
 todos = comum.instituicoes()
 paginas = [st.Page(f"paginas/{arq}.py", title=titulo, default=i == 0) for i, (arq, titulo) in enumerate(PAGINAS)]
 atual = st.navigation(paginas, position="hidden")
-usar = atual.title == "Use o PRISMO"          # a página não depende de saida/ nem dos filtros de instituição
+livre = atual.title in ("Use o PRISMO", "Nota técnica")     # não dependem de saida/ nem dos filtros de instituição
 FILTROS = ("instituicao", "evolucao", "leitura", "anos", "perda", "nivel", "normalizar")
 
 with st.sidebar:
@@ -40,7 +41,7 @@ with st.sidebar:
     st.divider()
     for p in paginas:
         st.page_link(p)
-    if usar:
+    if livre:
         for chave in FILTROS:                 # mantém a escolha enquanto os filtros não aparecem
             if chave in st.session_state:
                 st.session_state[chave] = st.session_state[chave]
@@ -57,7 +58,7 @@ with st.sidebar:
         else:
             st.toggle("Normalizar", value=True, key="normalizar", help="Ligada, todos os valores aparecem em % da exposição (carteira doméstica = 100).")
 
-if usar:                                       # fora da trava: o cálculo demora e não usa a unidade global
+if livre:                                      # fora da trava: o cálculo demora e não usa a unidade global
     if publicado:
         st.warning(comum.AVISO_PUBLICACAO)
     st.title(atual.title)

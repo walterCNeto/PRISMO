@@ -118,7 +118,7 @@ def exportar(destino: Path = DESTINO) -> Path:
     if sorted(b.segmento for b in bancos) != list(SEGMENTOS):
         raise SystemExit(f"Esperava uma instituição em cada um de {SEGMENTOS}; há {[b.segmento for b in bancos]}.")
 
-    for p in [p for p in destino.rglob("*") if p.is_file() and p.relative_to(destino).parts[0] not in ("uso", "bases_exemplo")]:  # as duas são de prismo.uso.pacote
+    for p in [p for p in destino.rglob("*") if p.is_file() and p.relative_to(destino).parts[0] not in ("uso", "bases_exemplo", "docs")]:  # as de prismo.uso.pacote e a de prismo.nota
         # só os arquivos: no Windows uma pasta aberta em outro programa não se apaga
         p.unlink()
     fatores = []

@@ -13,7 +13,7 @@ Motor de VaR de crédito (PF e PJ, horizonte de 1 a 5 anos) calibrado apenas com
 ## Estrutura
 
 ```
-prismo/{config,base,coleta,calibragem,motor,benchmarks,relatorio}/   pacote Python
+prismo/{config,base,coleta,calibragem,motor,benchmarks,relatorio,uso,nota}/   pacote Python
 app/                         app Streamlit de visualização
 prismo/base/layout.yaml      fonte única do layout da base interna
 config/                      YAMLs de rodada (exemplo.yaml)
@@ -206,9 +206,19 @@ streamlit run app/prismo_app.py
 
 A barra lateral escolhe a instituição (sempre anônima), carteira, leitura, horizonte, perda e nível. Com **Normalizar** ligado (padrão), os valores aparecem em % da exposição, sem reais e sem PR. A distribuição do ICAAP estresse, o leque das trajetórias e os PDFs vêm do relatório (seção Relatório), que precisa ter sido gerado antes.
 
+## Nota técnica
+
+Nota pública com a metodologia, o guia de uso, a leitura dos resultados e o referencial teórico. A fonte é [docs/nota_tecnica.md](docs/nota_tecnica.md), lida pela página **Nota técnica** do app (nos dois modos) e pelo PDF. Os números vêm de `app/dados_publicacao/`. Depois de mudar a fonte, a calibragem ou o motor:
+
+```
+python -m prismo.nota                 # exemplo da base S3, diagrama e PDF em app/dados_publicacao/docs/ (precisa de LaTeX)
+python -m prismo.nota --sem-exemplo   # só o diagrama e o PDF
+pytest tests/test_nota.py tests/test_publicacao_dados.py
+```
+
 ## Publicação
 
-Modo para o Streamlit Community Cloud: o app lê só `app/dados_publicacao/`, versionada no repositório. Os valores vêm em % da exposição, sem reais e sem PR, e as instituições aparecem como Banco S1, S3 e S5. A página Documentos fica oculta (os PDFs não são publicados). A única página que aceita upload e roda o motor é **Use o PRISMO** (abaixo).
+Modo para o Streamlit Community Cloud: o app lê só `app/dados_publicacao/`, versionada no repositório. Os valores vêm em % da exposição, sem reais e sem PR, e as instituições aparecem como Banco S1, S3 e S5. A página Documentos fica oculta (os relatórios em PDF não são publicados). A **Nota técnica** e o PDF dela são publicados. A única página que aceita upload e roda o motor é **Use o PRISMO** (abaixo).
 
 Para atualizar os dados depois de uma rodada nova (motor, calibragem e relatório já gerados):
 

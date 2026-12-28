@@ -1,0 +1,457 @@
+{
+ "segmento": "S3",
+ "operacoes": 2000,
+ "cenarios": 2000,
+ "provisao": 9.0,
+ "top10": 10.01462,
+ "pct_pj": 65.276231,
+ "pct_estagio3": 12.441541,
+ "medidas": {
+  "economica": {
+   "capital": 4.375948,
+   "perda_esperada": -0.110418,
+   "perda_esperada_bruta": 7.256269,
+   "perda_esperada_total": -1.743731,
+   "var": 4.26553,
+   "var_bruta": 11.632217,
+   "var_total": 2.632217,
+   "es": 4.850992,
+   "es_bruta": 12.217679,
+   "es_total": 3.217679,
+   "var_ic_inf": 4.110879,
+   "var_ic_inf_bruta": 11.477566,
+   "var_ic_inf_total": 2.477566,
+   "var_ic_sup": 4.479745,
+   "var_ic_sup_bruta": 11.846432,
+   "var_ic_sup_total": 2.846432
+  },
+  "contabil": {
+   "capital": 4.817282,
+   "perda_esperada": 3.746282,
+   "perda_esperada_bruta": 12.854599,
+   "perda_esperada_total": 3.854599,
+   "var": 8.563563,
+   "var_bruta": 17.671881,
+   "var_total": 8.671881,
+   "es": 9.144952,
+   "es_bruta": 18.25327,
+   "es_total": 9.253269,
+   "var_ic_inf": 8.306518,
+   "var_ic_inf_bruta": 17.414836,
+   "var_ic_inf_total": 8.414836,
+   "var_ic_sup": 8.710669,
+   "var_ic_sup_bruta": 17.818987,
+   "var_ic_sup_total": 8.818987
+  },
+  "default": {
+   "capital": 3.552943,
+   "perda_esperada": 2.497722,
+   "perda_esperada_bruta": 2.497722,
+   "perda_esperada_total": 2.497722,
+   "var": 6.050665,
+   "var_bruta": 6.050665,
+   "var_total": 6.050665,
+   "es": 6.43218,
+   "es_bruta": 6.43218,
+   "es_total": 6.43218,
+   "var_ic_inf": 5.790688,
+   "var_ic_inf_bruta": 5.790688,
+   "var_ic_inf_total": 5.790688,
+   "var_ic_sup": 6.168769,
+   "var_ic_sup_bruta": 6.168769,
+   "var_ic_sup_total": 6.168769
+  }
+ },
+ "fontes": [
+  {
+   "perda": "economica",
+   "fonte": "Macro e regimes",
+   "efeito": 0.109221,
+   "pct_capital": 2.495932
+  },
+  {
+   "perda": "economica",
+   "fonte": "Fatores setoriais",
+   "efeito": 2.813699,
+   "pct_capital": 64.299192
+  },
+  {
+   "perda": "economica",
+   "fonte": "Grupos econômicos",
+   "efeito": 0.126301,
+   "pct_capital": 2.886265
+  },
+  {
+   "perda": "economica",
+   "fonte": "LGD estocástica",
+   "efeito": 1.001341,
+   "pct_capital": 22.882828
+  },
+  {
+   "perda": "economica",
+   "fonte": "CCF dinâmico",
+   "efeito": -2.5e-05,
+   "pct_capital": -0.000563
+  },
+  {
+   "perda": "economica",
+   "fonte": "Migração (só econômica)",
+   "efeito": 0.323158,
+   "pct_capital": 7.384858
+  },
+  {
+   "perda": "economica",
+   "fonte": "Fator do banco",
+   "efeito": -0.115842,
+   "pct_capital": -2.647251
+  },
+  {
+   "perda": "economica",
+   "fonte": "Risco de cada nome e interação entre as fontes",
+   "efeito": 0.118095,
+   "pct_capital": 2.698739
+  },
+  {
+   "perda": "economica",
+   "fonte": "Capital completo",
+   "efeito": 4.375948,
+   "pct_capital": 100.0
+  },
+  {
+   "perda": "contabil",
+   "fonte": "Macro e regimes",
+   "efeito": 0.2044,
+   "pct_capital": 4.243067
+  },
+  {
+   "perda": "contabil",
+   "fonte": "Fatores setoriais",
+   "efeito": 2.564064,
+   "pct_capital": 53.226363
+  },
+  {
+   "perda": "contabil",
+   "fonte": "Grupos econômicos",
+   "efeito": 0.257035,
+   "pct_capital": 5.335694
+  },
+  {
+   "perda": "contabil",
+   "fonte": "LGD estocástica",
+   "efeito": 0.738758,
+   "pct_capital": 15.335579
+  },
+  {
+   "perda": "contabil",
+   "fonte": "CCF dinâmico",
+   "efeito": -3.6e-05,
+   "pct_capital": -0.000739
+  },
+  {
+   "perda": "contabil",
+   "fonte": "Fator do banco",
+   "efeito": -0.176987,
+   "pct_capital": -3.673995
+  },
+  {
+   "perda": "contabil",
+   "fonte": "Risco de cada nome e interação entre as fontes",
+   "efeito": 1.230046,
+   "pct_capital": 25.534031
+  },
+  {
+   "perda": "contabil",
+   "fonte": "Capital completo",
+   "efeito": 4.817282,
+   "pct_capital": 100.0
+  }
+ ],
+ "recortes": {
+  "modalidade": [
+   {
+    "nome": "PJ - Capital de giro",
+    "pct_saldo": 32.638116,
+    "pct_es": 60.571844,
+    "capital_alocado": 2.263694,
+    "pct_capital": 51.730364
+   },
+   {
+    "nome": "PF - Empréstimo sem consignação em folha",
+    "pct_saldo": 6.127724,
+    "pct_es": 22.72806,
+    "capital_alocado": 0.289762,
+    "pct_capital": 6.621688
+   },
+   {
+    "nome": "PJ - Comércio exterior",
+    "pct_saldo": 2.967101,
+    "pct_es": 6.139169,
+    "capital_alocado": 0.170275,
+    "pct_capital": 3.891167
+   },
+   {
+    "nome": "PF - Cartão de crédito",
+    "pct_saldo": 3.063862,
+    "pct_es": 5.733763,
+    "capital_alocado": 0.098876,
+    "pct_capital": 2.259535
+   },
+   {
+    "nome": "PJ - Cheque especial e conta garantida",
+    "pct_saldo": 4.945169,
+    "pct_es": 5.326541,
+    "capital_alocado": 0.152006,
+    "pct_capital": 3.473664
+   },
+   {
+    "nome": "PJ - Infraestrutura e projetos",
+    "pct_saldo": 3.956135,
+    "pct_es": 5.050019,
+    "capital_alocado": 0.224657,
+    "pct_capital": 5.133907
+   },
+   {
+    "nome": "PF - Empréstimo com consignação em folha",
+    "pct_saldo": 8.170298,
+    "pct_es": 5.001257,
+    "capital_alocado": 0.139176,
+    "pct_capital": 3.180475
+   },
+   {
+    "nome": "PJ - Outros créditos",
+    "pct_saldo": 0.989034,
+    "pct_es": 3.861862,
+    "capital_alocado": 0.061175,
+    "pct_capital": 1.397988
+   },
+   {
+    "nome": "PJ - Investimento",
+    "pct_saldo": 7.91227,
+    "pct_es": 3.20179,
+    "capital_alocado": 0.328102,
+    "pct_capital": 7.497855
+   },
+   {
+    "nome": "PF - Rural e agroindustrial",
+    "pct_saldo": 2.042575,
+    "pct_es": 1.236534,
+    "capital_alocado": 0.05836,
+    "pct_capital": 1.333659
+   },
+   {
+    "nome": "PF - Outros créditos",
+    "pct_saldo": 1.021287,
+    "pct_es": 0.881553,
+    "capital_alocado": 0.015341,
+    "pct_capital": 0.350572
+   },
+   {
+    "nome": "PF - Veículos",
+    "pct_saldo": 8.170298,
+    "pct_es": 0.435358,
+    "capital_alocado": 0.210739,
+    "pct_capital": 4.815843
+   },
+   {
+    "nome": "PJ - Rural e agroindustrial",
+    "pct_saldo": 0.989034,
+    "pct_es": -2.827912,
+    "capital_alocado": 0.033878,
+    "pct_capital": 0.774183
+   },
+   {
+    "nome": "PJ - Operações com recebíveis",
+    "pct_saldo": 8.901304,
+    "pct_es": -3.934733,
+    "capital_alocado": 0.170715,
+    "pct_capital": 3.901217
+   },
+   {
+    "nome": "PF - Habitacional",
+    "pct_saldo": 6.127724,
+    "pct_es": -4.591756,
+    "capital_alocado": 0.060475,
+    "pct_capital": 1.381993
+   },
+   {
+    "nome": "PJ - Habitacional",
+    "pct_saldo": 1.978068,
+    "pct_es": -8.813347,
+    "capital_alocado": 0.098717,
+    "pct_capital": 2.255891
+   }
+  ],
+  "secao_cnae": [
+   {
+    "nome": "Pessoas físicas",
+    "pct_saldo": 34.723769,
+    "pct_es": 31.424767,
+    "capital_alocado": 0.872729,
+    "pct_capital": 19.943765
+   },
+   {
+    "nome": "C, Indústrias de transformação",
+    "pct_saldo": 10.149035,
+    "pct_es": 14.461562,
+    "capital_alocado": 0.540144,
+    "pct_capital": 12.34347
+   },
+   {
+    "nome": "H, Transporte e armazenagem",
+    "pct_saldo": 6.217546,
+    "pct_es": 12.376013,
+    "capital_alocado": 0.409584,
+    "pct_capital": 9.359882
+   },
+   {
+    "nome": "G, Comércio",
+    "pct_saldo": 12.062503,
+    "pct_es": 12.291058,
+    "capital_alocado": 0.636247,
+    "pct_capital": 14.539641
+   },
+   {
+    "nome": "M, Serviços profissionais e técnicos",
+    "pct_saldo": 3.093073,
+    "pct_es": 11.723792,
+    "capital_alocado": 0.524286,
+    "pct_capital": 11.981072
+   },
+   {
+    "nome": "N, Serviços administrativos",
+    "pct_saldo": 3.603506,
+    "pct_es": 7.949577,
+    "capital_alocado": 0.322806,
+    "pct_capital": 7.376816
+   },
+   {
+    "nome": "A, Agropecuária",
+    "pct_saldo": 8.377207,
+    "pct_es": 7.707396,
+    "capital_alocado": 0.458318,
+    "pct_capital": 10.473572
+   },
+   {
+    "nome": "F, Construção",
+    "pct_saldo": 4.004841,
+    "pct_es": 2.91381,
+    "capital_alocado": 0.113338,
+    "pct_capital": 2.590019
+   },
+   {
+    "nome": "Q, Saúde",
+    "pct_saldo": 2.296927,
+    "pct_es": 1.850782,
+    "capital_alocado": 0.096431,
+    "pct_capital": 2.203651
+   },
+   {
+    "nome": "B, Indústrias extrativas",
+    "pct_saldo": 0.754607,
+    "pct_es": 1.085224,
+    "capital_alocado": -0.00315,
+    "pct_capital": -0.071993
+   },
+   {
+    "nome": "L, Atividades imobiliárias",
+    "pct_saldo": 2.381504,
+    "pct_es": 1.052249,
+    "capital_alocado": 0.019145,
+    "pct_capital": 0.437494
+   },
+   {
+    "nome": "O, Administração pública",
+    "pct_saldo": 0.482935,
+    "pct_es": 0.972954,
+    "capital_alocado": 0.00843,
+    "pct_capital": 0.192646
+   },
+   {
+    "nome": "S, Outros serviços",
+    "pct_saldo": 0.760891,
+    "pct_es": 0.918681,
+    "capital_alocado": 0.0271,
+    "pct_capital": 0.619306
+   },
+   {
+    "nome": "D, Eletricidade e gás",
+    "pct_saldo": 1.669353,
+    "pct_es": 0.764871,
+    "capital_alocado": 0.025646,
+    "pct_capital": 0.586061
+   },
+   {
+    "nome": "U, Organismos internacionais",
+    "pct_saldo": 0.399077,
+    "pct_es": 0.134154,
+    "capital_alocado": 0.003697,
+    "pct_capital": 0.084482
+   },
+   {
+    "nome": "K, Atividades financeiras",
+    "pct_saldo": 1.863024,
+    "pct_es": -0.294207,
+    "capital_alocado": 0.062565,
+    "pct_capital": 1.429755
+   },
+   {
+    "nome": "E, Água e saneamento",
+    "pct_saldo": 0.811222,
+    "pct_es": -0.429845,
+    "capital_alocado": 0.008549,
+    "pct_capital": 0.195373
+   },
+   {
+    "nome": "I, Alojamento e alimentação",
+    "pct_saldo": 1.562856,
+    "pct_es": -0.559437,
+    "capital_alocado": 0.062159,
+    "pct_capital": 1.420474
+   },
+   {
+    "nome": "T, Serviços domésticos",
+    "pct_saldo": 0.811554,
+    "pct_es": -0.581135,
+    "capital_alocado": 0.017634,
+    "pct_capital": 0.402987
+   },
+   {
+    "nome": "R, Artes, cultura e recreação",
+    "pct_saldo": 0.841684,
+    "pct_es": -0.865236,
+    "capital_alocado": 0.024207,
+    "pct_capital": 0.553181
+   },
+   {
+    "nome": "J, Informação e comunicação",
+    "pct_saldo": 2.317191,
+    "pct_es": -1.306869,
+    "capital_alocado": 0.112902,
+    "pct_capital": 2.580048
+   },
+   {
+    "nome": "P, Educação",
+    "pct_saldo": 0.815695,
+    "pct_es": -3.590158,
+    "capital_alocado": 0.033183,
+    "pct_capital": 0.7583
+   }
+  ],
+  "tipo_pessoa": [
+   {
+    "nome": "Pessoa jurídica",
+    "pct_saldo": 65.276231,
+    "pct_es": 68.575233,
+    "capital_alocado": 3.50322,
+    "pct_capital": 80.056235
+   },
+   {
+    "nome": "Pessoa física",
+    "pct_saldo": 34.723769,
+    "pct_es": 31.424767,
+    "capital_alocado": 0.872729,
+    "pct_capital": 19.943765
+   }
+  ]
+ }
+}
