@@ -201,6 +201,31 @@ streamlit run app/prismo_app.py
 
 A barra lateral escolhe a instituição (sempre anônima), carteira, leitura, horizonte, perda e nível. Com **Normalizar** ligado (padrão), os valores aparecem em % da exposição, sem reais e sem PR. A distribuição do ICAAP estresse, o leque das trajetórias e os PDFs vêm do relatório (seção Relatório), que precisa ter sido gerado antes.
 
+## Publicação
+
+Modo para o Streamlit Community Cloud: o app lê só `app/dados_publicacao/`, versionada no repositório. Os valores vêm em % da exposição, sem reais e sem PR, e as instituições aparecem como Banco S1, S3 e S5. A página Documentos fica oculta (os PDFs não são publicados). O app não tem upload de base nem execução do motor em nenhum modo.
+
+Para atualizar os dados depois de uma rodada nova (motor, calibragem e relatório já gerados):
+
+```bash
+python -m prismo.app_export
+pytest tests/test_publicacao_dados.py tests/test_publicacao_app.py
+git add app/dados_publicacao && git commit && git push
+```
+
+Para conferir o modo localmente: `PRISMO_PUBLICACAO=1 streamlit run app/prismo_app.py` (no PowerShell, `$env:PRISMO_PUBLICACAO=1; streamlit run app/prismo_app.py`).
+
+No [share.streamlit.io](https://share.streamlit.io):
+
+1. Entrar com a conta do GitHub e autorizar o acesso aos repositórios privados.
+2. **Create app** → implantar a partir do GitHub; escolher este repositório e o branch `main`.
+3. **Main file path:** `app/prismo_app.py`.
+4. Em **Advanced settings**, escolher Python 3.12 e colar em **Secrets**: `PRISMO_PUBLICACAO = "1"`
+5. **Deploy.** As dependências vêm de `requirements.txt`.
+6. Por vir de repositório privado, o app nasce privado. Quem pode ver é definido em **Settings → Sharing**, por e-mail; conferir lá antes de divulgar o endereço.
+
+A anonimização é nominal. A composição por modalidade, o fator da instituição e o backtest contra a despesa de provisão derivam de dados públicos do IF.data, e quem os comparar com essa fonte pode identificar a instituição. Vale considerar isso antes de liberar o acesso ou tornar o app público.
+
 ## Coleta de mercado
 
 ```bash

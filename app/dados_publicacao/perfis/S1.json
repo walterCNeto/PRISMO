@@ -1,0 +1,20 @@
+{
+ "modalidade": {
+  "PF - Cartão de crédito": 0.18711944339159534,
+  "PF - Empréstimo com consignação em folha": 0.10215874741794535,
+  "PF - Empréstimo sem consignação em folha": 0.03737423745225234,
+  "PF - Habitacional": 0.19239960976382406,
+  "PF - Veículos": 0.042845657809856406,
+  "PF - Rural e agroindustrial": 0.008601883167779998,
+  "PF - Outros créditos": 0.051042847391032736,
+  "PJ - Capital de giro": 0.14874885136526253,
+  "PJ - Cheque especial e conta garantida": 0.020157571356251812,
+  "PJ - Operações com recebíveis": 0.0342929191730499,
+  "PJ - Comércio exterior": 0.05299639573107297,
+  "PJ - Investimento": 0.02022644511764193,
+  "PJ - Financiamento de infraestrutura/desenvolvimento/projeto e outros créditos": 0.031900112288600874,
+  "PJ - Habitacional": 0.014018462210668279,
+  "PJ - Rural e agroindustrial": 0.023623080122108252,
+  "PJ - Outros créditos": 0.03249373624105721
+ }
+}

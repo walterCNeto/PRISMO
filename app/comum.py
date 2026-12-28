@@ -1,9 +1,11 @@
 """Leitura com cache, filtros da barra lateral, formatação e gráficos comuns às páginas. Leitura, rótulos e números vêm de prismo.relatorio."""
 from __future__ import annotations
 
+import os
 import re
 import threading
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 import pandas as pd
@@ -18,6 +20,19 @@ CORES = [MARINHO, AZUL, MEDIO, CLARO, PALIDO]
 PERDA = rotulos.PERDA
 TRAVA = threading.RLock()
 RELATORIOS = RAIZ / "saida" / "relatorio"
+PUBLICACAO = Path(__file__).resolve().parent / "dados_publicacao"
+AVISO_PUBLICACAO = "Resultados ilustrativos sobre bases hipotéticas, calibrados com dados públicos. Uso mediante autorização de WCN Softwares."
+
+
+def publicacao() -> bool:
+    """PRISMO_PUBLICACAO=1, no ambiente ou nos secrets: lê só app/dados_publicacao/, já normalizado."""
+    valor = os.environ.get("PRISMO_PUBLICACAO")
+    if valor is None:
+        try:
+            valor = st.secrets.get("PRISMO_PUBLICACAO")
+        except FileNotFoundError:  # sem secrets.toml
+            valor = None
+    return str(valor).strip() == "1"
 
 
 # ------------------------------------------------------------------ leitura
@@ -68,6 +83,36 @@ class CalibragemApp(dados.Calibragem):
         return ler(ler_csv, self.pasta / f"{nome}.csv")
 
 
+class BancoPublicado(BancoApp):
+    """Lê a exportação de prismo.app_export. O identificador é o segmento e o saldo da carteira vale 100."""
+
+    @property
+    def pasta(self) -> Path:
+        return PUBLICACAO / "motor" / self.cnpj
+
+    @property
+    def nome(self) -> str:
+        return f"Banco {self.cnpj}"
+
+    @cached_property
+    def perfil(self) -> dict:
+        return ler(ler_json, PUBLICACAO / "perfis" / f"{self.cnpj}.json")
+
+    @cached_property
+    def conciliacao(self) -> pd.DataFrame:
+        return ler(ler_csv, PUBLICACAO / "perfis" / f"{self.cnpj}_conciliacao.csv")
+
+    @property
+    def insumos(self) -> Path:
+        return PUBLICACAO / "insumos" / self.cnpj
+
+
+class CalibragemPublicada(CalibragemApp):
+    @property
+    def pasta(self) -> Path:
+        return PUBLICACAO / "calibragem"
+
+
 def data_base() -> str:
     """A data-base mais recente com rodada gravada."""
     datas = [p.name.split("_")[1] for p in (RAIZ / "saida" / "motor").glob("*_*") if (p / "rodada_estocastico_constante_mercado.json").exists()]
@@ -76,6 +121,9 @@ def data_base() -> str:
 
 def instituicoes() -> list[BancoApp]:
     """Sempre anônimas. O nome e o CNPJ não aparecem em tela."""
+    if publicacao():
+        m = dados.ler_json(PUBLICACAO / "manifesto.json")
+        return [BancoPublicado(s, m["data_base"]) for s in m["instituicoes"]]
     d = data_base()
     return [BancoApp(b.cnpj, d, True, b.sufixo) for b in dados.bancos(d)] if d else []
 
@@ -99,7 +147,8 @@ class Filtros:
 def filtros() -> Filtros:
     s, todos = st.session_state, instituicoes()
     b = next(x for x in todos if x.nome == s.instituicao)
-    return Filtros(b, todos, CalibragemApp(b.data_base), s.evolucao, s.leitura, s.anos, s.perda, s.nivel)
+    cal = CalibragemPublicada if publicacao() else CalibragemApp
+    return Filtros(b, todos, cal(b.data_base), s.evolucao, s.leitura, s.anos, s.perda, s.nivel)
 
 
 # ------------------------------------------------------------------ números e texto

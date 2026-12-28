@@ -1,0 +1,18 @@
+perda,fonte,pct_capital,capital_sem,efeito,ep_efeito
+economica,Macro e regimes,5.483851481225542,4.983027,0.289117,0.115055
+economica,Fatores setoriais,41.04181739949332,3.10836,2.163783,0.341448
+economica,Grupos econômicos,3.678138615825285,5.078226,0.193917,0.11411
+economica,LGD estocástica,25.48717562608659,3.928423,1.34372,0.076604
+economica,CCF dinâmico,-0.0009521075438916,5.272193,-5e-05,0.00012
+economica,Migração (só econômica),7.320132407131591,4.886215,0.385928,0.103726
+economica,Fator do banco,8.451548049127586,4.826566,0.445578,0.101807
+economica,Risco de cada nome e interação entre as fontes,8.538288528653986,,0.450151,
+economica,Capital completo,100.0,5.272143,5.272143,0.073995
+contabil,Macro e regimes,10.627715817917718,5.157215,0.613271,0.24113
+contabil,Fatores setoriais,34.43487367918126,3.783426,1.987059,0.420814
+contabil,Grupos econômicos,6.779332723023557,5.379285,0.3912,0.228351
+contabil,LGD estocástica,8.966003976939582,5.253104,0.517382,0.21735
+contabil,CCF dinâmico,-0.0010953209637064,5.770549,-6.3e-05,0.000273
+contabil,Fator do banco,13.508484835117091,4.990981,0.779505,0.235218
+contabil,Risco de cada nome e interação entre as fontes,25.684684288784496,,1.482131,
+contabil,Capital completo,100.0,5.770486,5.770486,0.198372

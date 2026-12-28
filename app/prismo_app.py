@@ -1,6 +1,7 @@
 """App de visualização das saídas do PRISMO: streamlit run app/prismo_app.py
 
 Só lê o que o motor, a calibragem e o relatório já gravaram em saida/. Nada é rodado aqui.
+Com PRISMO_PUBLICACAO=1, lê app/dados_publicacao/ (ver prismo.app_export).
 """
 from __future__ import annotations
 
@@ -22,6 +23,9 @@ PAGINAS = [("visao_geral", "Visão geral"), ("carteira", "Carteira"), ("cauda", 
 
 st.set_page_config(page_title="PRISMO", page_icon=str(APP / "assets" / "logo_prismo.svg"), layout="wide")
 
+publicado = comum.publicacao()
+if publicado:
+    PAGINAS = [p for p in PAGINAS if p[0] != "documentos"]  # os PDFs não são publicados
 todos = comum.instituicoes()
 if not todos:
     st.error("Não há rodada do motor gravada em saida/motor/.")
@@ -44,11 +48,16 @@ with st.sidebar:
     st.select_slider("Horizonte, em anos", [1, 2, 3, 4, 5], key="anos")
     st.radio("Perda", ["economica", "contabil", "default"], key="perda", format_func=lambda p: comum.PERDA[p].lower(), horizontal=True)
     st.radio("Nível", [0.99, 0.999], index=1, key="nivel", format_func=lambda x: {0.99: "99%", 0.999: "99,9%"}[x], horizontal=True)
-    st.toggle("Normalizar", value=True, key="normalizar", help="Ligada, todos os valores aparecem em % da exposição (carteira doméstica = 100).")
+    if publicado:
+        st.session_state.normalizar = True  # a exportação não tem valores em reais
+    else:
+        st.toggle("Normalizar", value=True, key="normalizar", help="Ligada, todos os valores aparecem em % da exposição (carteira doméstica = 100).")
 
 b = comum.filtros().b
 # a unidade de formato.py é global; a trava impede que duas sessões misturem as unidades
 with comum.TRAVA, formato.unidade(b.saldo if st.session_state.normalizar else None):
+    if publicado:
+        st.warning(comum.AVISO_PUBLICACAO)
     st.title(atual.title)
     st.caption(f"{b.nome} · data-base {comum.data_br(b.data_base)} · carteira hipotética construída a partir do perfil público da instituição")
     atual.run()

@@ -1,0 +1,9 @@
+# Só o que o app precisa no Streamlit Community Cloud (modo de publicação). Para o motor e a coleta: pip install -e .
+pandas>=3,<4
+numpy
+scipy
+matplotlib
+pyarrow
+plotly
+requests
+streamlit>=1.68,<2

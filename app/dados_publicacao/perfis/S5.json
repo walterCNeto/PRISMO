@@ -1,0 +1,15 @@
+{
+ "modalidade": {
+  "PF - Empréstimo com consignação em folha": 0.008753549227687693,
+  "PF - Empréstimo sem consignação em folha": 0.2782749530706094,
+  "PF - Veículos": 0.007905724777696133,
+  "PF - Rural e agroindustrial": 0.09137259105198757,
+  "PF - Outros créditos": 0.022070623615291718,
+  "PJ - Capital de giro": 0.4737689768043967,
+  "PJ - Cheque especial e conta garantida": 0.015598520016887408,
+  "PJ - Operações com recebíveis": 0.018465505169255422,
+  "PJ - Investimento": 0.03190366937184006,
+  "PJ - Rural e agroindustrial": 0.03619997850927956,
+  "PJ - Outros créditos": 0.015685908385068306
+ }
+}

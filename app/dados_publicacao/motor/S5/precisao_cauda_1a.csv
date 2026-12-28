@@ -1,0 +1,13 @@
+leitura,perda,caso,cenarios,razao_ep,ep_var,desvio_var_entre_sementes
+condicional,economica,"anterior: normal, sem inclinação",4000,1.0,0.365078,0.130977
+condicional,economica,"sela, sem inclinação",4000,1.0000478991632191,0.365096,0.130969
+condicional,economica,"sela, com inclinação",4000,0.1936379875811838,0.070693,0.069474
+condicional,contabil,"anterior: normal, sem inclinação",4000,1.0,0.309829,0.211538
+condicional,contabil,"sela, sem inclinação",4000,1.0005193681737898,0.30999,0.210703
+condicional,contabil,"sela, com inclinação",4000,0.3889927316093508,0.120521,0.23231
+incondicional,economica,"anterior: normal, sem inclinação",4000,1.0,0.415126,0.339724
+incondicional,economica,"sela, sem inclinação",4000,0.9998590285094112,0.415068,0.339388
+incondicional,economica,"sela, com inclinação",4000,0.335602042154538,0.139317,0.376143
+incondicional,contabil,"anterior: normal, sem inclinação",4000,1.0,0.533253,0.397601
+incondicional,contabil,"sela, sem inclinação",4000,0.999898787308819,0.533199,0.397747
+incondicional,contabil,"sela, com inclinação",4000,0.4757434478658461,0.253691,0.477629

@@ -1,0 +1,93 @@
+perda,premissa,valor,dif_capital_pct,capital,capital_padrao,dif_capital,ep_dif_capital
+economica,Correlação residual da 4a (residual_amostra),,-44.71907805341471,2.914489,5.272143,-2.357654,0.199791
+economica,Correlação residual pela cobertura,,29.76664875154677,6.841484,5.272143,1.56934,0.191734
+economica,Fator do banco pela média desde 2014,,-29.1902534045986,3.733191,5.272143,-1.538952,0.096911
+economica,Correlação entre setores só pelos resíduos,,-22.13030357144996,4.105402,5.272143,-1.166741,0.173051
+economica,Correlação de PF pelo varejo de Basileia,,18.748596192272736,6.260596,5.272143,0.988453,0.097282
+economica,Tempo de permanência,18 meses,-11.7599717248419,4.652141,5.272143,-0.620003,0.109551
+economica,LGD sem garantia,mínimo,-9.351101928385896,4.77914,5.272143,-0.493003,0.022301
+economica,Elasticidade macro encolhida,,-8.201023624321602,4.839774,5.272143,-0.43237,0.095118
+economica,LGD sem garantia,máximo,7.731974195984503,5.679784,5.272143,0.407641,0.026302
+economica,LGD: haircuts,máximo,7.191661385466341,5.651298,5.272143,0.379155,0.060882
+economica,Tempo de permanência,6 meses,7.18179858791308,5.650778,5.272143,0.378635,0.133558
+economica,LGD: haircuts,mínimo,-7.169871163152031,4.894137,5.272143,-0.378006,0.051184
+economica,LGD: elasticidades à PD agregada,máximo,6.014132829673424,5.589217,5.272143,0.317074,0.066225
+economica,Quebra de 2025 estimada,,-5.240111478709864,4.995877,5.272143,-0.276266,0.134695
+economica,Índice de estresse,nivel,-4.510690237060722,5.034333,5.272143,-0.23781,0.073569
+economica,Correlação intragrupo,"1,000",-3.9209842307116105,5.065423,5.272143,-0.20672,0.104221
+economica,Índice de estresse,todas_nivel,-3.3510655754509955,5.09547,5.272143,-0.176673,0.079645
+economica,Índice de estresse,todas_d12,-3.082424121261751,5.109633,5.272143,-0.16251,0.082919
+economica,Multiplicador do estágio 2,"2,000",-2.9943997384739407,5.114274,5.272143,-0.157869,0.095204
+economica,LGD: elasticidades à PD agregada,mínimo,-2.4783118183409725,5.141483,5.272143,-0.13066,0.048744
+economica,LGD: custos,máximo,1.9992195070894336,5.377545,5.272143,0.105402,0.026592
+economica,LGD: prazo de recuperação das garantias,máximo,1.6408022032448957,5.358649,5.272143,0.086505,0.036801
+economica,LGD: prazo de recuperação das garantias,mínimo,-1.444725731436891,5.195975,5.272143,-0.076168,0.013549
+economica,LGD: prêmio do desconto,mínimo,-1.3408419793056736,5.201452,5.272143,-0.070691,0.009508
+economica,LGD: custos,mínimo,-1.2258738959631588,5.207513,5.272143,-0.06463,0.013251
+economica,LGD: prêmio do desconto,máximo,1.2104030031734547,5.335957,5.272143,0.063814,0.007693
+economica,Sem âncora no Focus,,-1.106633680746183,5.2138,5.272143,-0.058343,0.087735
+economica,Correlação intragrupo,"0,500",-1.0559152641676728,5.216474,5.272143,-0.055669,0.107024
+economica,Índice de estresse,d12,-0.9576976994878694,5.221652,5.272143,-0.050491,0.113033
+economica,Índice de estresse,3var,-0.5262676427221558,5.244398,5.272143,-0.027746,0.088293
+economica,Multiplicador do estágio 2,"5,000",-0.4077788506277158,5.250645,5.272143,-0.021499,0.120135
+economica,Índice de estresse,d12_spread,0.1666296708128234,5.280928,5.272143,0.008785,0.08526
+economica,Taxa real do último mês depois do horizonte (até a 4c),,-0.1357075441045352,5.264989,5.272143,-0.007155,0.01069
+economica,LGD: venda forçada na crise,máximo,-0.1105240757143133,5.266316,5.272143,-0.005827,0.008153
+economica,LGD: alongamento do prazo na crise,máximo,-0.0622431675289969,5.268862,5.272143,-0.003282,0.005167
+economica,LGD: alongamento do prazo na crise,mínimo,0.061859860503155,5.275405,5.272143,0.003261,0.005338
+economica,LGD: venda forçada na crise,mínimo,0.0468679916095782,5.274614,5.272143,0.002471,0.004409
+economica,LGD: depreciação,mínimo,0.0198308844522099,5.273189,5.272143,0.001046,0.001836
+economica,LGD: depreciação,máximo,-0.0150084707138398,5.271352,5.272143,-0.000791,0.002809
+economica,CCF: sensibilidade à PD,máximo,-0.0009322557148583,5.272094,5.272143,-4.9e-05,9.4e-05
+economica,CCF: peso do estágio 2,mínimo,0.0007752636403735,5.272184,5.272143,4.1e-05,8.6e-05
+economica,CCF: peso do estágio 2,máximo,-0.0007742864295834,5.272102,5.272143,-4.1e-05,9.3e-05
+economica,CCF: sensibilidade à PD,mínimo,0.0006322853279172,5.272177,5.272143,3.3e-05,7.1e-05
+economica,CCF no default,mínimo,0.0005419897488367,5.272172,5.272143,2.9e-05,5.4e-05
+economica,CCF no default,máximo,-0.0003612070789249,5.272124,5.272143,-1.9e-05,3.7e-05
+economica,Estágio 3 todo como inadimplido (até a 4c),,0.0,5.272143,5.272143,0.0,0.0
+contabil,Correlação residual da 4a (residual_amostra),,-40.048728306652016,3.45948,5.770486,-2.311006,0.337654
+contabil,Fator do banco pela média desde 2014,,-35.04953942359692,3.747957,5.770486,-2.022529,0.217134
+contabil,Correlação entre setores só pelos resíduos,,-27.2550645628296,4.197736,5.770486,-1.57275,0.274708
+contabil,Correlação residual pela cobertura,,24.55472543261184,7.187413,5.770486,1.416927,0.195272
+contabil,Tempo de permanência,18 meses,-13.470616832404849,4.993166,5.770486,-0.77732,0.217214
+contabil,Elasticidade macro encolhida,,-13.106084592433431,5.014201,5.770486,-0.756285,0.215187
+contabil,Correlação de PF pelo varejo de Basileia,,10.45283311421674,6.373665,5.770486,0.603179,0.214809
+contabil,LGD: prazo de recuperação das garantias,mínimo,-8.053492844684962,5.30576,5.770486,-0.464726,0.120412
+contabil,Multiplicador do estágio 2,"2,000",-7.503441816694756,5.337501,5.770486,-0.432985,0.203015
+contabil,Índice de estresse,nivel,-7.493873444622778,5.338053,5.770486,-0.432433,0.265014
+contabil,Multiplicador do estágio 2,"5,000",-7.44930241280305,5.340625,5.770486,-0.429861,0.241707
+contabil,Correlação intragrupo,"1,000",-7.28178672959544,5.350291,5.770486,-0.420194,0.230306
+contabil,Índice de estresse,todas_d12,-6.718344579580249,5.382805,5.770486,-0.387681,0.209729
+contabil,Quebra de 2025 estimada,,-6.222348053983029,5.411426,5.770486,-0.35906,0.207804
+contabil,Índice de estresse,todas_nivel,-6.007449370873452,5.423827,5.770486,-0.346659,0.271645
+contabil,Índice de estresse,d12,-5.803228250134929,5.435611,5.770486,-0.334874,0.295351
+contabil,LGD sem garantia,máximo,5.546803958497226,6.090563,5.770486,0.320078,0.076086
+contabil,Índice de estresse,3var,-5.491795401577859,5.453582,5.770486,-0.316903,0.220261
+contabil,LGD sem garantia,mínimo,-5.106550866153259,5.475813,5.770486,-0.294673,0.052208
+contabil,LGD: prazo de recuperação das garantias,máximo,4.773931682924282,6.045965,5.770486,0.275479,0.103747
+contabil,LGD: elasticidades à PD agregada,máximo,4.64272360193263,6.038393,5.770486,0.267908,0.098462
+contabil,Estágio 3 todo como inadimplido (até a 4c),,-4.323746380809146,5.520985,5.770486,-0.249501,0.079374
+contabil,Sem âncora no Focus,,-3.619052609132989,5.561649,5.770486,-0.208837,0.212388
+contabil,Correlação intragrupo,"0,500",-3.386207975083122,5.575085,5.770486,-0.195401,0.226471
+contabil,LGD: haircuts,mínimo,-3.206196729854338,5.585473,5.770486,-0.185013,0.031932
+contabil,Índice de estresse,d12_spread,-2.554654286947855,5.62307,5.770486,-0.147416,0.264597
+contabil,Tempo de permanência,6 meses,2.41410749906712,5.909791,5.770486,0.139306,0.215502
+contabil,LGD: elasticidades à PD agregada,mínimo,-2.125623420933864,5.647827,5.770486,-0.122659,0.112087
+contabil,LGD: haircuts,máximo,1.5951400066206656,5.862533,5.770486,0.092047,0.03416
+contabil,LGD: custos,máximo,0.5307834849982429,5.801114,5.770486,0.030629,0.01146
+contabil,LGD: custos,mínimo,-0.4397254590486787,5.745111,5.770486,-0.025374,0.010231
+contabil,LGD: prêmio do desconto,máximo,0.2743049528311614,5.786314,5.770486,0.015829,0.008522
+contabil,LGD: prêmio do desconto,mínimo,-0.2679209831676132,5.755025,5.770486,-0.01546,0.011075
+contabil,LGD: alongamento do prazo na crise,mínimo,0.1095959915978328,5.77681,5.770486,0.006324,0.010438
+contabil,LGD: depreciação,máximo,0.1079561295457942,5.776715,5.770486,0.00623,0.002537
+contabil,LGD: alongamento do prazo na crise,máximo,-0.0896224437819226,5.765314,5.770486,-0.005172,0.010625
+contabil,LGD: venda forçada na crise,máximo,-0.0694806365648892,5.766476,5.770486,-0.004009,0.008373
+contabil,LGD: depreciação,mínimo,-0.0589470544653636,5.767084,5.770486,-0.003402,0.001414
+contabil,Taxa real do último mês depois do horizonte (até a 4c),,0.0304925404884581,5.772245,5.770486,0.00176,0.005927
+contabil,LGD: venda forçada na crise,mínimo,0.0299196959605341,5.772212,5.770486,0.001727,0.004071
+contabil,CCF: sensibilidade à PD,máximo,-0.0010671823316266,5.770424,5.770486,-6.2e-05,0.000288
+contabil,CCF: peso do estágio 2,mínimo,0.0009657658676331,5.770541,5.770486,5.6e-05,0.000106
+contabil,CCF: peso do estágio 2,máximo,-0.0009594356560893,5.77043,5.770486,-5.5e-05,0.000106
+contabil,CCF: sensibilidade à PD,mínimo,0.0007267036461922,5.770528,5.770486,4.2e-05,0.00022
+contabil,CCF no default,mínimo,0.0006574920640156,5.770524,5.770486,3.8e-05,7.7e-05
+contabil,CCF no default,máximo,-0.0004375553139257,5.77046,5.770486,-2.5e-05,5e-05

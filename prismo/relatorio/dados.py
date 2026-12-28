@@ -9,10 +9,15 @@ from pathlib import Path
 import pandas as pd
 
 from prismo.coleta.comum import DIR_PUBLICOS, RAIZ
-from prismo.relatorio import insumos, rotulos
+from prismo.relatorio import rotulos
 
 RODADAS = {("constante", "condicional"): "estocastico_constante_mercado", ("constante", "incondicional"): "estocastico_constante_mercado_incondicional",
            ("runoff", "condicional"): "estocastico_runoff_mercado", ("runoff", "incondicional"): "estocastico_runoff_mercado_incondicional"}
+
+
+def pasta_insumos(cnpj: str, data_base: str) -> Path:
+    """Onde `prismo.relatorio.insumos` grava. Fica aqui para o app ler sem carregar o motor."""
+    return RAIZ / "saida" / "relatorio" / "insumos" / f"{cnpj}_{data_base}"
 
 
 def csv(caminho: Path) -> pd.DataFrame:
@@ -112,7 +117,7 @@ class Banco:
 
     @property
     def insumos(self) -> Path:
-        return insumos.pasta_insumos(self.cnpj, self.data_base)
+        return pasta_insumos(self.cnpj, self.data_base)
 
 
 # ------------------------------------------------------------------ agregações que o relatório e o app mostram
@@ -138,7 +143,7 @@ def concentracao(o: pd.DataFrame) -> list[tuple[str, float]]:
 
 def fator_banco(cal: Calibragem, cnpj: str) -> pd.DataFrame:
     fb = cal["fator_banco"]
-    return fb[fb.cnpj.astype(str).str.zfill(8) == cnpj].sort_values("saldo", ascending=False)
+    return fb[fb.cnpj.astype(str).str.zfill(8) == cnpj.zfill(8)].sort_values("saldo", ascending=False)
 
 
 def maiores_contribuintes(b: Banco, perda: str = "economica") -> tuple[pd.DataFrame, pd.Series]:

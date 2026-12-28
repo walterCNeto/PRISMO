@@ -1,0 +1,11 @@
+carteira,modo_prismo,medida,diferenca
+base hipotética,exato,perda esperada,-0.0014868624692915
+base hipotética,exato,VaR 0.99,0.0016222586982401
+base hipotética,exato,ES 0.99,0.0081542348860474
+base hipotética,exato,VaR 0.999,0.0043666367901136
+base hipotética,exato,ES 0.999,0.0225760712059228
+base hipotética,condicional,perda esperada,-0.0014213859978947
+base hipotética,condicional,VaR 0.99,0.0020355083270271
+base hipotética,condicional,ES 0.99,0.0100097079540959
+base hipotética,condicional,VaR 0.999,0.0003542754748468
+base hipotética,condicional,ES 0.999,0.0251922276162124

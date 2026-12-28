@@ -15,15 +15,12 @@ from prismo.calibragem import conjunto, regimes
 from prismo.calibragem.macro import NUCLEO
 from prismo.coleta.comum import RAIZ
 from prismo.motor import cauda, comparacoes, inclinacao, perdas, preparacao, simulacao
+from prismo.relatorio.dados import pasta_insumos
 
 CENARIOS_COMPARACAO = 4000          # o de prismo.motor.comparacoes, que gerou cenarios.csv
 QUANTIS = (0.05, 0.25, 0.50, 0.75, 0.95)
 RODADA = "estocastico_constante_mercado"
 TOLERANCIA = 1e-6
-
-
-def pasta_insumos(cnpj: str, data_base: str) -> Path:
-    return RAIZ / "saida" / "relatorio" / "insumos" / f"{cnpj}_{data_base}"
 
 
 def quantis_ponderados(x: np.ndarray, w: np.ndarray, qs) -> np.ndarray:

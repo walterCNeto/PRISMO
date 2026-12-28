@@ -16,7 +16,7 @@ with abas[0]:
     if dono is None:
         st.info("A reprodução do CreditLens não foi rodada para esta data-base.")
     else:
-        onde = "da própria instituição" if dono.cnpj == b.cnpj else f"da {dono.nome}"
+        onde = "da própria instituição" if dono.cnpj == b.cnpj else f"de {dono.nome}"
         st.markdown("Em modo degenerado, sem macro nem regimes e com as correlações de ativo do próprio CreditLens, o núcleo do PRISMO reproduz um modelo gaussiano de dois níveis "
                     f"desenvolvido de forma independente. O teste usa duas carteiras sintéticas e a base hipotética {onde}.")
         linhas = []

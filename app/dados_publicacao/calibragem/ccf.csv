@@ -1,0 +1,9 @@
+produto,ancora,dispositivo,modalidades,estagio1,estagio2,estagio3,estagio1_pd_x5,estagio2_pd_x5
+Cartão de crédito PF,0.1,"Res. BCB 229/2022, art. 21, § 2º",PF - Cartão de crédito,0.1,0.5,0.9,0.4063729098239922,0.6531864549119961
+Cheque especial e rotativo PF,0.1,"Res. BCB 229/2022, art. 21, § 2º",PF - Outros créditos,0.1,0.5,0.9,0.4063729098239922,0.6531864549119961
+Conta garantida PJ,0.1,"Res. BCB 229/2022, art. 21, § 2º",PJ - Cheque especial e conta garantida,0.1,0.5,0.9,0.4063729098239922,0.6531864549119961
+Cartão e rotativo PJ,0.1,"Res. BCB 229/2022, art. 21, § 2º",PJ - Outros créditos,0.1,0.5,0.9,0.4063729098239922,0.6531864549119961
+Carta de crédito comercial até 1 ano,0.2,"Res. BCB 229/2022, art. 21, § 3º",PJ - Comércio exterior,0.2,0.55,0.8999999999999999,0.4680762960959932,0.6840381480479966
+Limite comprometido não cancelável,0.4,"Res. BCB 229/2022, art. 21, § 4º",PJ - Capital de giro; PJ - Investimento,0.4,0.65,0.9,0.5914830686399952,0.7457415343199976
+Garantia de desempenho e licitação,0.5,"Res. BCB 229/2022, art. 21, § 5º",,0.5,0.7,0.9,0.6531864549119961,0.7765932274559981
+Garantia financeira prestada,1.0,"Res. BCB 229/2022, art. 21, § 6º",,1.0,1.0,1.0,1.0,1.0

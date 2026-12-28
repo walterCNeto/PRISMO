@@ -34,5 +34,5 @@ include = ["prismo*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-markers = ["rede: usa a rede (pulado por padrão; rode com -m rede)"]
+markers = ["rede: usa a rede (pulado por padrão; rode com -m rede)", "lento: demora (tire com -m \"not lento and not rede\")"]
 addopts = "-m 'not rede'"

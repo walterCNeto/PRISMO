@@ -1,0 +1,21 @@
+carteira,modo_prismo,medida,diferenca
+"sintética, carga uniforme",exato,perda esperada,0.0017070066680702
+"sintética, carga uniforme",exato,VaR 0.99,-0.0025522450451194
+"sintética, carga uniforme",exato,ES 0.99,0.0042737369456828
+"sintética, carga uniforme",exato,VaR 0.999,0.0036970850918041
+"sintética, carga uniforme",exato,ES 0.999,0.0139211135973558
+"sintética, carga uniforme",condicional,perda esperada,0.0013530829069448
+"sintética, carga uniforme",condicional,VaR 0.99,0.0034827921707174
+"sintética, carga uniforme",condicional,ES 0.99,0.0056773139260495
+"sintética, carga uniforme",condicional,VaR 0.999,-0.0011062146952596
+"sintética, carga uniforme",condicional,ES 0.999,0.0129675035959162
+"sintética, carga por setor",exato,perda esperada,0.001724262420415
+"sintética, carga por setor",exato,VaR 0.99,0.0034985782728316
+"sintética, carga por setor",exato,ES 0.99,0.0040399701557736
+"sintética, carga por setor",exato,VaR 0.999,0.0081803989272666
+"sintética, carga por setor",exato,ES 0.999,0.0136946816552341
+"sintética, carga por setor",condicional,perda esperada,0.0008051704597149
+"sintética, carga por setor",condicional,VaR 0.99,-0.0006673788895014
+"sintética, carga por setor",condicional,ES 0.99,0.0049539596929855
+"sintética, carga por setor",condicional,VaR 0.999,0.0078783957865364
+"sintética, carga por setor",condicional,ES 0.999,0.0151364162329377

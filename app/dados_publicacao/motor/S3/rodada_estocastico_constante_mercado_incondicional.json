@@ -1,0 +1,14 @@
+{
+ "rodada": "estocastico_constante_mercado_incondicional",
+ "segmento": "S3",
+ "data_base": "2026-09-30",
+ "leitura": "incondicional",
+ "evolucao": "constante",
+ "horizonte_anos": 5,
+ "operacoes": 20000,
+ "banco": "Banco S3",
+ "resumo_carteira": {
+  "saldo": 100.0
+ },
+ "capital": {}
+}

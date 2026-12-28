@@ -1,0 +1,14 @@
+{
+ "rodada": "estocastico_runoff_mercado",
+ "segmento": "S5",
+ "data_base": "2026-09-30",
+ "leitura": "condicional",
+ "evolucao": "runoff",
+ "horizonte_anos": 5,
+ "operacoes": 20000,
+ "banco": "Banco S5",
+ "resumo_carteira": {
+  "saldo": 100.0
+ },
+ "capital": {}
+}
