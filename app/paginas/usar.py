@@ -22,8 +22,8 @@ RECORTES = {"modalidade": "Modalidade", "secao_cnae": "Setor (seção CNAE)", "t
 s = st.session_state
 
 # resultados guardados na sessão sobrevivem à atualização do app: incremente a cada mudança de campos de Resultados ou das suas tabelas
-FORMATO_RESULTADO = 3
-CAMPOS = ("segmento", "operacoes", "medidas", "distribuicao", "provisao", "euler", "fontes", "top10", "segundos", "modo", "premissas")
+FORMATO_RESULTADO = 4
+CAMPOS = ("segmento", "operacoes", "medidas", "distribuicao", "provisao", "euler", "fontes", "top10", "segundos", "modo", "premissas", "ttc_pit")
 COLUNAS_MEDIDAS = {"perda", "capital"} | {f"{k}{v}" for k in ("perda_esperada", "var", "es", "var_ic_inf", "var_ic_sup") for v in ("", "_bruta", "_total")}
 ATUALIZADO = "O app foi atualizado; rode de novo."
 TEXTO_IC = ("IC 95%: faixa em que o VaR tende a ficar quando se repete o sorteio dos cenários. Mede só o ruído da simulação, não a incerteza da base ou do modelo.")
@@ -185,6 +185,17 @@ def resultados(r, guiado: bool, origem: str) -> None:
         st.info("Modo interno: os parâmetros informados pelo banco definem o nível de cada operação; a dinâmica macro, setorial e de regime é a do PRISMO.")
         with st.expander("Premissas do modo interno"):
             st.markdown("\n".join(f"- {p}" for p in r.premissas))
+    if r.ttc_pit is not None:
+        st.subheader("Deslocamento TTC → PIT por célula")
+        st.caption("A PD informada é TTC: a cada célula se soma, no logit, a distância entre a PD de hoje e a de longo prazo dos modelos satélite. As duas últimas "
+                   "colunas são a média da PD interna de 12 meses (peso: saldo), antes e depois.")
+        t = r.ttc_pit.copy()
+        t["celula"] = [c.replace("|", " · ") for c in t.celula]
+        for c in t.columns[2:]:
+            t[c] = t[c].map(num, na_action="ignore")
+        t.columns = ["Célula", "Operações", "Deslocamento (logit)", "PD de longo prazo, %", "PD na partida, %", "PD interna TTC, %", "PD convertida PIT, %"]
+        st.dataframe(t, hide_index=True, width="stretch")
+        st.download_button("Deslocamento TTC → PIT (CSV)", csv_br(r.ttc_pit), "deslocamento_ttc_pit_prismo.csv", "text/csv", on_click="ignore")
     perda = st.radio("Perda", ["economica", "contabil", "default"], format_func=lambda p: rotulos.PERDA[p], horizontal=True, key="perda_uso")
     m = r.medidas.set_index("perda").loc[perda]
 

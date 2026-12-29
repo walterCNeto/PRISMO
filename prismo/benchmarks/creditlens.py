@@ -124,8 +124,8 @@ def rodar_prismo(d: pd.DataFrame, rg, rs, M: int, semente: int = 42, modo: str =
                           p / (1 - p), np.full(n, -1.0), zero, np.ones(n), zero, zero, zero])
     grande = np.zeros(n, int)
     grande[np.argsort(-c, kind="stable")[: int(round(fracao_sorteada * n))]] = 1
-    ix = np.zeros((n, 13), dtype=np.int64)
-    ix[:, 4], ix[:, 5], ix[:, 7], ix[:, 0], ix[:, 10] = f, 1, f, f, grande
+    ix = np.zeros((n, 14), dtype=np.int64)
+    ix[:, 4], ix[:, 5], ix[:, 7], ix[:, 0], ix[:, 10], ix[:, 13] = f, 1, f, f, grande, f
     choque, out = np.random.default_rng([semente, 4]).standard_normal(M), np.empty(M)
     C = np.tile(np.linspace(3, -3, K - 1), (K, 1))
     for i in range(0, M, bloco):

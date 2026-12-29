@@ -45,6 +45,7 @@ class Carteira:
     interno: bool = False
     lgd3: np.ndarray | None = None       # modo interno: n x anos, LGD do estágio 3 por horizonte; -1 = regra de mercado
     limiar_sicr: float = 0.0             # modo interno: razão de PD lifetime que leva ao estágio 2; 0 = regra do PRISMO
+    ttc_pit: pd.DataFrame | None = None  # modo interno com PD TTC: deslocamento por célula
 
 
 def cronograma(saldo, taxa_aa, meses, tipo, T: int) -> np.ndarray:
@@ -96,10 +97,12 @@ def preparar(base: pd.DataFrame, conj: ConjuntoParametros, cnpj: str, segmento: 
     fb = t.get("fator_banco", pd.DataFrame(columns=["cnpj", "modalidade", "fator"]))
     fb = fb[fb.cnpj == cnpj].set_index("modalidade").fator
     o["fator"] = o.modalidade.map(fb).astype(float).fillna(1.0)
-    qi, lgd3, premissas = None, None, []
+    qi, lgd3, premissas, ttc_pit = None, None, [], None
+    # maturidade informada pelo banco, para a régua ASRF nos dois modos; o motor só a usa no modo interno
+    o["maturidade_meses"] = pd.to_numeric(base.maturidade_meses, errors="coerce").to_numpy(float) if "maturidade_meses" in base else np.nan
     if internos is not None:
         o["fator"] = 1.0                                                    # a PD interna já carrega o nível da instituição
-        qi, lgd3, premissas = interno.parametros(base, o, conj, internos, anos, mc.sensibilidade)
+        qi, lgd3, premissas, ttc_pit = interno.parametros(base, o, conj, internos, anos, mc.sensibilidade)
         m = qi.meses_int.to_numpy()
         o["meses"] = np.where(np.isnan(m), o.meses, np.clip(np.ceil(np.nan_to_num(m)), 1, MESES_MAX)).astype(int)
     pdc = t["pd_celula"].set_index("celula").pd_12m
@@ -153,6 +156,8 @@ def preparar(base: pd.DataFrame, conj: ConjuntoParametros, cnpj: str, segmento: 
     o["k"] = pd.MultiIndex.from_frame(combos).get_indexer(pd.MultiIndex.from_frame(o[["tipo_garantia", "segmento"]]))
     pools = o[["g", "modalidade"]].drop_duplicates().sort_values(["g", "modalidade"]).reset_index(drop=True)
     o["pool"] = pd.MultiIndex.from_frame(pools).get_indexer(pd.MultiIndex.from_frame(o[["g", "modalidade"]]))
+    # reposições: no modo interno, só se juntam operações com a mesma PD de concessão (δ do 1º ano)
+    o["pool_repo"] = o.pool if internos is None else pd.factorize(pd.MultiIndex.from_arrays([o.pool, o.delta.round(8)]))[0]
 
     B = cronograma(o.saldo, o.taxa_aa, o.meses, o.tipo_amortizacao, MESES_MAX)
     rm = (1 + o.taxa_aa.to_numpy()[:, None]) ** (1 / 12)
@@ -171,4 +176,4 @@ def preparar(base: pd.DataFrame, conj: ConjuntoParametros, cnpj: str, segmento: 
     s = pi.sum(axis=1, keepdims=True)
     pi = np.where(s > 0, pi / np.where(s > 0, s, 1), 1 / migracao.NIVEIS)
     return Carteira(o, grupos, setores, combos, pools, B[:, : H + 1], vida, preco, pd_, pi, premissas, internos is not None, lgd3,
-                    0.0 if internos is None else internos.limiar)
+                    0.0 if internos is None else internos.limiar, ttc_pit)

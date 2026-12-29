@@ -2,7 +2,8 @@
 
     K = LGD · [Φ((Φ⁻¹(PD) + √R·Φ⁻¹(0,999))/√(1-R)) - PD] · ajuste de prazo
 - Corporativo (toda a PJ): R = 0,12·w + 0,24·(1-w) - 0,04·(1 - (S-5)/45), w = (1-e^(-50·PD))/(1-e^(-50)), S = receita anual em € milhões, de 5 a 50.
-  Ajuste de prazo (1 + (M-2,5)·b)/(1-1,5·b), b = (0,11852 - 0,05478·ln PD)², M de 1 a 5 anos.
+  Ajuste de prazo (1 + (M-2,5)·b)/(1-1,5·b), b = (0,11852 - 0,05478·ln PD)², M de 1 a 5 anos: maturidade_meses/12 quando a base informa e, na
+  falta, o prazo médio do principal. As colunas _sem_ajuste ficam ao lado.
 - Varejo (toda a PF): habitacional 0,15; rotativo 0,04; demais varejo R = 0,03·g + 0,16·(1-g), g = (1-e^(-35·PD))/(1-e^(-35)). Sem ajuste de prazo.
 "Vasicek-filme": a mesma conta com a correlação total do filme da célula no lugar de R. As duas somam o capital das operações, isto é, supõem um único fator
 comum a todas as células; o motor diversifica entre setores.
@@ -31,7 +32,7 @@ RECEITA = {"Micro": 5.0, "Pequeno": 5.0, "Médio": 6.3, "Grande": 50.0, "Indispo
 PREMISSAS = ["Receita anual por porte: micro e pequeno no mínimo da fórmula (€ 5 milhões, acima do teto de R$ 4,8 milhões do porte pequeno); médio em € 6,3 milhões (média "
              "geométrica de R$ 4,8 e R$ 300 milhões a R$ 6 por euro); grande sem ajuste.",
              "Toda a PJ é tratada como corporativo, inclusive micro e pequena, que poderiam ser varejo.",
-             "Prazo efetivo: média do principal pelo cronograma, de 1 a 5 anos. PD mínima de 0,050%.",
+             "Prazo efetivo: maturidade_meses informada ou, na falta, a média do principal pelo cronograma, de 1 a 5 anos. PD mínima de 0,050%.",
              "Capital do motor por tipo de pessoa: carteira de cada tipo sozinha; a soma dos dois passa do total pela diversificação."]
 
 
@@ -57,6 +58,8 @@ def por_operacao(cart: preparacao.Carteira, conj: ConjuntoParametros, mc: MotorC
     ead = o.saldo + _ccf(o.ccf_ancora, q.maximo[0], e, 1.0, q.kappa[0], [0.0, q.peso_estagio2[0], 1.0]) * o.limite
     B = preparacao.cronograma(o.saldo, o.taxa_aa, o.meses, o.tipo_amortizacao, preparacao.MESES_MAX)
     prazo = B[:, :-1].sum(axis=1) / 12 / o.saldo.to_numpy()
+    informada = o.maturidade_meses.to_numpy(float) / 12 if "maturidade_meses" in o else np.full(len(o), np.nan)
+    prazo = np.where(np.isfinite(informada), informada, prazo)
     p, pj = np.clip(o.pd_inicial.to_numpy(float), PD_MINIMA, 0.999), (o.tipo_pessoa == "PJ").to_numpy()
     classe = np.where(pj, "corporativo", o.celula.map(CLASSES).fillna("demais varejo"))
     R = np.select([pj, classe == "habitacional", classe == "rotativo"],
@@ -84,7 +87,8 @@ def resumo(d: pd.DataFrame, chaves: list[str]) -> pd.DataFrame:
 def recortar(cart: preparacao.Carteira, i: np.ndarray) -> preparacao.Carteira:
     """Carteira com parte das operações; grupos, combinações e fatores ficam com os mesmos índices."""
     from dataclasses import replace
-    return replace(cart, ops=cart.ops[i].reset_index(drop=True), saldo=cart.saldo[i], vida=cart.vida[i], preco=cart.preco[i])
+    return replace(cart, ops=cart.ops[i].reset_index(drop=True), saldo=cart.saldo[i], vida=cart.vida[i], preco=cart.preco[i],
+                   lgd3=None if cart.lgd3 is None else cart.lgd3[i])
 
 
 def capital_motor(cart: preparacao.Carteira, conj: ConjuntoParametros, mc: MotorConfig, semente: int, constante: bool = True, nivel: float = 0.999,
@@ -106,8 +110,8 @@ def capital_motor(cart: preparacao.Carteira, conj: ConjuntoParametros, mc: Motor
 
 def comparar(cfg, base: pd.DataFrame, escala: pd.DataFrame | None, conj: ConjuntoParametros, coluna: str = "motor_pct") -> tuple[pd.DataFrame, pd.DataFrame]:
     """(por tipo de pessoa, por célula)."""
-    from prismo.motor.__main__ import curvas
-    cart = preparacao.preparar(base, conj, cfg.cnpj_banco, cfg.segmento, cfg.data_base, 1, cfg.motor, "mercado", escala, *curvas())
+    from prismo.motor.__main__ import curvas, entradas_internas
+    cart = preparacao.preparar(base, conj, cfg.cnpj_banco, cfg.segmento, cfg.data_base, 1, cfg.motor, "mercado", escala, *curvas(), internos=entradas_internas(cfg))
     d = por_operacao(cart, conj, cfg.motor)
     t = resumo(d, ["tipo_pessoa"])
     for q in cfg.motor.leituras:

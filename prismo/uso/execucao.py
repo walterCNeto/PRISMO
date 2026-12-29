@@ -166,6 +166,7 @@ class Resultados:
     segundos: float
     modo: str = "mercado"
     premissas: tuple[str, ...] = ()
+    ttc_pit: pd.DataFrame | None = None     # modo interno com PD TTC: deslocamento por célula
 
 
 def executar(base: pd.DataFrame, segmento: str, cenarios: int = CENARIOS, avancar=lambda fracao, texto: None,
@@ -190,7 +191,7 @@ def executar(base: pd.DataFrame, segmento: str, cenarios: int = CENARIOS, avanca
         # a perda do motor (`d`) é a das demais páginas; bruta = sem abater provisão alguma; a default já é bruta
         sem_provisao = {"economica": r.provisao_estoque, "contabil": float(r.provisao_inicial) + r.provisao_estoque, "default": 0.0}
         del r
-        premissas, modo = tuple(cart.premissas), "mercado" if internos is None else "interno"
+        premissas, modo, ttc_pit = tuple(cart.premissas), "mercado" if internos is None else "interno", cart.ttc_pit
         avancar(0.55, "Decompondo o capital por fonte de risco")
         fo = cauda.fontes(cfg, base, None, conj, ANOS, reamostragens=200, dist=d, inc=inc, curvas=(desconto, None), internos=internos)
     saldo = float(base.saldo_devedor.sum())
@@ -215,4 +216,4 @@ def executar(base: pd.DataFrame, segmento: str, cenarios: int = CENARIOS, avanca
     fo[["capital_sem", "efeito", "ep_efeito"]] *= fator
     avancar(1.0, "Pronto")
     top10 = float(base.groupby("id_grupo_economico").saldo_devedor.sum().nlargest(10).sum()) * fator
-    return Resultados(segmento, len(base), saldo, medidas, dist, constituida * fator, eu.reset_index(drop=True), fo, top10, time.perf_counter() - t0, modo, premissas)
+    return Resultados(segmento, len(base), saldo, medidas, dist, constituida * fator, eu.reset_index(drop=True), fo, top10, time.perf_counter() - t0, modo, premissas, ttc_pit)

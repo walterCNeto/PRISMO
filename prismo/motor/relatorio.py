@@ -116,7 +116,14 @@ def _extras(pasta: Path, i: dict) -> list[str]:
                        "Diferença, na perda econômica": e["perda_liquida"] / 1e6, "Provisão dos estágios 1 e 2 (não abatida)": i["provisao_existente_estagios_1_2"] / 1e6}])
     c = pd.read_csv(f, encoding="utf-8-sig")
     c = pd.DataFrame({"Cenários": c.cenarios, "Ano": c.ano, "Despesa de provisão": c.despesa_provisao / 1e6, "Baixas": c.baixas / 1e6, "Perda contábil": c.contabil / 1e6})
-    return ["Estoque inadimplido na data-base:", "", tab(q), "", "Perda contábil por ano (fluxo do ano):", "", tab(c), ""]
+    out = ["Estoque inadimplido na data-base:", "", tab(q), "", "Perda contábil por ano (fluxo do ano):", "", tab(c), ""]
+    ttc = pasta / f"ttc_pit_{i['rodada']}.csv"
+    if ttc.exists():
+        t = pd.read_csv(ttc, encoding="utf-8-sig")
+        t.columns = ["Célula", "Operações", "Deslocamento (logit)", "PD de longo prazo, %", "PD na partida, %", "PD interna TTC, %", "PD convertida PIT, %"]
+        t["Célula"] = t["Célula"].str.replace("|", " · ")
+        out += ["Deslocamento TTC → PIT por célula (PD informada como TTC):", "", tab(t), ""]
+    return out
 
 
 def _esperada_negativa(m: pd.DataFrame, i: dict) -> list[str]:

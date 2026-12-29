@@ -110,6 +110,8 @@ def rodar(cfg: RodadaConfig, base: pd.DataFrame, escala: pd.DataFrame | None = N
         m.insert(0, "rodada", nome)
         m.insert(1, "leitura", leitura)
         dist.to_parquet(pasta / f"distribuicao_{nome}.parquet", index=False)
+        if cart.ttc_pit is not None:
+            cart.ttc_pit.to_csv(pasta / f"ttc_pit_{nome}.csv", index=False, encoding="utf-8-sig", float_format="%.3f")
         perdas.contabil_por_ano(dist).to_csv(pasta / f"contabil_{nome}.csv", index=False, encoding="utf-8-sig")
         m.to_csv(pasta / f"medidas_{nome}.csv", index=False, encoding="utf-8-sig")
         if cenario not in simulacao.ICAAP and cen.n >= 1000:

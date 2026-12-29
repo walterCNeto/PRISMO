@@ -114,7 +114,8 @@ def linhas(base, estagio, n=40):
 
 def test_estagio_3_com_curva(base, ambiente, defs):
     """Fora do sorteio: perda = EAD x LGD da curva na idade + horizonte, nunca menor no cenário."""
-    b = pd.concat([linhas(base[base.modalidade_bcb == "PF - Habitacional"], 3).assign(meses_em_default=6.0, tipo_garantia="SEM_GARANTIA", valor_garantia=0.0), linhas(base, 1, 5)], ignore_index=True)
+    b = pd.concat([linhas(base[base.modalidade_bcb == "PF - Habitacional"], 3).assign(meses_em_default=6.0, tipo_garantia="SEM_GARANTIA", valor_garantia=0.0,
+                                                                                   lgd_default_atual=np.nan), linhas(base, 1, 5)], ignore_index=True)
     cart = preparar(b, ambiente, interno.Internos(defs, CURVA), anos=2)
     e3 = cart.ops.estagio.to_numpy() == 3
     assert cart.lgd3[e3, 0] == pytest.approx(np.interp(18, CURVA.mes_em_default, CURVA.lgd)) and cart.lgd3[e3, 1] == pytest.approx(np.interp(30, CURVA.mes_em_default, CURVA.lgd))
@@ -127,6 +128,41 @@ def test_estagio_3_com_curva(base, ambiente, defs):
     garantida = b.assign(tipo_garantia=np.where(b.estagio_4966 == 3, "IMOVEL", b.tipo_garantia), valor_garantia=b.saldo_devedor)
     g = rodar(preparar(garantida, ambiente, interno.Internos(defs, CURVA)), ambiente)
     assert (g.saida[:, 0, POS["estoque_economica"]] / saldo >= np.interp(18, CURVA.mes_em_default, CURVA.lgd) - 1e-9).all()
+
+
+def test_estagio_3_ancorado_no_banco(base, ambiente, defs):
+    """O nível é o lgd_default_atual; a curva só dá a variação entre a idade de hoje e a do horizonte."""
+    b = pd.concat([linhas(base, 3, 3).assign(meses_em_default=6.0, lgd_default_atual=[0.3, 0.05, 0.95]), linhas(base, 1, 5)], ignore_index=True)
+    var = lambda h: np.interp(6 + 12 * h, CURVA.mes_em_default, CURVA.lgd) - np.interp(6, CURVA.mes_em_default, CURVA.lgd)  # noqa: E731
+    cart = preparar(b, ambiente, interno.Internos(defs, CURVA), anos=2)
+    e3 = cart.ops.estagio.to_numpy() == 3
+    for h in (1, 2):
+        assert cart.lgd3[e3, h - 1] == pytest.approx(np.clip(np.array([0.3, 0.05, 0.95]) + var(h), 0, 1))
+    assert (cart.ops.e3_piso[e3] == 0).all()
+    caindo = CURVA.assign(lgd=[0.9, 0.6, 0.4])
+    assert preparar(b, ambiente, interno.Internos(defs, caindo)).lgd3[e3, 0][1] == 0.0         # não passa de zero
+
+
+def test_reposicao_usa_a_pd_de_concessao(base, ambiente, defs):
+    """PD de 12 meses quase nula e lifetime alta: no 2º ano a carteira envelhecida quebra muito, mas as concessões novas não."""
+    b = linhas(base, 1, 200).assign(pd_12m=1e-5, pd_lifetime=0.8, maturidade_meses=36.0, limite_disponivel=0.0)
+    cart = preparar(b, ambiente, interno.Internos(defs), anos=2)
+    conj = ambiente[0]
+    mc = MotorConfig(cenarios=200, cenarios_piloto=200, leituras=["condicional"], inclinacao=False, fracao_sorteada=0.0, ligar_grupos=False)  # só esperanças
+    cen = simulacao.gerar_cenarios(conj, mc, 2, 42)
+    com, sem = (simulacao.simular(cart, cen, conj, mc, k, 42).saida[:, 1, POS["ead_default"]].mean() for k in (True, False))
+    assert sem > 0.05 * cart.ops.saldo.sum() and com == pytest.approx(sem, rel=0.01)
+    assert len(cart.ops[["pool", "pool_repo"]].drop_duplicates()) == cart.ops.pool.nunique() == cart.ops.pool_repo.nunique()   # uma PD de concessão por pool: os da v1
+
+
+def test_tabela_ttc_pit(base, ambiente, defs):
+    assert preparar(base, ambiente, interno.Internos(defs)).ttc_pit is None
+    cart = preparar(base, ambiente, interno.Internos(defs | {"tipo_pd": "TTC"}))
+    t = cart.ttc_pit
+    assert t.operacoes.sum() == (cart.ops.estagio < 3).sum()
+    assert t.deslocamento_logit.to_numpy() == pytest.approx(interno.desvio_partida(ambiente[0])[t.celula].to_numpy())
+    assert t.deslocamento_logit.to_numpy() == pytest.approx(logit(t.pd_partida_pct / 100) - logit(t.pd_longo_prazo_pct / 100))
+    assert ((t.pd_convertida_pit_pct > t.pd_informada_ttc_pct) == (t.deslocamento_logit > 0)).all()
 
 
 def test_estagio_3_sem_curva(base, ambiente, defs):

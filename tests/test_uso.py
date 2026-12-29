@@ -118,6 +118,19 @@ def test_modo_interno_na_tela():
     assert m.modo == "mercado" and any(m.fontes.fonte == "Fator do banco")
 
 
+def test_deslocamento_ttc_pit_na_tela():
+    at = abrir(modo="Validar minha base")
+    enviar(at, layout_publico.modelo_csv(com_internos=True), "m.csv")
+    at.file_uploader(key="definicoes_uso").upload("d.yaml", layout_publico.modelo_definicoes().replace(b"tipo_pd: PIT", b"tipo_pd: TTC"), "application/yaml")
+    at.run()
+    at.radio(key="modo_uso").set_value("Rodar").run()
+    at.radio(key="modo_parametros").set_value("interno").run()
+    at.button(key="rodar").click().run()
+    sem_erro(at)
+    assert "Deslocamento TTC → PIT por célula" in [x.value for x in at.subheader]
+    assert at.session_state["uso_res"]["Minha base validada", "S3", "interno"][1].ttc_pit is not None
+
+
 def test_internos_sem_definicoes():
     at = abrir(modo="Validar minha base")
     enviar(at, layout_publico.modelo_csv(com_internos=True), "m.csv")

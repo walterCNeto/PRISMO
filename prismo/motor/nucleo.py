@@ -215,10 +215,14 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
     cap, razao2, queda, kappa, w2, cmax, meses_baixa, limiar = par
     P = pd_pool_saida.shape[1]
     ng = fj_grade
-    peso_pool = np.zeros(P)
+    R = 1                                                    # pools de reposição: operações com a mesma PD de concessão
+    for i in range(n):
+        R = max(R, ix[i, 13] + 1)
+    peso_pool, peso_repo = np.zeros(P), np.zeros(R)
     for i in range(n):
         if ix[i, 5] < 3:
             peso_pool[ix[i, 4]] += op[i, 0]
+            peso_repo[ix[i, 13]] += op[i, 0]
     pos_gran, ng_ = np.full(n, -1), 0
     for i in range(n):
         if not exato and ix[i, 5] < 3 and ix[i, 10] == 0:
@@ -238,7 +242,7 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
         f2 = np.zeros(n)
         nivel = ix[:, 3].copy()
         mes = np.full(n, -1)
-        pcond, pfim, pool, poolf = np.zeros(n), np.zeros(n), np.zeros(P), np.zeros(P)
+        pcond, pfim, pool, poolf, repo = np.zeros(n), np.zeros(n), np.zeros(P), np.zeros(R), np.zeros(R)
         dg, zg = np.zeros((G, 2)), np.zeros((G, 2))
         f2n, dpi = np.zeros(G), np.zeros((G, K))
         nc = n if quer else 0
@@ -282,7 +286,7 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                     o[h, 16] += y
         for y in range(anos):
             # PD condicional do ano e PD de 12 meses no fim do ano
-            pool[:], poolf[:] = 0.0, 0.0
+            pool[:], poolf[:], repo[:] = 0.0, 0.0, 0.0
             for i in range(n):
                 if ix[i, 5] == 3:
                     continue
@@ -295,10 +299,18 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                 pcond[i] = pc
                 j = ix[i, 4]
                 pool[j] += op[i, 0] * pc
+                if y > 0 and op[i, 13] != op[i, 5]:           # a concessão nova não herda a intensidade da carteira envelhecida
+                    q = min(op[i, 4] * pd_ano[s, g, y], cap)
+                    q = q / (1 - q) * op[i, 5]
+                    pc = cdf((ppf(max(min(q / (1 + q), cap), 1e-9)) - op[i, 6] * Z[s, ix[i, 7], y]) * op[i, 7])
+                repo[ix[i, 13]] += op[i, 0] * pc
             for j in range(P):
                 if peso_pool[j] > 0:
                     pool[j] /= peso_pool[j]
                 pd_pool_saida[s, j, y] = pool[j]
+            for j in range(R):
+                if peso_repo[j] > 0:
+                    repo[j] /= peso_repo[j]
             # migração do ano
             for g in range(G):
                 zg[g, 0], zg[g, 1] = sqZ[g, 0] * Z[s, int(sqZ[g, 2]), y], sqZ[g, 1]
@@ -330,16 +342,16 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                     continue
                 p = min(op[i, 4] * pd_fim[s, ix[i, 0], y], cap)
                 q = p / (1 - p) * op[i, 5]
-                poolf[ix[i, 4]] += op[i, 0] * min(q / (1 + q), cap)
-            for j in range(P):
-                if peso_pool[j] > 0:
-                    poolf[j] /= peso_pool[j]
+                poolf[ix[i, 13]] += op[i, 0] * min(q / (1 + q), cap)
+            for j in range(R):
+                if peso_repo[j] > 0:
+                    poolf[j] /= peso_repo[j]
             _defaults_dos_grupos(ordem, ini_g, ent, pcond, viva, B, 12 * y, gama, preserva, mes)
             for i in range(n):
                 if ix[i, 5] == 3:
                     continue
                 sorteia = exato or ix[i, 10] == 1             # grande exposição: sorteada também no modo condicional
-                g, cart, kk, k0, j, pes = ix[i, 0], ix[i, 1], ix[i, 2], ix[i, 3], ix[i, 4], ix[i, 8]
+                g, cart, kk, k0, j, pes = ix[i, 0], ix[i, 1], ix[i, 2], ix[i, 3], ix[i, 13], ix[i, 8]
                 B0, V, lim = op[i, 0], op[i, 2], op[i, 1]
                 pd0 = min(op[i, 4] * pd_ini[s, g], cap)       # PD da operação na partida, referência do estágio 2 e do CCF
                 pd0f = pd0 / (1 - pd0) * op[i, 13]             # a mesma, na intensidade do fim do ano (estrutura a termo)
@@ -358,7 +370,7 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                     u = lgd0[i, y] * (ng - 1)
                     b = min(int(u), ng - 2)
                     fl = piso_fj[s, y, pes, b] + (u - b) * (piso_fj[s, y, pes, b + 1] - piso_fj[s, y, pes, b])
-                pc, pn = pcond[i], pool[j]
+                pc, pn = pcond[i], repo[j]
                 hz = 1 - (1 - pc) ** (1.0 / 12.0)
                 hn = 1 - (1 - pn) ** (1.0 / 12.0)
                 Sv, Sn = viva[i], 1.0

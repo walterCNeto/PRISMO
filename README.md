@@ -47,8 +47,8 @@ A base aceita os nomes do layout do CreditLens e campos internos opcionais (PD, 
 validados e a provisão é conciliada contra PD × LGD × EAD. Com qualquer parâmetro interno, o arquivo de definições (YAML) é obrigatório.
 
 Há dois modos de parâmetros. No **mercado** (padrão, o da v1) os campos internos são ignorados. No **interno**, o parâmetro do banco define o nível de cada
-operação e o PRISMO define a dinâmica (logit PD no cenário = logit PD interna + Δlogit da célula), com o fator da instituição desligado; o estágio 3 usa a
-`curva_lgd`. As fórmulas estão em [prismo/motor/interno.py](prismo/motor/interno.py).
+operação e o PRISMO define a dinâmica (logit PD no cenário = logit PD interna + Δlogit da célula), com o fator da instituição desligado; no estágio 3, o
+`lgd_default_atual` dá o nível e a `curva_lgd` a variação. Com PD TTC, o relatório e o app mostram o deslocamento TTC → PIT por célula. As fórmulas estão em [prismo/motor/interno.py](prismo/motor/interno.py).
 
 ```bash
 python -m prismo.base validar --config config/exemplo.yaml --arquivo <base>.csv --definicoes <definicoes>.yaml --curva <curva_lgd>.csv

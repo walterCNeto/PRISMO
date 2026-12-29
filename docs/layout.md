@@ -74,7 +74,7 @@ Validados e conciliados com a provisão; entram no cálculo só no modo interno 
 
 ```yaml
 # Definições dos parâmetros internos do banco (obrigatório quando a base traz parâmetro interno)
-tipo_pd: TTC                    # TTC ou PIT
+tipo_pd: PIT                    # TTC ou PIT
 definicao_default: 90_dias      # 90_dias ou estagio_3_4966
 horizonte_pd_meses: 12          # horizonte de pd_12m
 tipo_lgd_padrao: longo_prazo    # longo_prazo ou downturn (vale para tipo_lgd vazio)

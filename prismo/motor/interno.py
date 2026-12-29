@@ -11,9 +11,12 @@ Estrutura a termo, com M = maturidade em meses:  h = 1 - [(1 - PD_life) / (1 - P
   PD_12 = 1 - (1 - PD_life)^(12/max(M,12)), com flag. Sem as duas, a PD é a de mercado da célula, sem fator da instituição.
 LGD (estágios 1 e 2). Longo prazo: max(LGD, Frye-Jacobs(LGD, PD_base, PD_cenário)); downturn: fixa. Sem lgd, a de mercado (garantia).
 CCF. EAD = saldo + ccf x limite não utilizado na partida; dali em diante sobe com a piora da PD até o máximo, como no mercado.
-Estágio 3 (fora do sorteio). LGD no horizonte de h anos = curva_lgd da modalidade (ou "todos") na idade meses_em_default + 12h, somada da piora da LGD
-  pela garantia no cenário e sujeita ao vínculo de Frye-Jacobs. Sem curva, lgd_default_atual, com o piso da Res. BCB 352 por idade na perda contábil
-  (como na v1). Sem os dois, a regra de mercado.
+Estágio 3 (fora do sorteio). O nível é o do banco e a variação é a da curva, com a = meses_em_default e a curva_lgd da modalidade (ou "todos"):
+  LGD(h) = min(1, max(0, lgd_default_atual + curva(a + 12h) - curva(a))); sem lgd_default_atual, curva(a + 12h). A ela se somam a piora da LGD pela
+  garantia no cenário e o vínculo de Frye-Jacobs. Sem curva, lgd_default_atual, com o piso da Res. BCB 352 por idade na perda contábil (como na v1).
+  Sem os dois, a regra de mercado.
+Reposições da carteira constante: a concessão nova usa a PD de 12 meses da operação original na partida (δ do 1º ano), com o Δlogit do cenário no ano
+  da reposição, e não a intensidade depois do 1º ano. No modo mercado o δ é constante, e é isso que a v1 já faz.
 """
 from __future__ import annotations
 
@@ -52,8 +55,8 @@ class Internos:
         return 0.0 if v is None else float(v)
 
 
-def desvio_partida(conj: ConjuntoParametros, sensibilidade: str = "padrao") -> pd.Series:
-    """Por célula: logit PD(partida) - logit PD(longo prazo dos satélites). Zero onde não há satélite."""
+def longo_e_partida(conj: ConjuntoParametros, sensibilidade: str = "padrao") -> pd.DataFrame:
+    """Por célula: PD anual de longo prazo (média dos satélites) e na partida; NaN no longo prazo onde não há satélite."""
     t = conj.tabelas
     co = t["satelites_coeficientes" + ("_elasticidade_encolhida" if sensibilidade == "elasticidade_encolhida" else "")]
     macro = t["macro_mensal"].set_index("mes")
@@ -61,13 +64,27 @@ def desvio_partida(conj: ConjuntoParametros, sensibilidade: str = "padrao") -> p
     macro, base = macro.ffill(), t["pd_celula"].set_index("celula").pd_12m
     out = {}
     for c in base.index:
-        if c not in set(co.celula):
-            out[c] = 0.0
-            continue
-        longo = -np.expm1(12 * np.log1p(-float(satelites.prever_pd(co, macro, c).dropna().mean())))
-        partida = -np.expm1(12 * np.log1p(-float(pd_mensal(base[c]))))
-        out[c] = float(logit(np.clip(partida, EPS, 1 - EPS)) - logit(np.clip(longo, EPS, 1 - EPS)))
-    return pd.Series(out)
+        longo = np.nan if c not in set(co.celula) else -np.expm1(12 * np.log1p(-float(satelites.prever_pd(co, macro, c).dropna().mean())))
+        out[c] = (float(longo), float(-np.expm1(12 * np.log1p(-float(pd_mensal(base[c]))))))
+    return pd.DataFrame.from_dict(out, orient="index", columns=["longo", "partida"])
+
+
+def desvio_partida(conj: ConjuntoParametros, sensibilidade: str = "padrao") -> pd.Series:
+    """Deslocamento TTC→PIT por célula: logit PD(partida) - logit PD(longo prazo dos satélites). Zero onde não há satélite."""
+    t = longo_e_partida(conj, sensibilidade)
+    return pd.Series(logit(np.clip(t.partida, EPS, 1 - EPS)) - logit(np.clip(t.longo.fillna(t.partida), EPS, 1 - EPS)), index=t.index)
+
+
+def tabela_ttc_pit(conj: ConjuntoParametros, o: pd.DataFrame, ttc: np.ndarray, pit: np.ndarray, sensibilidade: str) -> pd.DataFrame:
+    """Por célula com PD interna: deslocamento em logit e a PD equivalente (longo prazo → partida; média informada → convertida, peso: saldo), em %."""
+    t, desvio = longo_e_partida(conj, sensibilidade), desvio_partida(conj, sensibilidade)
+    usa = ~np.isnan(ttc)
+    d = pd.DataFrame({"celula": o.celula.to_numpy()[usa], "saldo": o.saldo.to_numpy()[usa], "ttc": ttc[usa], "pit": pit[usa]})
+    linhas = []
+    for c, g in d.groupby("celula"):
+        linhas.append({"celula": c, "operacoes": len(g), "deslocamento_logit": desvio[c], "pd_longo_prazo_pct": 100 * t.longo[c], "pd_partida_pct": 100 * t.partida[c],
+                       "pd_informada_ttc_pct": 100 * np.average(g.ttc, weights=g.saldo), "pd_convertida_pit_pct": 100 * np.average(g.pit, weights=g.saldo)})
+    return pd.DataFrame(linhas)
 
 
 def _numero(b: pd.DataFrame, c: str) -> np.ndarray:
@@ -103,8 +120,9 @@ def estrutura_a_termo(pd12: np.ndarray, vida: np.ndarray, meses: np.ndarray) -> 
     return p, h, derivada
 
 
-def parametros(base: pd.DataFrame, o: pd.DataFrame, conj: ConjuntoParametros, ent: Internos, anos: int, sensibilidade: str) -> tuple[pd.DataFrame, np.ndarray, list[str]]:
-    """(colunas por operação, LGD do estágio 3 por horizonte n x anos com -1 = regra de mercado, premissas). `base` e `o` na mesma ordem."""
+def parametros(base: pd.DataFrame, o: pd.DataFrame, conj: ConjuntoParametros, ent: Internos, anos: int, sensibilidade: str) -> tuple[pd.DataFrame, np.ndarray, list[str], pd.DataFrame | None]:
+    """(colunas por operação, LGD do estágio 3 por horizonte n x anos com -1 = regra de mercado, premissas, deslocamento TTC→PIT por célula ou None).
+    `base` e `o` na mesma ordem."""
     b = layout.unificar_descontinuados(base.reset_index(drop=True))
     d, n, e = ent.definicoes, len(b), o.estagio.to_numpy()
     meses = _numero(b, "maturidade_meses")
@@ -114,10 +132,12 @@ def parametros(base: pd.DataFrame, o: pd.DataFrame, conj: ConjuntoParametros, en
     pd12 = 1 - (1 - pd12) ** (12 / hor)
     p1, p2, derivada = estrutura_a_termo(pd12, vida, meses)
     tem_pd = ~np.isnan(p1)
+    ttc_pit, informada = None, p1
     if d["tipo_pd"] == "TTC":
         desvio = o.celula.map(desvio_partida(conj, sensibilidade)).to_numpy(float)
         converte = lambda p: expit(logit(np.clip(p, EPS, 1 - EPS)) + desvio)  # noqa: E731
         p1, p2 = converte(p1), converte(p2)
+        ttc_pit = tabela_ttc_pit(conj, o, np.where(e < 3, informada, np.nan), p1, sensibilidade)
     q = pd.DataFrame(index=o.index)
     q["pd1"], q["pd2"] = np.where(tem_pd, p1, np.nan), np.where(tem_pd, p2, np.nan)
     q["pd12_derivada"] = derivada
@@ -136,11 +156,14 @@ def parametros(base: pd.DataFrame, o: pd.DataFrame, conj: ConjuntoParametros, en
     idade = np.where(np.isnan(idade), np.maximum(o.dias_atraso.to_numpy() - 90, 0) / 30.4375, idade)
     atual = _numero(b, "lgd_default_atual")
     mod = o.modalidade.to_numpy(dtype=object)
+    hoje = curva_na_idade(ent.curva, mod, idade)
     curva = np.column_stack([curva_na_idade(ent.curva, mod, idade + 12 * h) for h in range(1, anos + 1)])
-    usa_curva = (e == 3) & ~np.isnan(curva[:, 0])
+    usa_curva = (e == 3) & ~np.isnan(hoje)
+    ancorada = usa_curva & ~np.isnan(atual)                                             # nível do banco, variação da curva
     usa_atual = (e == 3) & ~usa_curva & ~np.isnan(atual)
     lgd3 = np.full((n, anos), -1.0)
     lgd3[usa_curva] = curva[usa_curva]
+    lgd3[ancorada] = np.clip(atual[ancorada, None] + curva[ancorada] - hoje[ancorada, None], 0.0, 1.0)
     lgd3[usa_atual] = atual[usa_atual, None]
     q["e3_piso"] = usa_atual.astype(int)
 
@@ -148,8 +171,8 @@ def parametros(base: pd.DataFrame, o: pd.DataFrame, conj: ConjuntoParametros, en
     prem = [f"Modo interno: fator da instituição desligado. PD informada como {d['tipo_pd']}" + (", convertida para PIT pelo desvio atual de cada célula." if d["tipo_pd"] == "TTC" else "."),
             f"PD interna em {int((viva & tem_pd).sum())} das {int(viva.sum())} operações adimplentes; PD de 12 meses derivada da lifetime em {int(derivada.sum())}.",
             f"LGD interna em {int((q.lgd_int >= 0).sum())} operações ({int(q.lgd_fj.sum())} de longo prazo); CCF interno em {int(q.ccf_int.notna().sum())}.",
-            f"Estágio 3: curva de LGD em {int(usa_curva.sum())} operações, lgd_default_atual em {int(usa_atual.sum())}, regra de mercado em {int(((e == 3) & ~usa_curva & ~usa_atual).sum())}.",
+            f"Estágio 3: curva de LGD em {int(usa_curva.sum())} operações ({int(ancorada.sum())} ancoradas em lgd_default_atual), só lgd_default_atual em {int(usa_atual.sum())}, regra de mercado em {int(((e == 3) & ~usa_curva & ~usa_atual).sum())}.",
             "Transferência de estágio: " + (f"PD lifetime a partir de {ent.limiar:g} vezes a da partida (regra_sicr)." if ent.limiar else "regra do PRISMO (regra_sicr sem limiar).")]
     if d["definicao_default"] == "estagio_3_4966":
         prem.append("Definição de default do banco: estágio 3; o motor não reescala a PD entre definições.")
-    return q, lgd3, prem
+    return q, lgd3, prem, ttc_pit
