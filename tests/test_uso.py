@@ -90,10 +90,32 @@ def test_campos_internos_na_tela():
     at.button(key="validar_exemplo_internos").click().run()
     sem_erro(at)
     assert "APROVADA" in at.success[0].value
-    aviso = "Campos internos validados e conciliados; o uso no cálculo do capital entra na próxima versão."
+    aviso = "Campos internos validados e conciliados. Entram no cálculo só no modo interno, escolhido em \"Rodar\"; o modo mercado não os usa."
     assert aviso in [x.value for x in at.info]
-    tabela = at.dataframe[0].value
+    tabela = at.dataframe[-1].value                             # a primeira é a dos alertas de campo descontinuado
     assert "Diferença, p.p." in tabela.columns and (tabela.Modalidade == "Total").sum() == 4
+
+
+def test_modo_interno_na_tela():
+    at = abrir(modo="Validar minha base")
+    enviar(at, layout_publico.modelo_csv(), "v1.csv")
+    at.radio(key="modo_uso").set_value("Rodar").run()
+    assert not [r for r in at.radio if r.key == "modo_parametros"]                # sem campo interno, sem seletor
+    at.radio(key="modo_uso").set_value("Validar minha base").run()
+    at.button(key="validar_exemplo_internos").click().run()
+    at.radio(key="modo_uso").set_value("Rodar").run()
+    at.radio(key="modo_parametros").set_value("interno").run()
+    assert any(w.value.startswith("Use apenas bases hipotéticas.") for w in at.warning)
+    at.button(key="rodar").click().run()
+    sem_erro(at)
+    r = at.session_state["uso_res"]["Minha base validada", "S3", "interno"][1]
+    assert r.modo == "interno" and any("fator da instituição desligado" in p for p in r.premissas)
+    assert not any(r.fontes.fonte == "Fator do banco") and (r.medidas.capital > 0).all()
+    at.radio(key="modo_parametros").set_value("mercado").run()
+    at.button(key="rodar").click().run()
+    sem_erro(at)
+    m = at.session_state["uso_res"]["Minha base validada", "S3"][1]
+    assert m.modo == "mercado" and any(m.fontes.fonte == "Fator do banco")
 
 
 def test_internos_sem_definicoes():

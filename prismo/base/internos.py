@@ -1,4 +1,4 @@
-"""Parâmetros internos da v2: arquivo de definições, curva_lgd, validações e conciliação da provisão. Nada aqui entra no motor."""
+"""Parâmetros internos da v2: arquivo de definições, curva_lgd, validações e conciliação da provisão. O uso no cálculo está em prismo.motor.interno."""
 from __future__ import annotations
 
 import re

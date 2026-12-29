@@ -25,19 +25,19 @@ Convenções: valores monetários em BRL; taxas e probabilidades em decimal (0.2
 | `indexador` | texto | Sim | {PRE, CDI, IPCA, TR, USD, OUTRO} | Indexador da operação |
 | `tipo_amortizacao` | texto | Sim | {PRICE, SAC, BULLET, ROTATIVO} | Sistema de amortização |
 | `rating_interno` | texto | Não | Texto livre: escala própria do banco; se houver escala_rating, deve constar nela | Rating interno do cliente/operação |
-| `pd_interna` | decimal | Não | faixa [0, 1]; Entre 0 e 1 | Descontinuado: use pd_12m (no modo interno, preenche pd_12m vazio) |
+| `pd_interna` | decimal | Não | faixa [0, 1]; Entre 0 e 1 | Descontinuado em favor de pd_12m (no modo interno, preenche o pd_12m vazio) |
 | `dias_atraso` | inteiro | Sim | faixa [0, +∞]; >= 0; > 90 implica estagio_4966 = 3; > 30 com estágio 1 gera alerta | Dias de atraso na data-base |
 | `estagio_4966` | inteiro | Sim | {1, 2, 3} | Estágio de risco conforme Res. CMN 4.966 |
 | `provisao` | decimal | Sim | faixa [0, +∞]; Entre 0 e saldo_devedor | Provisão (perda esperada) constituída |
 | `tipo_garantia` | texto | Sim | códigos em dominios/garantias.csv; SEM_GARANTIA quando não houver | Tipo da principal garantia |
 | `valor_garantia` | decimal | Sim | faixa [0, +∞]; > 0 se tipo_garantia diferente de SEM_GARANTIA; 0 caso contrário | Valor da garantia (avaliação mais recente) |
 | `data_avaliacao_garantia` | data (AAAA-MM-DD) | Condicional (garantia real) | Alerta se > 24 meses antes da data-base | Data da última avaliação da garantia |
-| `lgd_interna` | decimal | Não | faixa [0, 1]; Entre 0 e 1 | Descontinuado: use lgd (no modo interno, preenche lgd vazio) |
+| `lgd_interna` | decimal | Não | faixa [0, 1]; Entre 0 e 1 | Descontinuado em favor de lgd (no modo interno, preenche o lgd vazio) |
 | `moeda` | texto | Sim | {BRL, USD, EUR}; Moeda de denominação; valores sempre em BRL equivalente | Moeda de denominação da operação |
 
 ## Campos internos (v2, opcionais)
 
-Aceitos, validados e conciliados com a provisão; o uso no cálculo do capital entra na próxima versão. Com qualquer parâmetro interno, o arquivo de definições (YAML) é obrigatório.
+Validados e conciliados com a provisão; entram no cálculo só no modo interno (`modo: interno`), e o modo mercado não os usa. Com qualquer parâmetro interno, o arquivo de definições (YAML) é obrigatório.
 
 | Campo | Tipo | Parâmetro interno | Domínio / Regra | Descrição |
 |---|---|---|---|---|

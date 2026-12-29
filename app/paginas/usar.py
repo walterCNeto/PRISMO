@@ -7,21 +7,23 @@ import streamlit as st
 import comum
 from comum import inteiro, num
 from prismo.base import internos
+from prismo.motor import interno
 from prismo.relatorio import rotulos
 from prismo.relatorio.figuras import _densidade
 from prismo.uso import execucao, layout_publico, segmentos
 
 AVISO_SIGILO = ("Use apenas bases hipotéticas. Não envie dados reais de clientes (sigilo bancário e LGPD). Para uso com carteira real, o PRISMO é instalado no "
                 "ambiente do próprio banco.")
-AVISO_INTERNOS = "Campos internos validados e conciliados; o uso no cálculo do capital entra na próxima versão."
+AVISO_INTERNOS = "Campos internos validados e conciliados. Entram no cálculo só no modo interno, escolhido em \"Rodar\"; o modo mercado não os usa."
+PARAMETROS = {"mercado": "Mercado (v1)", "interno": "Interno (parâmetros do banco)"}
 MODOS = ["Exemplo guiado", "Validar minha base", "Rodar"]
 EXEMPLO, MINHA = "Base de exemplo do segmento", "Minha base validada"
 RECORTES = {"modalidade": "Modalidade", "secao_cnae": "Setor (seção CNAE)", "tipo_pessoa": "Tipo de pessoa", "tipo_garantia": "Garantia", "estagio": "Estágio", "grupo": "Maiores grupos"}
 s = st.session_state
 
 # resultados guardados na sessão sobrevivem à atualização do app: incremente a cada mudança de campos de Resultados ou das suas tabelas
-FORMATO_RESULTADO = 2
-CAMPOS = ("segmento", "operacoes", "medidas", "distribuicao", "provisao", "euler", "fontes", "top10", "segundos")
+FORMATO_RESULTADO = 3
+CAMPOS = ("segmento", "operacoes", "medidas", "distribuicao", "provisao", "euler", "fontes", "top10", "segundos", "modo", "premissas")
 COLUNAS_MEDIDAS = {"perda", "capital"} | {f"{k}{v}" for k in ("perda_esperada", "var", "es", "var_ic_inf", "var_ic_sup") for v in ("", "_bruta", "_total")}
 ATUALIZADO = "O app foi atualizado; rode de novo."
 TEXTO_IC = ("IC 95%: faixa em que o VaR tende a ficar quando se repete o sorteio dos cenários. Mede só o ruído da simulação, não a incerteza da base ou do modelo.")
@@ -68,7 +70,7 @@ def csv_br(t: pd.DataFrame) -> bytes:
 
 def validar_envio(base, definicoes, curva) -> None:
     """`base`, `definicoes`, `curva`: (conteúdo, nome) ou None. O resultado fica só na sessão."""
-    s.uso_base = s.uso_relatorio = s.uso_erro = s.uso_interno = None
+    s.uso_base = s.uso_relatorio = s.uso_erro = s.uso_interno = s.uso_modo_interno = None
     s.uso_res = {k: v for k, v in s.get("uso_res", {}).items() if k[0] != MINHA}
     try:
         df = execucao.ler_arquivo(*base)
@@ -77,6 +79,8 @@ def validar_envio(base, definicoes, curva) -> None:
         rel = execucao.validar_base(df, execucao.carregar_parametros()[0], d, c)
         s.uso_relatorio = (rel.ok, rel.resumo(), rel.to_dataframe(), rel.por_operacao())
         s.uso_base = execucao.tipar(df) if rel.ok else None
+        if rel.ok and d is not None and (internos.tem_campo_interno(df) or c is not None):
+            s.uso_modo_interno = (execucao.tipar(df, com_internos=True), interno.Internos(d, c))      # só na sessão
         if internos.tem_campo_interno(df) or c is not None:
             conciliacao = internos.conciliar(df) if rel.ok and internos.tem_parametro_interno(df) else None
             s.uso_interno = (conciliacao, df.attrs.get("sinonimos", {}))
@@ -118,11 +122,11 @@ def com_guia(guiado: bool, texto: str):
     return resultado
 
 
-def rodar(base: pd.DataFrame, segmento: str, chave: tuple) -> None:
+def rodar(base: pd.DataFrame, segmento: str, chave: tuple, entradas: interno.Internos | None = None) -> None:
     barra = st.progress(0.0, text="Aguardando a vez")
     try:
         with comum.TRAVA_MOTOR:
-            r = execucao.executar(base, segmento, avancar=lambda f, t: barra.progress(f, text=t))
+            r = execucao.executar(base, segmento, avancar=lambda f, t: barra.progress(f, text=t), internos=entradas)
             s.setdefault("uso_res", {})[chave] = (FORMATO_RESULTADO, r)
     except Exception as e:                      # sem traceback: a mensagem do erro pode trazer dados da base e não vai para o log
         st.error(f"Não foi possível rodar esta base ({type(e).__name__}). Confira o relatório de validação e os campos da base.")
@@ -177,6 +181,10 @@ def resultados(r, guiado: bool, origem: str) -> None:
     st.divider()
     st.caption(f"Segmento {r.segmento} · {inteiro(r.operacoes)} operações · {origem.lower()} · 10 maiores grupos: {num(r.top10)}% do saldo · {inteiro(execucao.CENARIOS)} cenários, "
                f"1 ano, carteira constante, leitura condicional · calculado em {inteiro(r.segundos)} s")
+    if r.modo == "interno":
+        st.info("Modo interno: os parâmetros informados pelo banco definem o nível de cada operação; a dinâmica macro, setorial e de regime é a do PRISMO.")
+        with st.expander("Premissas do modo interno"):
+            st.markdown("\n".join(f"- {p}" for p in r.premissas))
     perda = st.radio("Perda", ["economica", "contabil", "default"], format_func=lambda p: rotulos.PERDA[p], horizontal=True, key="perda_uso")
     m = r.medidas.set_index("perda").loc[perda]
 
@@ -239,7 +247,7 @@ def resultados(r, guiado: bool, origem: str) -> None:
     cenarios = r.distribuicao.rename(columns={"economica": "economica_liquida_estagio3", "default": "default_bruta"})
     for coluna, rotulo, tabela, nome in ((c[0], "Medidas", medidas, "medidas"), (c[1], "Por fonte", r.fontes, "fontes"), (c[2], "Por recorte", r.euler, "recortes"),
                                          (c[3], "Cenários", cenarios, "cenarios")):
-        coluna.download_button(f"{rotulo} (CSV)", csv_br(tabela), f"prismo_{r.segmento.lower()}_{nome}.csv", "text/csv", key=f"baixar_{nome}", on_click="ignore")
+        coluna.download_button(f"{rotulo} (CSV)", csv_br(tabela), f"prismo_{r.segmento.lower()}{'_interno' if r.modo == 'interno' else ''}_{nome}.csv", "text/csv", key=f"baixar_{nome}", on_click="ignore")
 
 
 # ------------------------------------------------------------------ página
@@ -255,7 +263,7 @@ c[1].download_button("Modelo de layout, 20 linhas (CSV)", modelo, "modelo_prismo
 c[2].download_button("Dicionário de campos (XLSX)", dicionario, "dicionario_prismo.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", on_click="ignore")
 with st.expander("Parâmetros internos (opcional): modelos e base de exemplo"):
     st.markdown("A base pode trazer PD, LGD, CCF, maturidade e CNPJ do tomador, nos nomes do PRISMO ou do CreditLens. Com qualquer parâmetro interno, o arquivo de "
-                "definições é obrigatório. Os valores das bases de exemplo são sintéticos, e nelas o cnpj_tomador vai vazio. " + AVISO_INTERNOS)
+                "definições é obrigatório. Depois de validar, \"Rodar\" oferece o modo interno. Os valores das bases de exemplo são sintéticos, e nelas o cnpj_tomador vai vazio. " + AVISO_INTERNOS)
     c = st.columns(4)
     c[0].download_button(f"Base de exemplo {seg} com campos internos (CSV)", exemplo_i, f"base_exemplo_{seg.lower()}_internos.csv", "text/csv", on_click="ignore")
     c[1].download_button("Modelo com campos internos, 20 linhas (CSV)", modelo_i, "modelo_prismo_internos.csv", "text/csv", on_click="ignore")
@@ -306,14 +314,27 @@ else:
     if len(origens) == 1:
         st.caption('Para rodar a sua base, envie e aprove um arquivo em "Validar minha base".')
     chave = (origem, seg)
-    if origem == MINHA and s.get("uso_tem_interno"):
-        st.info(AVISO_INTERNOS)
+    modo_parametros = "mercado"
+    if origem == MINHA and s.get("uso_tem_interno"):          # o seletor só existe quando a base tem campos internos
+        tem = s.get("uso_modo_interno") is not None
+        modo_parametros = st.radio("Parâmetros de risco", list(PARAMETROS), format_func=PARAMETROS.get, horizontal=True, key="modo_parametros", disabled=not tem)
+        if not tem:
+            modo_parametros = "mercado"
+            st.caption("O modo interno exige o arquivo de definições: envie-o em \"Validar minha base\".")
+        if modo_parametros == "interno":
+            st.warning(AVISO_SIGILO)
+            chave = (*chave, "interno")
+        else:
+            st.info(AVISO_INTERNOS)
     st.caption("Execução reduzida do motor: leva de 20 segundos a 3 minutos.")
     colunas = st.columns([1, 1, 4])
     if colunas[0].button("Rodar", type="primary", key="rodar"):
-        rodar(s.uso_base if origem == MINHA else base_de_exemplo(seg), seg, chave)
+        if modo_parametros == "interno":
+            rodar(s.uso_modo_interno[0], seg, chave, s.uso_modo_interno[1])
+        else:
+            rodar(s.uso_base if origem == MINHA else base_de_exemplo(seg), seg, chave)
     if s.get("uso_base") is not None and colunas[1].button("Descartar base", key="descartar"):
-        for k in ("uso_base", "uso_relatorio", "uso_erro", "uso_interno", "uso_tem_interno"):
+        for k in ("uso_base", "uso_relatorio", "uso_erro", "uso_interno", "uso_tem_interno", "uso_modo_interno"):
             s[k] = None
         s.uso_res = {k: v for k, v in s.get("uso_res", {}).items() if k[0] != MINHA}
         st.rerun()

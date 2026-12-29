@@ -80,7 +80,7 @@ def gerar_docs(caminho: Path = CAMINHO_DOCS) -> Path:
     for c in layout.campos():
         d = layout.descricao_dominio(c).replace("|", "\\|")
         linhas.append(f"| `{c['nome']}` | {_TIPOS[c['tipo']]} | {layout.texto_obrigatorio(c)} | {d} | {c['descricao']} |")
-    linhas += ["", "## Campos internos (v2, opcionais)", "", "Aceitos, validados e conciliados com a provisão; o uso no cálculo do capital entra na próxima versão. "
+    linhas += ["", "## Campos internos (v2, opcionais)", "", "Validados e conciliados com a provisão; entram no cálculo só no modo interno (`modo: interno`), e o modo mercado não os usa. "
                "Com qualquer parâmetro interno, o arquivo de definições (YAML) é obrigatório.", "", "| Campo | Tipo | Parâmetro interno | Domínio / Regra | Descrição |", "|---|---|---|---|---|"]
     for c in layout.campos_internos():
         d = layout.descricao_dominio(c).replace("|", "\\|")
