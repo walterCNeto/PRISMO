@@ -120,7 +120,8 @@ def rodar_prismo(d: pd.DataFrame, rg, rs, M: int, semente: int = 42, modo: str =
     Z = simulacao.fatores_setoriais(ndtri(simulacao.sobol(M, F, semente)).reshape(M, F, 1), R, np.zeros(F), np.ones((F, 1)))
     # PD da célula em 1/2 e a da operação inteira no deslocamento de logit
     zero = np.zeros(n)
-    op = np.column_stack([c, zero, zero, zero, np.ones(n), p / (1 - p), np.sqrt(r), 1 / np.sqrt(1 - r), p, zero, zero, zero, zero])
+    op = np.column_stack([c, zero, zero, zero, np.ones(n), p / (1 - p), np.sqrt(r), 1 / np.sqrt(1 - r), p, zero, zero, zero, zero,
+                          p / (1 - p), np.full(n, -1.0), zero, np.ones(n), zero, zero, zero])
     grande = np.zeros(n, int)
     grande[np.argsort(-c, kind="stable")[: int(round(fracao_sorteada * n))]] = 1
     ix = np.zeros((n, 13), dtype=np.int64)
@@ -132,10 +133,10 @@ def rodar_prismo(d: pd.DataFrame, rg, rs, M: int, semente: int = 42, modo: str =
         um, nada = np.ones((S, 1, H), np.float32), np.zeros((S, 1, H), np.float32)
         saida = np.zeros((S, 1, nucleo.N_S))
         nucleo.rodar(op, ix, np.repeat(c[:, None], H + 1, axis=1), np.zeros((n, 2, 2)), np.zeros((n, 2, K)), np.zeros((5, 120)), np.full((F, K), 1 / K), C,
-                     (1 - 1e-12, 2.0, 3, 0.0, 0.0, 0.0, 24), False, modo == "exato", int(semente * 1000003 % 2 ** 31) + i, np.full((S, F, 1), .5), np.full((S, F, 1), .5),
+                     (1 - 1e-12, 2.0, 3, 0.0, 0.0, 0.0, 24, 0.0), False, modo == "exato", int(semente * 1000003 % 2 ** 31) + i, np.full((S, F, 1), .5), np.full((S, F, 1), .5),
                      np.zeros((S, F, 1)), np.column_stack([np.zeros(F), np.ones(F), np.arange(F, dtype=float)]), np.ascontiguousarray(Z[i: i + S]), um, nada, nada, nada, um,
                      np.zeros((S, 1, 2, simulacao.GRADE), np.float32), np.zeros((n, 1)), simulacao.GRADE, np.ones((S, H)), saida, np.zeros((S, F, 1), np.float32),
-                     np.zeros(0, np.int64), np.zeros(1, np.int64), np.arange(n), 0.0, True, np.full((S, F), .5), choque[i: i + S], modo != "exato", np.zeros((0, 0, 4)))
+                     np.zeros(0, np.int64), np.zeros(1, np.int64), np.arange(n), 0.0, True, np.full((S, F), .5), choque[i: i + S], modo != "exato", np.zeros((0, 0, 4)), np.full((n, 1), -1.0))
         x = saida[:, 0]
         out[i: i + S] = x[:, perdas.POS["default_media"]] + np.sqrt(np.maximum(x[:, perdas.POS["default_var"]], 0)) * x[:, perdas.POS["choque"]]
     return np.maximum(out, 0.0)

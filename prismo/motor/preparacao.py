@@ -1,5 +1,8 @@
 """Carteira pronta para o motor: célula, PD inicial, deslocamento de logit, cronograma, garantia, piso e preço por nível.
 
+Com `internos` (modo interno, ver prismo.motor.interno), o fator da instituição vale 1 e os parâmetros do banco substituem, operação a operação, PD, LGD,
+CCF, maturidade e a LGD do estágio 3; o que faltar segue a regra abaixo.
+
 PD anual da operação i na trajetória: logit PD_i(t) = logit(f_i · PD_célula(t)) + δ_i, com f_i = fator do banco na modalidade e δ_i constante.
 - Visão interna: δ_i = logit(PD do rating na escala do banco) - logit(f_i · PD_célula na data-base).
 - Visão de mercado: δ_i = logit(PD do rating) - a_c, com a_c tal que a PD média da célula na carteira (peso: saldo) seja f · PD_célula. A escala
@@ -18,7 +21,7 @@ from prismo.base.provisao_regulatoria import CARTEIRAS, classificar_carteira, pi
 from prismo.calibragem.conjunto import ConjuntoParametros
 from prismo.calibragem.estat import expit, logit
 from prismo.calibragem.visao import PORTE_SCR, celulas_da_base
-from prismo.motor import migracao
+from prismo.motor import interno, migracao
 from prismo.motor.config import MotorConfig
 
 MESES_MAX = 480
@@ -39,6 +42,9 @@ class Carteira:
     piso_default: np.ndarray             # 5 x idade: piso do ativo inadimplido por carteira e meses desde o default
     niveis_origem: np.ndarray            # grupos x 20: distribuição de níveis da base (peso: saldo)
     premissas: list[str] = field(default_factory=list)
+    interno: bool = False
+    lgd3: np.ndarray | None = None       # modo interno: n x anos, LGD do estágio 3 por horizonte; -1 = regra de mercado
+    limiar_sicr: float = 0.0             # modo interno: razão de PD lifetime que leva ao estágio 2; 0 = regra do PRISMO
 
 
 def cronograma(saldo, taxa_aa, meses, tipo, T: int) -> np.ndarray:
@@ -66,7 +72,8 @@ def _nivel_mercado(q: np.ndarray, alvo: np.ndarray, saldo: np.ndarray, celula: n
 
 
 def preparar(base: pd.DataFrame, conj: ConjuntoParametros, cnpj: str, segmento: str, data_base, anos: int, mc: MotorConfig, visao: str = "mercado",
-             escala_banco: pd.DataFrame | None = None, curva: pd.DataFrame | None = None, ettj: pd.DataFrame | None = None) -> Carteira:
+             escala_banco: pd.DataFrame | None = None, curva: pd.DataFrame | None = None, ettj: pd.DataFrame | None = None,
+             internos: interno.Internos | None = None) -> Carteira:
     if visao == "interna" and escala_banco is None:
         raise ValueError("a visão interna precisa da escala_rating do banco")
     t, pj = conj.tabelas, base.tipo_pessoa == "PJ"
@@ -89,6 +96,12 @@ def preparar(base: pd.DataFrame, conj: ConjuntoParametros, cnpj: str, segmento: 
     fb = t.get("fator_banco", pd.DataFrame(columns=["cnpj", "modalidade", "fator"]))
     fb = fb[fb.cnpj == cnpj].set_index("modalidade").fator
     o["fator"] = o.modalidade.map(fb).astype(float).fillna(1.0)
+    qi, lgd3, premissas = None, None, []
+    if internos is not None:
+        o["fator"] = 1.0                                                    # a PD interna já carrega o nível da instituição
+        qi, lgd3, premissas = interno.parametros(base, o, conj, internos, anos, mc.sensibilidade)
+        m = qi.meses_int.to_numpy()
+        o["meses"] = np.where(np.isnan(m), o.meses, np.clip(np.ceil(np.nan_to_num(m)), 1, MESES_MAX)).astype(int)
     pdc = t["pd_celula"].set_index("celula").pd_12m
     o["pd_celula"] = o.celula.map(pdc).astype(float)
     if o.pd_celula.isna().any():
@@ -105,6 +118,13 @@ def preparar(base: pd.DataFrame, conj: ConjuntoParametros, cnpj: str, segmento: 
         delta[sem] = 0.0
     o["delta"] = delta + logit(alvo) - logit(cel)
     o["pd_inicial"] = expit(logit(alvo) + delta)
+    o["delta2"] = o.delta                                                   # δ depois do 1º ano (estrutura a termo)
+    o["lgd_int"], o["lgd_fj"], o["ccf_w2"], o["e3_piso"], o["pd12_derivada"] = -1.0, 0, 1, 0, False
+    if qi is not None:
+        tem = qi.pd1.notna().to_numpy() & viva
+        p1, p2 = (np.clip(qi[c].to_numpy()[tem], 1e-7, mc.pd_maxima) for c in ("pd1", "pd2"))
+        o.loc[tem, "delta"], o.loc[tem, "delta2"], o.loc[tem, "pd_inicial"] = logit(p1) - logit(cel[tem]), logit(p2) - logit(cel[tem]), p1
+        o["lgd_int"], o["lgd_fj"], o["e3_piso"], o["pd12_derivada"] = qi.lgd_int, qi.lgd_fj, qi.e3_piso, qi.pd12_derivada
     o["nivel"] = migracao.nivel_indice(o.pd_inicial, t["escala"])
 
     o["carteira_352"] = classificar_carteira(o.modalidade, o.tipo_garantia, db)
@@ -118,6 +138,12 @@ def preparar(base: pd.DataFrame, conj: ConjuntoParametros, cnpj: str, segmento: 
 
     prod = {m: p["ancora"] for p in conj.config["ccf"]["produtos"].values() for m in p.get("modalidades", [])}
     o["ccf_ancora"] = o.modalidade.map(prod).astype(float).fillna(mc.ccf_ancora_sem_produto)
+    o["ccf_reposicao"] = o.ccf_ancora                                       # concessão nova, em estágio 1
+    if qi is not None:
+        tem = qi.ccf_int.notna().to_numpy()
+        o.loc[tem, "ccf_ancora"] = qi.ccf_int[tem]
+        o.loc[tem & (o.estagio != 2).to_numpy(), "ccf_reposicao"] = qi.ccf_int[tem & (o.estagio != 2).to_numpy()]
+        o.loc[tem & (o.estagio == 2).to_numpy(), "ccf_w2"] = 0            # o CCF informado já é o do estágio 2
 
     grupos = o[["celula", "setor"]].drop_duplicates().sort_values(["celula", "setor"]).reset_index(drop=True)
     combos = o[["tipo_garantia", "segmento"]].drop_duplicates().sort_values(["tipo_garantia", "segmento"]).reset_index(drop=True)
@@ -144,4 +170,5 @@ def preparar(base: pd.DataFrame, conj: ConjuntoParametros, cnpj: str, segmento: 
     np.add.at(pi, (o.g.to_numpy()[viva], o.nivel.to_numpy()[viva]), o.saldo.to_numpy()[viva])
     s = pi.sum(axis=1, keepdims=True)
     pi = np.where(s > 0, pi / np.where(s > 0, s, 1), 1 / migracao.NIVEIS)
-    return Carteira(o, grupos, setores, combos, pools, B[:, : H + 1], vida, preco, pd_, pi)
+    return Carteira(o, grupos, setores, combos, pools, B[:, : H + 1], vida, preco, pd_, pi, premissas, internos is not None, lgd3,
+                    0.0 if internos is None else internos.limiar)

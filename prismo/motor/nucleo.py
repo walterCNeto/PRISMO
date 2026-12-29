@@ -169,7 +169,7 @@ def _defaults_dos_grupos(ordem, ini, ent, pcond, viva, B, d0, gama, preserva, me
 
 
 @nb.njit(inline="always", **OPC)
-def _provisao(i, pd_celula, fator, delta, cap, vida, base, piso, estagio):
+def _provisao(i, pd_celula, fator, delta, delta2, cap, vida, base, piso, estagio):
     if estagio[i] == 3:
         return 0.0
     p = min(fator[i] * pd_celula, cap)
@@ -177,37 +177,42 @@ def _provisao(i, pd_celula, fator, delta, cap, vida, base, piso, estagio):
     lq = math.log(1 - min(q / (1 + q), cap))
     v = max((1 - math.exp(lq * vida[i, 0])) * base[i], piso[i, 0])
     if estagio[i] == 2:
-        v = max((1 - math.exp(lq * vida[i, 1])) * base[i], piso[i, 1], v)
+        s = lq * vida[i, 1]                                   # log da sobrevivência na vida
+        if delta2[i] != delta[i]:                             # estrutura a termo: outra intensidade depois do 1º ano
+            q = p / (1 - p) * delta2[i]
+            s = lq * vida[i, 0] + math.log(1 - min(q / (1 + q), cap)) * (vida[i, 1] - vida[i, 0])
+        v = max((1 - math.exp(s)) * base[i], piso[i, 1], v)
     return v
 
 
 @nb.njit(parallel=True, **OPC)
-def provisao_partida(pd_ini, g, fator, delta, cap, vida, base, piso, estagio, out):
+def provisao_partida(pd_ini, g, fator, delta, delta2, cap, vida, base, piso, estagio, out):
     """Provisão do modelo na partida por cenário, estágios 1 e 2. base = LGD x EAD; piso em R$ (estágio 1, estágio 2)."""
     for s in nb.prange(len(pd_ini)):
         t = 0.0
         for i in range(len(g)):
-            t += _provisao(i, pd_ini[s, g[i]], fator, delta, cap, vida, base, piso, estagio)
+            t += _provisao(i, pd_ini[s, g[i]], fator, delta, delta2, cap, vida, base, piso, estagio)
         out[s] = t
 
 
 @nb.njit(**OPC)
-def provisao_operacao(pd_ini, g, fator, delta, cap, vida, base, piso, estagio, out):
+def provisao_operacao(pd_ini, g, fator, delta, delta2, cap, vida, base, piso, estagio, out):
     """A mesma provisão, por operação, num só cenário (pd_ini: PD anual da célula de cada grupo)."""
     for i in range(len(g)):
-        out[i] = _provisao(i, pd_ini[g[i]], fator, delta, cap, vida, base, piso, estagio)
+        out[i] = _provisao(i, pd_ini[g[i]], fator, delta, delta2, cap, vida, base, piso, estagio)
 
 
 @nb.njit(parallel=True, **OPC)
 def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, semente0, pd_ano, pd_fim, macro_m, sqZ, Z, A, a, an, c, w, piso_fj, lgd0,
-          fj_grade, df, saida, pd_pool_saida, ordem, ini_g, ent, gama, preserva, pd_ini, normal, sela, contrib):
-    """op: n x 13 (float64) e ix: n x 13 (int64), montados em simulacao.simular. pd_*: S x G x anos; Z: S x F x anos; A..w: S x K x H; piso_fj: S x anos x 2 x grade; pd_ini: S x G, PD anual da célula na partida;
+          fj_grade, df, saida, pd_pool_saida, ordem, ini_g, ent, gama, preserva, pd_ini, normal, sela, contrib, lgd3):
+    """op: n x 20 (float64; 13 = odds do δ depois do 1º ano, 14 = LGD interna ou -1, 15 = Frye-Jacobs nela, 16 = reforço de CCF do estágio 2 na partida,
+    17 = piso por idade no estágio 3, 18 = LGD base na data-base, 19 = CCF das reposições); lgd3: n x anos, LGD interna do estágio 3 por horizonte ou -1. op[:13] e ix: n x 13 (int64), montados em simulacao.simular. pd_*: S x G x anos; Z: S x F x anos; A..w: S x K x H; piso_fj: S x anos x 2 x grade; pd_ini: S x G, PD anual da célula na partida;
     normal: S, o choque idiossincrático da parte granular; sela: distribui a perda de default dela pelo ponto de sela, em vez da normal.
     contrib: S x n x 4, ou vazio: perda no horizonte final por operação (econômica e contábil da operação e econômica e contábil das suas reposições). Na parte granular é a
     média condicional mais a parcela do choque proporcional à variância, E[L_i | L, fatores] de primeira ordem; a soma das operações é a perda do cenário."""
     quer = contrib.shape[0] > 0
     n, S, anos, H, G, K = len(op), len(pd_ano), pd_ano.shape[2], df.shape[1], pd_ano.shape[1], C.shape[0]
-    cap, razao2, queda, kappa, w2, cmax, meses_baixa = par
+    cap, razao2, queda, kappa, w2, cmax, meses_baixa, limiar = par
     P = pd_pool_saida.shape[1]
     ng = fj_grade
     peso_pool = np.zeros(P)
@@ -250,15 +255,29 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
             kk, E = ix[i, 2], op[i, 0]
             x = min(E, max(A[s, kk, 0] * max(E - op[i, 2] * a[s, kk, 0], 0.0) + c[s, kk, 0] * E, 0.0))
             for h in range(anos):
-                o[h, 10] += x
                 id_ = ix[i, 6] + 12 * (h + 1)
-                if ix[i, 12] == 1:                            # problemático não inadimplido: o piso não avança como o do inadimplido
+                interna = lgd3[i, h] >= 0
+                xh = x
+                if interna:                                   # curva interna (ou BEEL), piorada pela garantia e por Frye-Jacobs no cenário
+                    L, d, pes = lgd3[i, h], 12 * h + 11, ix[i, 8]
+                    lh = L
+                    if ix[i, 9] == 1 and E > 0:
+                        gs = A[s, kk, d] * max(E - op[i, 2] * a[s, kk, d], 0.0) / E + c[s, kk, d]
+                        lh = L + max(gs - op[i, 18], 0.0)
+                    u = min(L, 1.0) * (ng - 1)
+                    b = min(int(u), ng - 2)
+                    lh = min(1.0, max(lh, piso_fj[s, h, pes, b] + (u - b) * (piso_fj[s, h, pes, b + 1] - piso_fj[s, h, pes, b])))
+                    xh = lh * E
+                o[h, 10] += xh
+                if interna:
+                    y = xh if op[i, 17] == 0 or id_ >= w[s, kk, 0] else max(xh, piso_def[ix[i, 1], min(id_, piso_def.shape[1] - 1)] * E)
+                elif ix[i, 12] == 1:                          # problemático não inadimplido: o piso não avança como o do inadimplido
                     y = max(x, op[i, 12] * E)
                 else:
                     y = x if id_ >= w[s, kk, 0] else max(x, piso_def[ix[i, 1], min(id_, piso_def.shape[1] - 1)] * E)
                 o[h, 11] += max(y - op[i, 3], 0.0)
                 if quer and h == anos - 1:
-                    cm[i, 0], cm[i, 1] = x - op[i, 3], max(y - op[i, 3], 0.0)
+                    cm[i, 0], cm[i, 1] = xh - op[i, 3], max(y - op[i, 3], 0.0)
                 if id_ >= w[s, kk, 0] or id_ >= meses_baixa:
                     o[h, 16] += y
         for y in range(anos):
@@ -269,7 +288,7 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                     continue
                 g = ix[i, 0]
                 p = min(op[i, 4] * pd_ano[s, g, y], cap)
-                q = p / (1 - p) * op[i, 5]
+                q = p / (1 - p) * (op[i, 5] if y == 0 else op[i, 13])
                 p = min(q / (1 + q), cap)
                 pfim[i] = p                                   # guardado para a razão de PD do CCF
                 pc = cdf((ppf(max(p, 1e-9)) - op[i, 6] * Z[s, ix[i, 7], y]) * op[i, 7])
@@ -323,16 +342,19 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                 g, cart, kk, k0, j, pes = ix[i, 0], ix[i, 1], ix[i, 2], ix[i, 3], ix[i, 4], ix[i, 8]
                 B0, V, lim = op[i, 0], op[i, 2], op[i, 1]
                 pd0 = min(op[i, 4] * pd_ini[s, g], cap)       # PD da operação na partida, referência do estágio 2 e do CCF
-                pd0 = pd0 / (1 - pd0) * op[i, 5]
+                pd0f = pd0 / (1 - pd0) * op[i, 13]             # a mesma, na intensidade do fim do ano (estrutura a termo)
+                pd0f = min(pd0f / (1 + pd0f), cap)
+                pd0 = pd0 / (1 - pd0) * (op[i, 5] if y == 0 else op[i, 13])
                 pd0 = min(pd0 / (1 + pd0), cap)
+                li = op[i, 14]
                 cc = 0.0
                 if lim > 0:
                     r = pfim[i] / pd0
                     r = r ** (-kappa) if r > 1 else 1.0
-                    cc = op[i, 9] + max(cmax - op[i, 9], 0.0) * (1 - (1 - w2 * f2[i]) * r)
+                    cc = op[i, 9] + max(cmax - op[i, 9], 0.0) * (1 - (1 - w2 * f2[i] * op[i, 16]) * r)
                 # piso de Frye-Jacobs do ano: LGD base da operação levada à PD do cenário
                 fl = 0.0
-                if ix[i, 9] == 1:
+                if (li < 0 and ix[i, 9] == 1) or (li >= 0 and op[i, 15] == 1):
                     u = lgd0[i, y] * (ng - 1)
                     b = min(int(u), ng - 2)
                     fl = piso_fj[s, y, pes, b] + (u - b) * (piso_fj[s, y, pes, b + 1] - piso_fj[s, y, pes, b])
@@ -364,7 +386,7 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                             q = Sv * hz
                         if q > 0:
                             E = bd + cc * lim
-                            x = min(E, max(A[s, kk, d] * max(E - V * a[s, kk, d], 0.0) + c[s, kk, d] * E, fl * E))
+                            x = min(E, max(A[s, kk, d] * max(E - V * a[s, kk, d], 0.0) + c[s, kk, d] * E, fl * E)) if li < 0 else min(E, max(li, fl) * E)
                             ld = x * df[s, d]
                             o[y, 12] = min(o[y, 12], x)
                             T1[i] += q * ld
@@ -386,8 +408,8 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                         Sb = Sv * bd
                         N = B0 - Sb
                         if qn > 0 and N > 0:
-                            ex = 1 + op[i, 9] * lim / B0
-                            x = min(ex, max(A[s, kk, d] * max(ex - V / B0 * an[s, kk, d], 0.0) + c[s, kk, d] * ex, fl * ex))
+                            ex = 1 + op[i, 19] * lim / B0
+                            x = min(ex, max(A[s, kk, d] * max(ex - V / B0 * an[s, kk, d], 0.0) + c[s, kk, d] * ex, fl * ex)) if li < 0 else min(ex, max(li, fl) * ex)
                             N2 = B0 * B0 - 2 * B0 * Sb + Sb * bd          # E[N²]
                             ld = x * df[s, d]
                             n1 += qn * N * ld
@@ -433,9 +455,13 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                 if sorteia and Sv > 0:
                     nivel[i] = _sortear_nivel(Q[g, nivel[i]], np.random.random())
                 p = min(op[i, 4] * pd_fim[s, g, y], cap)
-                q = p / (1 - p) * op[i, 5]
+                q = p / (1 - p) * op[i, 13]
                 p = min(q / (1 + q), cap)
-                if ix[i, 5] == 2 or p >= razao2 * pd0:
+                if limiar > 0:                                # regra_sicr do banco: PD lifetime remanescente contra a da partida
+                    T = vida[i, y + 1, 1]
+                    r = (1 - (1 - p) ** T) / (1 - (1 - pd0f) ** T) if T > 0 else p / pd0f
+                    f2[i] = 1.0 if ix[i, 5] == 2 or r >= limiar else 0.0
+                elif ix[i, 5] == 2 or p >= razao2 * pd0f:
                     f2[i] = 1.0
                 elif sorteia:
                     f2[i] = 1.0 if nivel[i] - k0 >= queda else 0.0
@@ -445,12 +471,14 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                         v += D[g, k0, l]
                     f2[i] = min(v, 1.0)
                 if be > 0 and Sv > 0:
-                    r = p / pd0
+                    r = p / pd0f
                     r = r ** (-kappa) if (lim > 0 and r > 1) else 1.0
                     e1 = be + (op[i, 9] + max(cmax - op[i, 9], 0.0) * (1 - r)) * lim
-                    e2 = be + (op[i, 9] + max(cmax - op[i, 9], 0.0) * (1 - (1 - w2) * r)) * lim
+                    e2 = be + (op[i, 9] + max(cmax - op[i, 9], 0.0) * (1 - (1 - w2 * op[i, 16]) * r)) * lim
                     l1 = min(1.0, max(Aa * max(1 - V / e1 * a[s, kk, d], 0.0) + ca, fl))
                     l2 = min(1.0, max(Aa * max(1 - V / e2 * a[s, kk, d], 0.0) + ca, fl))
+                    if li >= 0:
+                        l1 = l2 = min(1.0, max(li, fl))
                     v1 = max((1 - (1 - p) ** vida[i, y + 1, 0]) * l1 * e1, op[i, 10] * be)
                     v2 = max((1 - (1 - p) ** vida[i, y + 1, 1]) * l2 * e2, op[i, 11] * be, v1)
                     o[y, 13] = min(o[y, 13], v1 - op[i, 10] * be, v2 - op[i, 11] * be)
@@ -483,8 +511,8 @@ def rodar(op, ix, B, vida, preco, piso_def, pi_g, C, par, constante, exato, seme
                 if constante:
                     N = B0 - Sv * be
                     if N > 0:
-                        pn, ex = poolf[j], 1 + op[i, 9] * lim / B0
-                        l1 = min(1.0, max(Aa * max(1 - V / (B0 * ex) * an[s, kk, d], 0.0) + ca, fl))
+                        pn, ex = poolf[j], 1 + op[i, 19] * lim / B0
+                        l1 = min(1.0, max(Aa * max(1 - V / (B0 * ex) * an[s, kk, d], 0.0) + ca, fl)) if li < 0 else min(1.0, max(li, fl))
                         v1 = max((1 - (1 - pn) ** vida[i, 0, 0]) * l1 * ex, op[i, 10])
                         v2 = max((1 - (1 - pn) ** vida[i, 0, 1]) * l1 * ex, op[i, 11], v1)
                         if sorteia:

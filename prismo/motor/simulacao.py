@@ -356,7 +356,9 @@ class ModeloLgd:
         for d in [0, *range(5, H, 12)]:
             b = np.where(B[:, d] > 0, B[:, d], B[:, 0])
             out.append(np.clip(A[0, k, d] * np.maximum(1 - o.valor_garantia / b * a[0, k, d], 0) + c[0, k, d], 0, 1))
-        return np.column_stack(out)
+        out = np.column_stack(out)
+        li = o.lgd_int.to_numpy() if "lgd_int" in o else np.full(len(o), -1.0)        # LGD interna substitui a construída pela garantia
+        return np.where(li[:, None] >= 0, li[:, None], out)
 
 
 # ------------------------------------------------------------------ rodada
@@ -410,10 +412,10 @@ def provisao_inicial(cart: Carteira, conj: ConjuntoParametros, l0: np.ndarray, m
     """Provisão do modelo na partida por cenário; pd_ini: cenários x grupos. `por_operacao`: a de cada operação, no primeiro cenário."""
     o, q = cart.ops, Ccf(**conj.config["ccf"])
     e = o.estagio.to_numpy()
-    cc = _ccf(o.ccf_ancora, q.maximo[0], np.minimum(e, 2), 1.0, q.kappa[0], [0.0, q.peso_estagio2[0], 1.0])
+    cc = _ccf(o.ccf_ancora, q.maximo[0], np.where(o.ccf_w2 == 1, np.minimum(e, 2), 1), 1.0, q.kappa[0], [0.0, q.peso_estagio2[0], 1.0])
     ead = o.saldo + cc * o.limite
     out = np.zeros(len(o) if por_operacao else len(pd_ini))
-    (nucleo.provisao_operacao if por_operacao else nucleo.provisao_partida)(pd_ini[0].copy() if por_operacao else pd_ini, o.g.to_numpy(np.int64), o.fator.to_numpy(float), np.exp(o.delta.to_numpy(float)), mc.pd_maxima, np.ascontiguousarray(cart.vida[:, 0]),
+    (nucleo.provisao_operacao if por_operacao else nucleo.provisao_partida)(pd_ini[0].copy() if por_operacao else pd_ini, o.g.to_numpy(np.int64), o.fator.to_numpy(float), np.exp(o.delta.to_numpy(float)), np.exp(o.delta2.to_numpy(float)), mc.pd_maxima, np.ascontiguousarray(cart.vida[:, 0]),
                             (l0 * ead).to_numpy(float), (o[["piso1", "piso2"]].to_numpy(float) * o.saldo.to_numpy()[:, None]).copy(), e.astype(np.int64), out)
     return out
 
@@ -432,7 +434,8 @@ def simular(cart: Carteira, cen: Cenarios, conj: ConjuntoParametros, mc: MotorCo
     f_op = f_op.to_numpy(int)
     l0 = ml.lgd_base(o, cart.saldo, H)
     op = np.column_stack([o.saldo, o.limite, o.valor_garantia, o.provisao, o.fator, np.exp(o.delta), np.sqrt(rho), 1 / np.sqrt(1 - rho), o.pd_inicial, o.ccf_ancora,
-                          o.piso1, o.piso2, o.piso_hoje]).astype(float)
+                          o.piso1, o.piso2, o.piso_hoje, np.exp(o.delta2), o.lgd_int, o.lgd_fj, o.ccf_w2, o.e3_piso, l0[:, 0], o.ccf_reposicao]).astype(float)
+    lgd3 = np.full((len(o), anos), -1.0) if cart.lgd3 is None else np.ascontiguousarray(cart.lgd3[:, :anos], float)
     pes = (o.tipo_pessoa == "PJ").astype(int)
     grande = np.zeros(len(o), dtype=int)
     grande[np.argsort(-(o.saldo + o.limite).to_numpy(), kind="stable")[: int(round(mc.fracao_sorteada * len(o)))]] = 1
@@ -450,7 +453,7 @@ def simular(cart: Carteira, cen: Cenarios, conj: ConjuntoParametros, mc: MotorCo
     if mc.migracao_neutra:
         e = conj.tabelas["escala"]
         C = migracao.neutralizar(C, e[e.nivel != "D"].pd_12m.to_numpy(float))
-    par = (mc.pd_maxima, mc.razao_pd_estagio2, mc.queda_niveis_estagio2, q.kappa[0], q.peso_estagio2[0], q.maximo[0], mc.meses_baixa)
+    par = (mc.pd_maxima, mc.razao_pd_estagio2, mc.queda_niveis_estagio2, q.kappa[0], q.peso_estagio2[0], q.maximo[0], mc.meses_baixa, float(cart.limiar_sicr))
     nac = _grupos_nacionais(conj)
     rho_n = rho_por_grupo(conj, nac, mc.sensibilidade, cen.leitura) * mc.fatores_setoriais
     cn, fn, wn = nac.celula.map(sat.pos).to_numpy(int), nac.setor.map(fs).to_numpy(int), nac.w.to_numpy(float)
@@ -499,7 +502,7 @@ def simular(cart: Carteira, cen: Cenarios, conj: ConjuntoParametros, mc: MotorCo
         df = np.exp(-np.cumsum(curto, axis=1) / 12)
         nucleo.rodar(op, ix, cart.saldo, cart.vida, preco, cart.piso_default, cart.niveis_origem, C, par, constante, mc.modo == "exato", int(semente * 1000003 % 2 ** 31) + ini,
                      ano, fim, dm, sqZ, np.ascontiguousarray(Z), A, a, an, c, W, pfj, l0[:, 1:], GRADE, df, saida[s], pool[s], ordem, ini_g, ent,
-                     mc.correlacao_grupo, mc.arrasto_preserva_pd, p0, normal[s], mc.granular == "sela" and mc.modo != "exato", ct)
+                     mc.correlacao_grupo, mc.arrasto_preserva_pd, p0, normal[s], mc.granular == "sela" and mc.modo != "exato", ct, lgd3)
         if recortes is not None:
             ct[:, :, 1] -= prov_op
             contribs[s] = np.stack([(recortes @ ct[:, :, k].T).T for k in range(4)], axis=2)

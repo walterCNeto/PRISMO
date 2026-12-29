@@ -54,6 +54,9 @@ class RodadaConfig(BaseModel):
     concentracao: Concentracao = Field(default_factory=Concentracao)
     estagios: Estagios | None = None
     motor: MotorConfig = Field(default_factory=MotorConfig)
+    modo: Literal["mercado", "interno"] = "mercado"     # fonte dos parâmetros de risco (motor.modo é o modo de cálculo: condicional ou exato)
+    arquivo_definicoes: Path | None = None              # YAML do banco; obrigatório no modo interno
+    arquivo_curva_lgd: Path | None = None               # curva_lgd (CSV ou XLSX), opcional
 
     @field_validator("cnpj_banco", mode="before")
     @classmethod

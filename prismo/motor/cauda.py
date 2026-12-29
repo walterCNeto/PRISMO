@@ -96,10 +96,10 @@ def euler(r: simulacao.Resultado, d: pd.DataFrame, t: pd.DataFrame, nivel: float
 
 # ------------------------------------------------------------------ fontes
 def fontes(cfg, base, escala, conj, anos: int = 1, nivel: float = NIVEL, reamostragens: int = 400, dist: pd.DataFrame | None = None, inc: Inclinacao | None = None,
-           curvas: tuple | None = None) -> pd.DataFrame:
+           curvas: tuple | None = None, internos=None) -> pd.DataFrame:
     """Capital sem cada fonte e a diferença para o completo, com erro-padrão por bootstrap (pareado quando os cenários são os mesmos)."""
     mc, constante, s = cfg.motor, cfg.evolucao_carteira == "constante", cfg.semente
-    prep = lambda c, m: preparacao.preparar(base, c, cfg.cnpj_banco, cfg.segmento, cfg.data_base, anos, m, "mercado", escala, *(curvas or _curvas()))  # noqa: E731
+    prep = lambda c, m: preparacao.preparar(base, c, cfg.cnpj_banco, cfg.segmento, cfg.data_base, anos, m, "mercado", escala, *(curvas or _curvas()), internos=internos)  # noqa: E731
     cart = prep(conj, mc)
     inc = inc or inclinacao.escolher(cart, conj, mc, constante, s, "condicional", anos)
     cen = simulacao.gerar_cenarios(conj, mc, anos, s, inclinacao=inc)
@@ -116,9 +116,10 @@ def fontes(cfg, base, escala, conj, anos: int = 1, nivel: float = NIVEL, reamost
     c2.config["ccf"]["kappa"] = [0.0, 0.0, 0.0]
     D["ccf"] = rodar(cart, cen, c2, mc)
     D["migracao"] = rodar(replace(cart, preco=np.zeros_like(cart.preco)), cen, conj, mc)
-    c3 = copy.copy(conj)
-    c3.tabelas = dict(conj.tabelas) | {"fator_banco": conj.tabelas["fator_banco"].assign(fator=1.0)}
-    D["fator_banco"] = rodar(prep(c3, mc), cen, c3, mc)
+    if internos is None:                                    # no modo interno o fator da instituição já está desligado
+        c3 = copy.copy(conj)
+        c3.tabelas = dict(conj.tabelas) | {"fator_banco": conj.tabelas["fator_banco"].assign(fator=1.0)}
+        D["fator_banco"] = rodar(prep(c3, mc), cen, c3, mc)
     linhas = []
     for p in PERDAS:
         x = {k: (d[d.horizonte_anos == anos][p].to_numpy(), d[d.horizonte_anos == anos].peso.to_numpy(), d[d.horizonte_anos == anos].estrato.to_numpy()) for k, d in D.items()}
@@ -133,7 +134,7 @@ def fontes(cfg, base, escala, conj, anos: int = 1, nivel: float = NIVEL, reamost
         ref = perdas.medidas(x["completo"][0], nivel, x["completo"][1])
         soma = 0.0
         for k, nome in FONTES.items():
-            if k == "migracao" and p == "contabil":
+            if k not in D or (k == "migracao" and p == "contabil"):
                 continue
             q = perdas.medidas(x[k][0], nivel, x[k][1])
             e = ref["capital"] - q["capital"]

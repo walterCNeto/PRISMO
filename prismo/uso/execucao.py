@@ -19,7 +19,7 @@ from prismo.base.validador import Achado, RelatorioValidacao, _converter, valida
 from prismo.calibragem import conjunto
 from prismo.calibragem.taxas_default import id_pf
 from prismo.coleta.comum import RAIZ
-from prismo.motor import cauda, inclinacao, perdas, preparacao, simulacao
+from prismo.motor import cauda, inclinacao, interno, perdas, preparacao, simulacao
 from prismo.motor.config import MotorConfig
 
 PACOTE = RAIZ / "app" / "dados_publicacao"
@@ -138,10 +138,10 @@ def validar_base(df: pd.DataFrame, conj: conjunto.ConjuntoParametros, definicoes
     return rel
 
 
-def tipar(df: pd.DataFrame) -> pd.DataFrame:
-    """Base aprovada com os tipos que o motor espera; campo opcional ausente fica vazio."""
+def tipar(df: pd.DataFrame, com_internos: bool = False) -> pd.DataFrame:
+    """Base aprovada com os tipos que o motor espera; campo opcional ausente fica vazio. `com_internos`: também os campos do modo interno."""
     out = {}
-    for c in layout.campos():
+    for c in layout.todos_campos() if com_internos else layout.campos():
         s = df[c["nome"]] if c["nome"] in df else pd.Series(None, index=df.index, dtype=object)
         out[c["nome"]] = _converter(s, c["tipo"])[0]
     out = pd.DataFrame(out)
@@ -164,10 +164,13 @@ class Resultados:
     fontes: pd.DataFrame            # fonte x perda
     top10: float                    # % do saldo nos 10 maiores grupos econômicos
     segundos: float
+    modo: str = "mercado"
+    premissas: tuple[str, ...] = ()
 
 
-def executar(base: pd.DataFrame, segmento: str, cenarios: int = CENARIOS, avancar=lambda fracao, texto: None) -> Resultados:
-    """`base`: saída de `tipar`. Um ano, carteira constante, leitura condicional, visão de mercado."""
+def executar(base: pd.DataFrame, segmento: str, cenarios: int = CENARIOS, avancar=lambda fracao, texto: None,
+             internos: interno.Internos | None = None) -> Resultados:
+    """`base`: saída de `tipar` (com os campos internos no modo interno). Um ano, carteira constante, leitura condicional; sem `internos`, modo mercado."""
     t0 = time.perf_counter()
     conj, desconto = carregar_parametros()
     mc = MotorConfig(cenarios=cenarios, cenarios_piloto=max(min(cenarios, 1000), 200), leituras=["condicional"])
@@ -175,7 +178,7 @@ def executar(base: pd.DataFrame, segmento: str, cenarios: int = CENARIOS, avanca
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")          # aviso numérico não vai para o log do servidor
         avancar(0.05, "Preparando a carteira")
-        cart = preparacao.preparar(base, conj, segmento, segmento, conj.data_base, ANOS, mc, "mercado", None, desconto)
+        cart = preparacao.preparar(base, conj, segmento, segmento, conj.data_base, ANOS, mc, "mercado", None, desconto, internos=internos)
         avancar(0.15, "Calibrando a amostragem na cauda")
         inc = inclinacao.escolher(cart, conj, mc, True, SEMENTE, "condicional", ANOS)
         avancar(0.35, f"Simulando {cenarios:,} cenários".replace(",", "."))
@@ -187,8 +190,9 @@ def executar(base: pd.DataFrame, segmento: str, cenarios: int = CENARIOS, avanca
         # a perda do motor (`d`) é a das demais páginas; bruta = sem abater provisão alguma; a default já é bruta
         sem_provisao = {"economica": r.provisao_estoque, "contabil": float(r.provisao_inicial) + r.provisao_estoque, "default": 0.0}
         del r
+        premissas, modo = tuple(cart.premissas), "mercado" if internos is None else "interno"
         avancar(0.55, "Decompondo o capital por fonte de risco")
-        fo = cauda.fontes(cfg, base, None, conj, ANOS, reamostragens=200, dist=d, inc=inc, curvas=(desconto, None))
+        fo = cauda.fontes(cfg, base, None, conj, ANOS, reamostragens=200, dist=d, inc=inc, curvas=(desconto, None), internos=internos)
     saldo = float(base.saldo_devedor.sum())
     fator = 100 / saldo
     linhas, estrato = [], d.estrato.to_numpy().astype(int)
@@ -211,4 +215,4 @@ def executar(base: pd.DataFrame, segmento: str, cenarios: int = CENARIOS, avanca
     fo[["capital_sem", "efeito", "ep_efeito"]] *= fator
     avancar(1.0, "Pronto")
     top10 = float(base.groupby("id_grupo_economico").saldo_devedor.sum().nlargest(10).sum()) * fator
-    return Resultados(segmento, len(base), saldo, medidas, dist, constituida * fator, eu.reset_index(drop=True), fo, top10, time.perf_counter() - t0)
+    return Resultados(segmento, len(base), saldo, medidas, dist, constituida * fator, eu.reset_index(drop=True), fo, top10, time.perf_counter() - t0, modo, premissas)
