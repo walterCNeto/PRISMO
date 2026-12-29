@@ -7,7 +7,7 @@ campos:
   - {nome: id_cliente, tipo: str, obrigatorio: true, regra: "", descricao: "Identificador do cliente (devedor)"}
   - {nome: id_grupo_economico, tipo: str, obrigatorio: true, regra: "Igual a id_cliente quando o cliente não pertence a grupo", descricao: "Identificador do grupo econômico do cliente"}
   - {nome: tipo_pessoa, tipo: str, obrigatorio: true, dominio: [PF, PJ], regra: "", descricao: "Tipo de pessoa do devedor"}
-  - {nome: cnpj_raiz, tipo: str, obrigatorio: false, padrao: '^\d{8}$', regra: "Somente PJ; 8 dígitos", descricao: "Raiz do CNPJ do devedor (permite cruzamento com dados públicos)"}
+  - {nome: cnpj_raiz, tipo: str, obrigatorio: false, padrao: '^[0-9A-Z]{8}$', regra: "Somente PJ; 8 caracteres (numérico ou alfanumérico)", descricao: "Raiz do CNPJ do devedor (permite cruzamento com dados públicos)"}
   - {nome: ticker, tipo: str, obrigatorio: false, padrao: '^[A-Z]{4}\d{1,2}$', regra: "Somente PJ listada", descricao: "Ticker do devedor ou controlador, se listado em bolsa"}
   - {nome: cnae, tipo: str, obrigatorio: false, condicional: PJ, padrao: '^\d{7}$', regra: "Obrigatório para PJ; 7 dígitos", descricao: "Código CNAE da atividade principal"}
   - {nome: porte, tipo: str, obrigatorio: true, dominio: [PF, MEI, ME, EPP, MEDIA, GRANDE], regra: "PF exige porte = PF; PJ exige porte diferente de PF", descricao: "Porte do devedor"}
@@ -22,20 +22,20 @@ campos:
   - {nome: indexador, tipo: str, obrigatorio: true, dominio: [PRE, CDI, IPCA, TR, USD, OUTRO], regra: "", descricao: "Indexador da operação"}
   - {nome: tipo_amortizacao, tipo: str, obrigatorio: true, dominio: [PRICE, SAC, BULLET, ROTATIVO], regra: "", descricao: "Sistema de amortização"}
   - {nome: rating_interno, tipo: str, obrigatorio: false, regra: "Texto livre: escala própria do banco; se houver escala_rating, deve constar nela", descricao: "Rating interno do cliente/operação"}
-  - {nome: pd_interna, tipo: float, obrigatorio: false, min: 0, max: 1, regra: "Entre 0 e 1", descricao: "Probabilidade de default anual do modelo interno"}
+  - {nome: pd_interna, tipo: float, obrigatorio: false, min: 0, max: 1, regra: "Entre 0 e 1", descricao: "Descontinuado: use pd_12m (no modo interno, preenche pd_12m vazio)"}
   - {nome: dias_atraso, tipo: int, obrigatorio: true, min: 0, regra: ">= 0; > 90 implica estagio_4966 = 3; > 30 com estágio 1 gera alerta", descricao: "Dias de atraso na data-base"}
   - {nome: estagio_4966, tipo: int, obrigatorio: true, dominio: [1, 2, 3], regra: "", descricao: "Estágio de risco conforme Res. CMN 4.966"}
   - {nome: provisao, tipo: float, obrigatorio: true, min: 0, regra: "Entre 0 e saldo_devedor", descricao: "Provisão (perda esperada) constituída"}
   - {nome: tipo_garantia, tipo: str, obrigatorio: true, dominio_arquivo: dominios/garantias.csv, coluna_dominio: codigo, regra: "SEM_GARANTIA quando não houver", descricao: "Tipo da principal garantia"}
   - {nome: valor_garantia, tipo: float, obrigatorio: true, min: 0, regra: "> 0 se tipo_garantia diferente de SEM_GARANTIA; 0 caso contrário", descricao: "Valor da garantia (avaliação mais recente)"}
   - {nome: data_avaliacao_garantia, tipo: date, obrigatorio: false, condicional: "garantia real", regra: "Alerta se > 24 meses antes da data-base", descricao: "Data da última avaliação da garantia"}
-  - {nome: lgd_interna, tipo: float, obrigatorio: false, min: 0, max: 1, regra: "Entre 0 e 1", descricao: "Perda dado o default do modelo interno"}
+  - {nome: lgd_interna, tipo: float, obrigatorio: false, min: 0, max: 1, regra: "Entre 0 e 1", descricao: "Descontinuado: use lgd (no modo interno, preenche lgd vazio)"}
   - {nome: moeda, tipo: str, obrigatorio: true, dominio: [BRL, USD, EUR], regra: "Moeda de denominação; valores sempre em BRL equivalente", descricao: "Moeda de denominação da operação"}
 
 # Campos internos da v2 (todos opcionais): aceitos, validados e conciliados com a provisão; o motor ainda não os usa.
 # parametro: true = parâmetro interno (exige o arquivo de definições).
 campos_internos:
-  - {nome: cnpj_tomador, tipo: str, obrigatorio: false, regra: "Somente PJ; 14 dígitos com dígito verificador válido", descricao: "CNPJ do tomador (padrão do KMV)"}
+  - {nome: cnpj_tomador, tipo: str, obrigatorio: false, regra: "Somente PJ; 14 caracteres (numérico ou alfanumérico) com dígito verificador válido", descricao: "CNPJ do tomador (padrão do KMV)"}
   - {nome: pd_12m, tipo: float, obrigatorio: false, parametro: true, min: 0, max: 1, regra: "0 <= pd_12m <= pd_lifetime <= 1; estágio 3 = 1; estágios 1 e 2 < 1", descricao: "PD interna de 12 meses"}
   - {nome: pd_lifetime, tipo: float, obrigatorio: false, parametro: true, min: 0, max: 1, regra: "pd_12m <= pd_lifetime; estágio 3 = 1; estágios 1 e 2 < 1; exige maturidade_meses", descricao: "PD interna da vida da operação"}
   - {nome: maturidade_meses, tipo: float, obrigatorio: false, parametro: true, regra: "> 0; obrigatória com pd_lifetime", descricao: "Maturidade residual em meses"}

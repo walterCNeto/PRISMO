@@ -10,7 +10,7 @@ Convenções: valores monetários em BRL; taxas e probabilidades em decimal (0.2
 | `id_cliente` | texto | Sim |  | Identificador do cliente (devedor) |
 | `id_grupo_economico` | texto | Sim | Igual a id_cliente quando o cliente não pertence a grupo | Identificador do grupo econômico do cliente |
 | `tipo_pessoa` | texto | Sim | {PF, PJ} | Tipo de pessoa do devedor |
-| `cnpj_raiz` | texto | Não | padrão ^\d{8}$; Somente PJ; 8 dígitos | Raiz do CNPJ do devedor (permite cruzamento com dados públicos) |
+| `cnpj_raiz` | texto | Não | padrão ^[0-9A-Z]{8}$; Somente PJ; 8 caracteres (numérico ou alfanumérico) | Raiz do CNPJ do devedor (permite cruzamento com dados públicos) |
 | `ticker` | texto | Não | padrão ^[A-Z]{4}\d{1,2}$; Somente PJ listada | Ticker do devedor ou controlador, se listado em bolsa |
 | `cnae` | texto | Condicional (PJ) | padrão ^\d{7}$; Obrigatório para PJ; 7 dígitos | Código CNAE da atividade principal |
 | `porte` | texto | Sim | {PF, MEI, ME, EPP, MEDIA, GRANDE}; PF exige porte = PF; PJ exige porte diferente de PF | Porte do devedor |
@@ -25,14 +25,14 @@ Convenções: valores monetários em BRL; taxas e probabilidades em decimal (0.2
 | `indexador` | texto | Sim | {PRE, CDI, IPCA, TR, USD, OUTRO} | Indexador da operação |
 | `tipo_amortizacao` | texto | Sim | {PRICE, SAC, BULLET, ROTATIVO} | Sistema de amortização |
 | `rating_interno` | texto | Não | Texto livre: escala própria do banco; se houver escala_rating, deve constar nela | Rating interno do cliente/operação |
-| `pd_interna` | decimal | Não | faixa [0, 1]; Entre 0 e 1 | Probabilidade de default anual do modelo interno |
+| `pd_interna` | decimal | Não | faixa [0, 1]; Entre 0 e 1 | Descontinuado: use pd_12m (no modo interno, preenche pd_12m vazio) |
 | `dias_atraso` | inteiro | Sim | faixa [0, +∞]; >= 0; > 90 implica estagio_4966 = 3; > 30 com estágio 1 gera alerta | Dias de atraso na data-base |
 | `estagio_4966` | inteiro | Sim | {1, 2, 3} | Estágio de risco conforme Res. CMN 4.966 |
 | `provisao` | decimal | Sim | faixa [0, +∞]; Entre 0 e saldo_devedor | Provisão (perda esperada) constituída |
 | `tipo_garantia` | texto | Sim | códigos em dominios/garantias.csv; SEM_GARANTIA quando não houver | Tipo da principal garantia |
 | `valor_garantia` | decimal | Sim | faixa [0, +∞]; > 0 se tipo_garantia diferente de SEM_GARANTIA; 0 caso contrário | Valor da garantia (avaliação mais recente) |
 | `data_avaliacao_garantia` | data (AAAA-MM-DD) | Condicional (garantia real) | Alerta se > 24 meses antes da data-base | Data da última avaliação da garantia |
-| `lgd_interna` | decimal | Não | faixa [0, 1]; Entre 0 e 1 | Perda dado o default do modelo interno |
+| `lgd_interna` | decimal | Não | faixa [0, 1]; Entre 0 e 1 | Descontinuado: use lgd (no modo interno, preenche lgd vazio) |
 | `moeda` | texto | Sim | {BRL, USD, EUR}; Moeda de denominação; valores sempre em BRL equivalente | Moeda de denominação da operação |
 
 ## Campos internos (v2, opcionais)
@@ -41,7 +41,7 @@ Aceitos, validados e conciliados com a provisão; o uso no cálculo do capital e
 
 | Campo | Tipo | Parâmetro interno | Domínio / Regra | Descrição |
 |---|---|---|---|---|
-| `cnpj_tomador` | texto | Não | Somente PJ; 14 dígitos com dígito verificador válido | CNPJ do tomador (padrão do KMV) |
+| `cnpj_tomador` | texto | Não | Somente PJ; 14 caracteres (numérico ou alfanumérico) com dígito verificador válido | CNPJ do tomador (padrão do KMV) |
 | `pd_12m` | decimal | Sim | faixa [0, 1]; 0 <= pd_12m <= pd_lifetime <= 1; estágio 3 = 1; estágios 1 e 2 < 1 | PD interna de 12 meses |
 | `pd_lifetime` | decimal | Sim | faixa [0, 1]; pd_12m <= pd_lifetime; estágio 3 = 1; estágios 1 e 2 < 1; exige maturidade_meses | PD interna da vida da operação |
 | `maturidade_meses` | decimal | Sim | > 0; obrigatória com pd_lifetime | Maturidade residual em meses |
@@ -68,7 +68,7 @@ Aceitos, validados e conciliados com a provisão; o uso no cálculo do capital e
 | `pd` | `pd_12m` |
 | `prazo_anos` | `maturidade_meses` |
 
-`prazo_anos` é convertido para meses. `garantia_tipo`: `financeira` vira `APLICACAO_FINANCEIRA`, `fidejussoria` vira `AVAL`, vazio vira `SEM_GARANTIA`. Sem `id_operacao` nem `id_contrato`, `id_contraparte` identifica também a operação. `pd_interna` e `lgd_interna` continuam como campos da v1 e não contam como parâmetro interno da v2.
+`prazo_anos` é convertido para meses. `garantia_tipo`: `financeira` vira `APLICACAO_FINANCEIRA`, `fidejussoria` vira `AVAL`, vazio vira `SEM_GARANTIA`. Sem `id_operacao` nem `id_contrato`, `id_contraparte` identifica também a operação. `pd_interna` e `lgd_interna` estão descontinuados (use `pd_12m` e `lgd`): seguem aceitos, preenchem o campo novo vazio no modo interno e na conciliação, e não contam como parâmetro interno da v2.
 
 ## Arquivo de definições
 

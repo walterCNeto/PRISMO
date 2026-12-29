@@ -88,7 +88,7 @@ def gerar_docs(caminho: Path = CAMINHO_DOCS) -> Path:
     linhas += ["", "## Nomes aceitos (CreditLens)", "", "| Nome aceito | Campo do PRISMO |", "|---|---|"]
     linhas += [f"| `{a}` | `{b}` |" for a, b in layout.sinonimos().items()]
     linhas += ["", "`prazo_anos` é convertido para meses. `garantia_tipo`: `financeira` vira `APLICACAO_FINANCEIRA`, `fidejussoria` vira `AVAL`, vazio vira `SEM_GARANTIA`. "
-               "Sem `id_operacao` nem `id_contrato`, `id_contraparte` identifica também a operação. `pd_interna` e `lgd_interna` continuam como campos da v1 e não contam como "
+               "Sem `id_operacao` nem `id_contrato`, `id_contraparte` identifica também a operação. `pd_interna` e `lgd_interna` estão descontinuados (use `pd_12m` e `lgd`): seguem aceitos, preenchem o campo novo vazio no modo interno e na conciliação, e não contam como "
                "parâmetro interno da v2.", "", "## Arquivo de definições", "", "```yaml", internos.MODELO_DEFINICOES.rstrip(), "```"]
     for nome, arq in layout.arquivos_opcionais().items():
         linhas += ["", f"## Arquivo opcional `{nome}`", "", f"{arq['descricao']}. {arq['regra']}. CSV próprio ou aba "

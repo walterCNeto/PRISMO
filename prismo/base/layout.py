@@ -86,6 +86,31 @@ def aplicar_sinonimos(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+# campos da v1 que a v2 substitui: seguem aceitos, sem reprovar a base, e preenchem o novo onde ele está vazio
+DESCONTINUADOS = {"pd_interna": "pd_12m", "lgd_interna": "lgd"}
+
+
+def unificar_descontinuados(df: pd.DataFrame) -> pd.DataFrame:
+    """pd_interna → pd_12m e lgd_interna → lgd nas operações adimplentes em que o campo novo está vazio. Só para o uso (modo interno e conciliação):
+    a validação não trata o valor herdado como parâmetro interno."""
+    vazio = lambda s: s.isna() | (s.astype(str).str.strip() == "")  # noqa: E731
+    adimplente = pd.to_numeric(df["estagio_4966"], errors="coerce") != 3 if "estagio_4966" in df else pd.Series(True, index=df.index)
+    out = df
+    for velho, novo in DESCONTINUADOS.items():
+        if velho not in df or vazio(df[velho]).all():
+            continue
+        atual = df[novo] if novo in df else pd.Series(None, index=df.index, dtype=object)
+        usa = vazio(atual) & ~vazio(df[velho]) & adimplente
+        if usa.any():
+            out = out.assign(**{novo: atual.astype(object).where(~usa, df[velho].astype(object))})
+    return out
+
+
+def normalizar_cnpj(s: pd.Series) -> pd.Series:
+    """Sem pontuação e em maiúsculas (o CNPJ alfanumérico da Receita usa A-Z nas 12 primeiras posições). Vazio continua vazio."""
+    return s.astype("string").str.replace(r"[./\-\s]", "", regex=True).str.upper()
+
+
 def arquivos_opcionais() -> dict[str, dict]:
     return _layout_bruto().get("arquivos_opcionais", {})
 

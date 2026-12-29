@@ -1,6 +1,8 @@
 """Parâmetros internos da v2: arquivo de definições, curva_lgd, validações e conciliação da provisão. Nada aqui entra no motor."""
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import pandas as pd
 import yaml
@@ -60,15 +62,18 @@ def problemas_definicoes(d: dict) -> list[tuple[str, str]]:
 
 
 def cnpj_com_dv(base12: str) -> str:
+    """Acrescenta os dois dígitos verificadores (módulo 11). Vale para o CNPJ numérico e para o alfanumérico (vigente desde julho de 2026): cada
+    caractere entra pelo código ASCII menos 48, que nos dígitos é o próprio valor."""
     for _ in range(2):
         pesos = [2 + i % 8 for i in range(len(base12))][::-1]
-        resto = sum(int(a) * p for a, p in zip(base12, pesos)) % 11
+        resto = sum((ord(a) - 48) * p for a, p in zip(base12, pesos)) % 11
         base12 += str(0 if resto < 2 else 11 - resto)
     return base12
 
 
 def cnpj_valido(cnpj: str) -> bool:
-    if len(cnpj) != 14 or not (cnpj.isascii() and cnpj.isdigit()) or len(set(cnpj)) == 1:
+    """CNPJ sem pontuação: 12 posições alfanuméricas e 2 dígitos verificadores."""
+    if not re.fullmatch(r"[0-9A-Z]{12}[0-9]{2}", cnpj) or len(set(cnpj)) == 1:
         return False
     return cnpj == cnpj_com_dv(cnpj[:12])
 
@@ -98,6 +103,9 @@ def validar(df: pd.DataFrame, t: dict, reg, rel, achado, definicoes: dict | None
     def geral(sev: str, campo: str, regra: str, n: int = 0) -> None:
         (rel.erros if sev == "erro" else rel.alertas).append(achado(sev, campo, regra, n))
 
+    for velho, novo in layout.DESCONTINUADOS.items():
+        reg("alerta", velho, f"campo descontinuado: use {novo} (no modo interno, {velho} preenche {novo} vazio)", informado(velho))
+
     interno = tem_parametro_interno(df, curva)
     if definicoes is not None:
         for chave, problema in problemas_definicoes(definicoes):
@@ -123,8 +131,8 @@ def validar(df: pd.DataFrame, t: dict, reg, rel, achado, definicoes: dict | None
         reg("erro", "tipo_lgd", "lgd exige tipo_lgd", sem_tipo)
 
     if "cnpj_tomador" in t:
-        cnpj = t["cnpj_tomador"].astype("string").str.replace(r"[./\-\s]", "", regex=True).fillna("")
-        reg("erro", "cnpj_tomador", "CNPJ inválido (14 dígitos e dígito verificador)", informado("cnpj_tomador") & ~cnpj.map(cnpj_valido).astype(bool))
+        cnpj = layout.normalizar_cnpj(t["cnpj_tomador"]).fillna("")
+        reg("erro", "cnpj_tomador", "CNPJ inválido (14 caracteres e dígito verificador)", informado("cnpj_tomador") & ~cnpj.map(cnpj_valido).astype(bool))
         if "tipo_pessoa" in t:
             reg("alerta", "cnpj_tomador", "cnpj_tomador em operação PF", informado("cnpj_tomador") & (t["tipo_pessoa"] == "PF"))
 
@@ -164,7 +172,7 @@ def conciliar(df: pd.DataFrame) -> pd.DataFrame:
     """Provisão informada contra PD x LGD x EAD internos (pd_12m no estágio 1, pd_lifetime no 2, lgd_default_atual no 3, com PD = 1).
     EAD = saldo_devedor + ccf x limite_disponivel (sem ccf, só o saldo). Percentuais sobre o saldo_devedor das operações conciliadas de cada linha;
     linha sem todos os parâmetros fica fora e aparece na cobertura."""
-    df = layout.aplicar_sinonimos(df.reset_index(drop=True))
+    df = layout.unificar_descontinuados(layout.aplicar_sinonimos(df.reset_index(drop=True)))
 
     def num(c: str) -> pd.Series:
         return pd.to_numeric(df[c], errors="coerce") if c in df else pd.Series(np.nan, index=df.index)

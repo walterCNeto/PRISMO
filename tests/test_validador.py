@@ -26,7 +26,7 @@ def _linha(df, **kw):
 
 def test_base_limpa_passa(base_ok, cfg):
     rel = validar(base_ok, cfg)
-    assert rel.ok and not rel.alertas
+    assert rel.ok and all(a.regra.startswith("campo descontinuado") for a in rel.alertas)    # pd_interna e lgd_interna
 
 
 def test_coluna_ausente(base_ok, cfg):

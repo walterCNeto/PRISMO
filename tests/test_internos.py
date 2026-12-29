@@ -34,7 +34,7 @@ def test_bases_com_internos_aprovadas_e_conciliadas(segmento, conj, defs):
     df = execucao.ler_arquivo(execucao.base_exemplo(segmento, com_internos=True), "b.csv")
     curva = execucao.ler_curva(layout_publico.modelo_curva(), "c.csv")
     rel = execucao.validar_base(df, conj, defs, curva)
-    assert rel.ok and not rel.alertas, rel.to_dataframe()
+    assert rel.ok and {a.campo for a in rel.alertas} <= set(layout.DESCONTINUADOS), rel.to_dataframe()
     original = pd.read_csv(execucao.BASES / f"base_exemplo_{segmento.lower()}.csv", dtype=str, keep_default_na=False)
     com = pd.read_csv(execucao.BASES / f"base_exemplo_{segmento.lower()}_internos.csv", dtype=str, keep_default_na=False)
     pd.testing.assert_frame_equal(com[original.columns], original)
@@ -73,7 +73,7 @@ def test_conciliacao_na_mao():
     (1, "tipo_lgd", "media", ("tipo_lgd", "valor fora do domínio")),
     (1, "maturidade_meses", "0", ("maturidade_meses", "maturidade_meses > 0")),
     (1, "maturidade_meses", "", ("maturidade_meses", "pd_lifetime exige maturidade_meses")),
-    (1, "cnpj_tomador", "11222333000182", ("cnpj_tomador", "CNPJ inválido (14 dígitos e dígito verificador)")),
+    (1, "cnpj_tomador", "11222333000182", ("cnpj_tomador", "CNPJ inválido (14 caracteres e dígito verificador)")),
 ])
 def test_validacoes(base, conj, defs, estagio, campo, valor, esperado):
     i = linha(base, estagio)
@@ -87,6 +87,21 @@ def test_validacoes(base, conj, defs, estagio, campo, valor, esperado):
 def test_cnpj():
     assert internos.cnpj_valido("11222333000181") and internos.cnpj_valido("00000000000191")
     assert not any(map(internos.cnpj_valido, ["11222333000182", "1122233300018", "00000000000000", "abcdefghijklmn"]))
+    assert internos.cnpj_valido("12ABC34501DE35") and internos.cnpj_com_dv("12ABC34501DE") == "12ABC34501DE35"    # exemplo da Receita
+    assert not any(map(internos.cnpj_valido, ["12ABC34501DE36", "12ABC34501DEAA", "12abc34501de35"]))
+
+
+def test_cnpj_alfanumerico_na_base(base, conj, defs):
+    i = base.index[base.tipo_pessoa == "PJ"][0]
+    base.loc[i, "cnpj_tomador"], base.loc[i, "cnpj_raiz"] = "12.abc.345/01de-35", "12ABC345"
+    rel = execucao.validar_base(base, conj, defs)
+    assert rel.ok, rel.to_dataframe()
+
+
+def test_descontinuados_preenchem_o_campo_novo():
+    b = pd.DataFrame({"estagio_4966": ["1", "2", "3"], "pd_interna": ["0.02", "0.03", "0.5"], "lgd_interna": ["0.4", "", "0.6"], "pd_12m": ["", "0.09", "1"]})
+    u = layout.unificar_descontinuados(b)
+    assert u.pd_12m.tolist() == ["0.02", "0.09", "1"] and u.lgd.fillna("").tolist() == ["0.4", "", ""]
 
 
 def test_tipo_lgd_vazio(base, conj, defs):

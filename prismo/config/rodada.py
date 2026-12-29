@@ -1,6 +1,7 @@
 """Configuração de uma rodada PRISMO."""
 from __future__ import annotations
 
+import re
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -63,8 +64,8 @@ class RodadaConfig(BaseModel):
                              "(os 8 primeiros dígitos, entre aspas)")
         if isinstance(v, int) and not isinstance(v, bool):
             v = str(v).zfill(8)
-        if not isinstance(v, str) or len(v) != 8 or not v.isdigit():
-            raise ValueError("cnpj_banco deve ter exatamente 8 dígitos (raiz do CNPJ)")
+        if not isinstance(v, str) or not re.fullmatch(r"[0-9A-Z]{8}", v):
+            raise ValueError("cnpj_banco deve ter exatamente 8 caracteres (raiz do CNPJ, numérico ou alfanumérico)")
         return v
 
     @field_validator("niveis_confianca")
